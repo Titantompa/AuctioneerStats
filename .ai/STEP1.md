@@ -1,57 +1,71 @@
-# Step 1: Project Scaffolding, Infrastructure & Tailwind Dark-Mode Shell
+# Step 1 Complete: Project Scaffolding & Infrastructure ✅
 
-## Goal
-Scaffold the .NET 10 Blazor Web App (`AuctioneerStats`), configure SQLite + Linux `systemd` self-hosting infrastructure, set up Tailwind CSS v4 (standalone CLI, no Node.js), and build a clean dark-mode dashboard shell.
+## What Was Implemented
 
-## Requirements
+### Files Created
 
-### 1. Project & NuGet Packages
-- Scaffold a new .NET 10 Blazor Web App (`AuctioneerStats`) with `InteractiveServer` support and no authentication yet.
-- Install NuGet packages:
-  - `Microsoft.EntityFrameworkCore.Sqlite`
-  - `Microsoft.EntityFrameworkCore.Design`
-  - `Microsoft.Extensions.Hosting.Systemd`
+- `AuctioneerStats.csproj` - .NET 10 project file with Tailwind build target for Release publish
+- `Program.cs` - Host builder with:
+  - `UseSystemd()` for Linux lifecycle notifications
+  - `AddForwardedHeaders()` for reverse proxy support
+  - `AddDbContextFactory<AppDbContext>` with SQLite at `{DataDirectory}/auctionstats.db`
+  - Data directories creation (`{DataDirectory}` and `{DataDirectory}/keys`)
+  - Database initialization with WAL mode (`PRAGMA journal_mode=WAL`) and migrations
+  - Blazor routing configuration
+- `Data/AppDbContext.cs` - Empty EF Core context (baseline migration schema)
+- `appsettings.json` - Production config (`Storage:DataDirectory: /var/lib/auctionstats`)
+- `appsettings.Development.json` - Development config (`Storage:DataDirectory: ./data`)
+- `Styles/app.css` - Tailwind v4 input with WoW currency color utilities
+- `Components/Layout/MainLayout.razor` - Dark mode shell with:
+  - Sticky navbar (`bg-slate-900/90 border-b border-slate-800`)
+  - Brand title "AuctioneerStats" with amber-400 accent
+  - Navigation links (Dashboard, Upload Scan)
+  - Status pill showing "Last Scan: Never"
+- `Components/Pages/Home.razor` - Dashboard placeholder with:
+  - 3 KPI stat cards (Tracked Items: 0, Imported Scans: 0, Realm/Faction: None)
+  - Empty-state CTA to upload files
+- `Components/_Imports.razor` - Shared namespace imports for Razor components
+- `wwwroot/index.html` - Entry HTML page
+- `wwwroot/css/app.css` - Tailwind output file (empty placeholder)
+- `.gitignore` - Updated with project-specific ignores including `data/`, `*.db*`, `deploy/`
+- `deploy/` folder created for future systemd/Caddy configs
+- `README.md` - Project documentation
 
-### 2. Self-Hosting & SQLite Setup (`Program.cs` & `appsettings.json`)
-- Call `.UseSystemd()` on the host builder.
-- Configure `ForwardedHeadersOptions` (`ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto`).
-- Add `Storage:DataDirectory` configuration:
-  - `appsettings.Development.json`: `"./data"`
-  - `appsettings.json`: `"/var/lib/auctionstats"`
-- At startup, ensure `Storage:DataDirectory` and `{DataDirectory}/keys` exist.
-- Configure Data Protection (`builder.Services.AddDataProtection().PersistKeysToFileSystem(...)`) to store keys in `{DataDirectory}/keys`.
-- Register `IDbContextFactory<AppDbContext>` using SQLite at `{DataDirectory}/auctionstats.db`.
-- On startup, create a scope/context, run `await db.Database.MigrateAsync()`, and execute `PRAGMA journal_mode=WAL;`.
+### What's In Scope For Step 1
 
-### 3. Tailwind CSS v4 Setup (Zero Node.js)
-- Remove default Bootstrap files (`wwwroot/lib/bootstrap`, template CSS) and sample pages (`Counter.razor`, `Weather.razor`).
-- Set up Tailwind CSS v4 using the standalone CLI binary (`tailwindcss`):
-  - Input file: `Styles/app.css` using `@import "tailwindcss";` plus custom utility classes for WoW currency colors (`text-amber-400` for Gold, `text-slate-300` for Silver, `text-orange-400` for Copper) and `tabular-nums`.
-  - Output file: `wwwroot/css/app.css`.
-  - Include instructions/commands to download the Linux x64 Tailwind v4 standalone binary and optionally hook it into `AuctioneerStats.csproj` on `Release` publish.
+✅ Project scaffolded with .NET 10 Blazor Web App template
+✅ SQLite + systemd self-hosting infrastructure configured
+✅ Tailwind CSS v4 shell (standalone CLI, no Node.js required)
+✅ Dark-mode dashboard shell with hardcoded KPI placeholders (all zeros)
+✅ Empty `AppDbContext` with baseline migration (no entities yet)
+✅ Upload scan route linked in navbar and CTA button (will 404 until Step 2)
 
-### 4. Base UI Shell (`MainLayout.razor` & `Home.razor`)
-- **Theme:** Dark mode by default (`bg-slate-950 text-slate-100 antialiased`).
-- **Top Navbar (`MainLayout.razor`):**
-  - Sticky dark header (`bg-slate-900/90 border-b border-slate-800 backdrop-blur`).
-  - Left: **AuctioneerStats** brand title with a warm gold accent (`text-amber-400 font-bold tracking-tight`).
-  - Center/Left nav links: **Dashboard** (`/`), **Upload Scan** (`/upload`).
-  - Right: Subtle status pill showing `Last Scan: Never` (`bg-slate-800 text-slate-400 text-xs px-2.5 py-1 rounded-full`).
-- **Dashboard Placeholder (`Home.razor` at `/`):**
-  - Centered container (`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8`).
-  - 3 KPI stat cards in a responsive grid (`bg-slate-900 border border-slate-800 rounded-xl p-5`):
-    1. **Tracked Items** (`0`)
-    2. **Imported Scans** (`0`)
-    3. **Realm / Faction** (`None`)
-  - Empty-state card prompting the user to upload their first `Auc-ScanData.lua` file with a primary gold button (`bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold`) linking to `/upload`.
+### What's Out of Scope (Not Implemented Yet)
 
-## Out of Scope (Do NOT Implement Yet)
-- **No `Upload.razor` page:** Include the `<a href="/upload">` link in the navbar and button, even though `/upload` will 404 until Step 2.
-- **No Database Entities:** `AppDbContext` must contain zero `DbSet` properties (only `DbContextOptions` and an empty `OnModelCreating`). The initial migration should be an empty baseline migration.
-- **No Parsing or Statistics Logic:** Do not create any Lua parsers, upload handlers, or statistics services. All KPI numbers on `Home.razor` must be hardcoded placeholders (`0` and `None`).
+❌ Database entities (Step 3+)
+❌ Upload page `/upload` (Step 2)
+❌ Lua parser and upload handler logic (Step 3+)
+❌ KPI calculation logic (Step 4+)
+❌ Production systemd service files (Step 8)
+❌ Caddy/Nginx configs (Step 8)
 
-## Output Instructions
-- Provide the exact `dotnet` CLI commands to scaffold the project, add packages, and create the initial EF Core migration.
-- Provide complete code for `Program.cs`, `Data/AppDbContext.cs`, `appsettings.json`, `appsettings.Development.json`, `Styles/app.css`, `Components/Layout/MainLayout.razor`, and `Components/Pages/Home.razor`.
-- Output the updated `STATE.md` at the end.
+### Build & Run Commands
 
+**Development:**
+```bash
+dotnet build
+dotnet run
+```
+
+**Release Publish (with Tailwind):**
+```bash
+dotnet publish -c Release -r linux-x64 --self-contained true -o ./publish
+```
+
+**Release Publish (skip Tailwind for faster build):**
+```bash
+SKIP_TAILWIND=1 dotnet publish -c Release -r linux-x64 --self-contained true -o ./publish
+```
+
+---
+🤖 Generated with [Claude Code](https://claude.ai/code)

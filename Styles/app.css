@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+/* WoW Currency Colors */
+@utility currency-gold {
+    color: #FFA500; /* text-amber-400 equivalent */
+}
+
+@utility currency-silver {
+    color: #C0C0C0; /* text-slate-300 equivalent */
+}
+
+@utility currency-copper {
+    color: #B87333; /* text-orange-400 equivalent */
+}
+
+/* Numeric font for tabular numbers */
+@utility tabular-nums {
+    font-variant-numeric: tabular-nums;
+}

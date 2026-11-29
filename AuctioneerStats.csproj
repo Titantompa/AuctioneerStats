@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>AuctioneerStats</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Entity Framework Core for SQLite + Design tooling -->
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.*" />
+    <!-- Hosting support for systemd integration -->
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="9.0.*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Tailwind CSS v4 - Manual build during development, automatic during Release publish -->
+    <RazorCompileOptimize Include="true" />
+  </ItemGroup>
+
+  <Target Name="BuildTailwindCSS" BeforeTargets="Publish" Condition="'$(Configuration)' == 'Release' AND '$(SKIP_TAILWIND)' != '1'">
+    <!-- Download Tailwind CLI if not present -->
+    <DownloadFile SourceUrl="https://github.com/tailwindlabs/tailwindcss/releases/download/v4.0.0/tailwindcss-linux-x64" DestinationFolder="$(PublishDir)" />
+    <Exec Command="&quot;$(PublishDir)/tailwindcss&quot; -i Styles/app.css -o wwwroot/css/app.css" WorkingDirectory="$(ProjectDir)" />
+  </Target>
+
+</Project>
