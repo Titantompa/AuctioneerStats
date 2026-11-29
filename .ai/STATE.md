@@ -3,7 +3,7 @@
 
 ## 1. Current Status
 - **Last Completed Step:** None (Pre-initialization)
-- **Solution / Project Name:** `[AppName]`
+- **Solution / Project Name:** `AuctioneerStats`
 - **Build & Run Status:** Not yet scaffolded
 
 ## 2. Configuration (`appsettings.json`)
@@ -29,13 +29,13 @@
 -->
 
 ## 6. Key Files & Folder Map
-*Project not yet created.*
+*Not yet scaffolded.*
 <!-- Format once added:
 - `Program.cs` – Host setup, systemd, ForwardedHeaders, DB init
 - `Data/AppDbContext.cs` – EF Core context
 -->
 
 ## 7. Known Constraints / Pending Decisions
-- [ ] Choose final `[AppName]`
+- [x] Final app name: `AuctioneerStats`
 - [ ] Decide whether Authentication (ASP.NET Core Identity) is needed in Step 1 or a later step
 
