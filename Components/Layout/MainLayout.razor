@@ -1,39 +1,66 @@
 @inherits LayoutComponentBase
+@inject NavigationManager NavManager
+@inject IJSRuntime JS
 
-<div class="min-h-screen bg-slate-950 text-slate-100 antialiased">
+<div class="min-h-screen bg-canvas text-primary antialiased">
     <!-- Top Navbar -->
-    <header class="sticky top-0 z-50 bg-slate-900/90 border-b border-slate-800 backdrop-blur">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-14">
+    <header class="sticky top-0 z-50 bg-card/90 border-b border-secondary backdrop-blur">
+        <div class="max-w-7xl mx-auto px-2 sm:px-4 lg:px-8">
+            <div class="flex items-center justify-between h-10">
                 <!-- Brand Title -->
                 <div class="flex items-center gap-2">
-                    <span class="text-amber-400 font-bold tracking-tight">AuctioneerStats</span>
+                    <span class="text-accent-primary font-bold tracking-tight">AuctioneerStats</span>
                 </div>
 
                 <!-- Navigation Links -->
                 <nav class="hidden md:flex items-center gap-6">
-                    <NavLink href="/" class="hover:text-amber-400 transition-colors">Dashboard</NavLink>
-                    <NavLink href="/upload" class="hover:text-amber-400 transition-colors">Upload Scan</NavLink>
+                    <NavLink href="/" class="hover:text-accent-primary transition-colors">Dashboard</NavLink>
+                    <NavLink href="/upload" class="hover:text-accent-primary transition-colors">Upload Scan</NavLink>
                 </nav>
 
                 <!-- Status Pill -->
                 <div class="flex items-center gap-3">
-                    <span class="text-xs text-slate-400 hidden sm:inline">Status: Ready</span>
-                    <span class="bg-slate-800 text-slate-400 text-xs px-2.5 py-1 rounded-full border border-slate-700">
-                        Last Scan: Never
+                    <span class="text-xs text-secondary hidden sm:inline">Status: Ready</span>
+                    <span class="bg-hover text-secondary text-xs px-2 py-1 rounded-md border border-secondary">
+                        Last Scan: @DateTime.Now.ToString("yyyy-MM-dd HH:mm")
                     </span>
                 </div>
+
+                <!-- Mobile menu button -->
+                <button @onclick="ToggleMobileMenu" class="md:hidden p-2 text-secondary hover:text-primary" aria-label="Toggle menu">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+                    </svg>
+                </button>
             </div>
         </div>
     </header>
 
+    <!-- Mobile Menu Overlay -->
+    @if (MobileMenuOpen) {
+        <div class="fixed inset-0 z-40 bg-black/50 md:hidden" @onclick="ToggleMobileMenu">
+            <div class="absolute right-0 top-0 h-full w-64 bg-card border-l border-secondary p-4">
+                <nav class="flex flex-col gap-2">
+                    <NavLink href="/" class="hover:text-accent-primary transition-colors px-3 py-2 rounded">Dashboard</NavLink>
+                    <NavLink href="/upload" class="hover:text-accent-primary transition-colors px-3 py-2 rounded">Upload Scan</NavLink>
+                </nav>
+            </div>
+        </div>
+    }
+
     <!-- Main Content -->
-    <main>
+    <main role="main">
         @Body
     </main>
-
-    <!-- Mobile Menu Button (hidden for now) -->
-    <div class="md:hidden">
-        <!-- Mobile menu would go here -->
-    </div>
 </div>
+
+@code {
+    private bool MobileMenuOpen { get; set; } = false;
+
+    private async Task ToggleMobileMenu()
+    {
+        MobileMenuOpen = !MobileMenuOpen;
+        // Wait for DOM to update before announcing
+        await JS.InvokeVoidAsync("document.body?.focus");
+    }
+}

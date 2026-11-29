@@ -1,19 +1,275 @@
-@import "tailwindcss";
+/* AuctioneerStats - Vanilla CSS Theme */
+/* Dark mode first with WoW-inspired colors, no external dependencies */
 
-/* WoW Currency Colors */
-@utility currency-gold {
-    color: #FFA500; /* text-amber-400 equivalent */
+:root {
+  /* Canvas background */
+  --bg-canvas: #0f172a;        /* slate-950 */
+  --bg-card: #1e293b;          /* slate-800 */
+  --bg-hover: #334155;         /* slate-700 */
+
+  /* Borders */
+  --border-primary: #475569;   /* slate-600 */
+  --border-secondary: #334155; /* slate-700 */
+
+  /* Text colors */
+  --text-primary: #f8fafc;     /* slate-50 */
+  --text-secondary: #94a3b8;   /* slate-400 */
+  --text-muted: #64748b;       /* slate-500 */
+
+  /* Accent colors */
+  --accent-primary: #fbbf24;   /* amber-400 */
+  --accent-gold: #FFA500;      /* Gold for GvG */
+  --accent-silver: #C0C0C0;    /* Silver */
+  --accent-copper: #B87333;    /* Copper for Copper coins */
+
+  /* Spacing scale (Tailwind-ish) */
+  --space-1: 0.25rem;      /* 4px */
+  --space-2: 0.5rem;       /* 8px */
+  --space-3: 0.75rem;      /* 12px */
+  --space-4: 1rem;         /* 16px */
+  --space-6: 1.5rem;       /* 24px */
+  --space-8: 2rem;         /* 32px */
+
+  /* Border radius */
+  --radius-sm: 0.25rem;    /* 4px */
+  --radius-md: 0.5rem;     /* 8px */
+  --radius-lg: 0.75rem;    /* 12px */
 }
 
-@utility currency-silver {
-    color: #C0C0C0; /* text-slate-300 equivalent */
+/* Base reset and body */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
-@utility currency-copper {
-    color: #B87333; /* text-orange-400 equivalent */
+html {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
+
+body {
+  margin: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+/* Utility classes for common patterns */
+
+/* Background colors */
+.bg-canvas {
+  background-color: var(--bg-canvas);
+}
+
+.bg-card {
+  background-color: var(--bg-card);
+}
+
+.bg-hover {
+  background-color: var(--bg-hover);
+}
+
+/* Text colors */
+.text-primary {
+  color: var(--text-primary);
+}
+
+.text-secondary {
+  color: var(--text-secondary);
+}
+
+.text-muted {
+  color: var(--text-muted);
+}
+
+/* Accent colors - WoW currency theme */
+.currency-gold {
+  color: var(--accent-gold);
+}
+
+.currency-silver {
+  color: var(--accent-silver);
+}
+
+.currency-copper {
+  color: var(--accent-copper);
+}
+
+.accent-primary {
+  color: var(--accent-primary);
+}
+
+/* Borders */
+.border-primary {
+  border-color: var(--border-primary);
+}
+
+.border-secondary {
+  border-color: var(--border-secondary);
+}
+
+/* Border radius */
+.rounded-sm {
+  border-radius: var(--radius-sm);
+}
+
+.rounded-md {
+  border-radius: var(--radius-md);
+}
+
+.rounded-lg {
+  border-radius: var(--radius-lg);
+}
+
+/* Spacing utilities */
+.m-0 { margin: 0; }
+.m-1 { margin: var(--space-1); }
+.m-2 { margin: var(--space-2); }
+.m-4 { margin: var(--space-4); }
+.m-6 { margin: var(--space-6); }
+.m-auto { margin: auto; }
+
+.mx-auto { margin-left: auto; margin-right: auto; }
+
+.my-0 { margin-top: 0; margin-bottom: 0; }
+.my-2 { margin-top: var(--space-2); margin-bottom: var(--space-2); }
+.my-4 { margin-top: var(--space-4); margin-bottom: var(--space-4); }
+
+.mx-2 { margin-left: var(--space-2); margin-right: var(--space-2); }
+.mx-auto { margin-left: auto; margin-right: auto; }
+
+.mt-0 { margin-top: 0; }
+.mt-2 { margin-top: var(--space-2); }
+.mt-4 { margin-top: var(--space-4); }
+.mt-6 { margin-top: var(--space-6); }
+
+.mb-0 { margin-bottom: 0; }
+.mb-2 { margin-bottom: var(--space-2); }
+.mb-4 { margin-bottom: var(--space-4); }
+
+/* Padding utilities */
+.p-0 { padding: 0; }
+.p-1 { padding: var(--space-1); }
+.p-2 { padding: var(--space-2); }
+.p-3 { padding: var(--space-3); }
+.p-4 { padding: var(--space-4); }
+.p-6 { padding: var(--space-6); }
+
+.px-2 { padding-left: var(--space-2); padding-right: var(--space-2); }
+.px-3 { padding-left: var(--space-3); padding-right: var(--space-3); }
+.px-4 { padding-left: var(--space-4); padding-right: var(--space-4); }
+
+.py-1 { padding-top: var(--space-1); padding-bottom: var(--space-1); }
+.py-2 { padding-top: var(--space-2); padding-bottom: var(--space-2); }
+.py-3 { padding-top: var(--space-3); padding-bottom: var(--space-3); }
+.py-4 { padding-top: var(--space-4); padding-bottom: var(--space-4); }
+
+/* Display utilities */
+.hidden { display: none; }
+.block { display: block; }
+.inline-block { display: inline-block; }
+.inline { display: inline; }
+.flex { display: flex; }
+.inline-flex { display: inline-flex; }
+
+/* Flexbox alignment */
+.flex-col { flex-direction: column; }
+.items-center { align-items: center; }
+.items-start { align-items: flex-start; }
+.items-end { align-items: flex-end; }
+.justify-between { justify-content: space-between; }
+.justify-center { justify-content: center; }
+.justify-start { justify-content: flex-start; }
+.gap-2 { gap: var(--space-2); }
+.gap-4 { gap: var(--space-4); }
+
+/* Text utilities */
+.font-bold { font-weight: 700; }
+.font-medium { font-weight: 500; }
+.font-normal { font-weight: 400; }
+
+.tracking-tight { letter-spacing: -0.025em; }
+
+.text-sm { font-size: 0.875rem; }
+.text-xs { font-size: 0.75rem; }
+
+.text-primary { color: var(--text-primary); }
+.text-secondary { color: var(--text-secondary); }
 
 /* Numeric font for tabular numbers */
-@utility tabular-nums {
-    font-variant-numeric: tabular-nums;
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Position utilities */
+.relative { position: relative; }
+.absolute { position: absolute; }
+.sticky { position: sticky; }
+
+.top-0 { top: 0; }
+.bottom-0 { bottom: 0; }
+
+.z-50 { z-index: 50; }
+
+/* Width/Height */
+.max-w-7xl { max-width: 80rem; }
+.w-full { width: 100%; }
+
+/* Overflow */
+.overflow-hidden { overflow: hidden; }
+
+/* Shadows */
+.shadow-none { box-shadow: none; }
+
+/* Transitions */
+.transition-colors {
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, opacity;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}
+
+.hover\:text-accent-primary:hover {
+  color: var(--accent-primary);
+}
+
+/* Background gradients for cards */
+.bg-gradient-to-br {
+  background-image: linear-gradient(to bottom right, transparent, rgba(255, 255, 255, 0.02));
+}
+
+/* Utility helper classes for common patterns */
+.card {
+  @apply bg-card border border-secondary rounded-md p-4;
+}
+
+.btn-primary {
+  @apply bg-accent-primary text-canvas hover:bg-gold-light font-medium py-1 px-3 rounded-md transition-colors cursor-pointer;
+}
+
+/* Responsive utilities */
+@media (min-width: 640px) {
+  .sm\:hidden { display: none; }
+  .sm\:inline { display: inline; }
+  .sm\:block { display: block; }
+
+  .sm\:flex { display: flex; }
+}
+
+@media (min-width: 768px) {
+  .md\:hidden { display: none; }
+  .md\:inline { display: inline; }
+  .md\:block { display: block; }
+
+  .md\:flex { display: flex; }
+}
+
+@media (min-width: 1024px) {
+  .lg\:hidden { display: none; }
+  .lg\:inline { display: inline; }
+  .lg\:block { display: block; }
+
+  .lg\:flex { display: flex; }
 }

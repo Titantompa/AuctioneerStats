@@ -6,7 +6,7 @@
 - **UI Framework:** Blazor Web App (.NET 10) using Static SSR by default and `@rendermode InteractiveServer` (or `InteractiveAuto`) only on components requiring interactivity.
 - **Database:** SQLite with Entity Framework Core 10 (`Microsoft.EntityFrameworkCore.Sqlite`).
 - **Authentication:** ASP.NET Core Identity with Cookie Authentication (local SQLite store, no external OAuth required unless specified later).
-- **Styling:** Tailwind CSS v4 (standalone CLI, compiled from `Styles/app.css` to `wwwroot/css/app.css`). Dark-mode-first palette (`bg-slate-950` canvas, `bg-slate-900` cards, `border-slate-800`, `amber-400/500` primary accents, `tabular-nums` on all numeric data).
+- **Styling:** Vanilla CSS (defined in `Styles/app.css`, served from `wwwroot/css/app.css`). Dark-mode-first palette using CSS custom properties (`--bg-canvas: #0f172a`, `--bg-card: #1e293b`, `--accent-gold: #FFA500`). Utility classes for spacing, flexbox, typography, and responsive breakpoints. No build tools or external dependencies required.
 
 ## 2. Self-Hosting & Linux Deployment Constraints
 - **Target Environment:** Bare-metal Linux server managed as a `systemd` service.
@@ -35,7 +35,35 @@ Organize by feature to keep files discoverable and minimize context needed per p
 - `/Services` – Business logic, background workers (`BackgroundService`), and data access services
 - `/wwwroot` – Static assets (CSS, JS, favicons)
 
-## 5. AI Execution Rules
+## 5. Layout Architecture (Critical Rule)
+
+**Blazor Web App layout inheritance is explicit, not automatic.** Unlike Blazor Server where every page automatically wraps in a shared layout, **Blazor Web App requires pages to explicitly opt-in** to a shared layout by adding `@inherits LayoutComponentBase` at the top of each `.razor` file that should use `MainLayout`.
+
+The rendering flow is:
+```
+App.razor (defines <Routes> and routes) 
+  → MainLayout.razor (shared shell: navbar, footer, status pill)
+    → @Body (content from page component)
+      → Home.razor content (KPI cards, upload CTA, etc.)
+```
+
+**Key Rules:**
+1. **Explicit Inheritance Required**: Add `@inherits LayoutComponentBase` to any page that should render inside `MainLayout`. Without this, the page renders in a minimal wrapper without navbar/footer.
+2. **Using Directive (Optional)**: Also add `@using YourApp.Components.Layout` for clarity (not strictly required since `@inherits` brings the namespace).
+3. **Per-Page Opt-In**: The scaffolding creates pages without layouts by default. Always check and update each new page when you create it.
+4. **MainLayout Always Has @Body**: `MainLayout.razor` should never change its structure — it must always render the navbar, footer/status pill, and `@Body`.
+
+**Example of correct layout wiring:**
+```razor
+@page "/"
+@inherits LayoutComponentBase  // <-- This is essential for Blazor Web App
+
+<div>...</div>
+```
+
+**Why this matters:** Without explicit layout inheritance, your pages will appear broken (no navbar, no brand, missing global styles) — even though the layout files exist and are correct. This is a common pitfall when working with Blazor Web App templates.
+
+## 6. AI Execution Rules
 - **Step Order:** Steps must be completed sequentially (Step 1 → Step 2 → ... → Step 8). Do not implement Step N+1 features until Step N is complete and `STATE.md` reflects the new state.
 - **Step Location:** All step specifications are in `.ai/STEP*.md` files within the repository root. Read `.ai/STEP[N].md` to understand what that step delivers; do not infer requirements from other sources.
 - **Token Efficiency:** Output complete code only for new files or specific sections being modified. Summarize unchanged code clearly.

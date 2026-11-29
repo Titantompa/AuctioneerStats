@@ -19,22 +19,22 @@
 - No services registered yet
 
 ## 5. UI Pages & Routes (`/Components/Pages`)
-- `/` (`Home.razor`, RenderMode: InteractiveServer): Dashboard with hardcoded KPI placeholders (0, 0, None)
+- `/` (`Home.razor`, RenderMode: InteractiveServer): Dashboard page that inherits from `LayoutComponentBase` and wraps content in `MainLayout`. Hardcoded KPI placeholders (0, 0, None).
 
 ## 6. Key Files & Folder Map
 - `Program.cs` – Host setup, systemd, ForwardedHeaders, DB init with WAL mode, data directories creation
 - `Data/AppDbContext.cs` – EF Core context (empty schema baseline)
 - `Data/IDbContextFactory.cs` – Interface definition for future DbContext factory pattern (currently unused)
-- `AuctioneerStats.csproj` – Project file with Tailwind build target + EntityFrameworkCore.Sqlite + Microsoft.Extensions.Hosting.Systemd NuGet references
+- `AuctioneerStats.csproj` – Project file with auto-CSS-copy target + EntityFrameworkCore.Sqlite + Microsoft.Extensions.Hosting.Systemd NuGet references
 - `appsettings.json` – Production config (DataDirectory: `/var/lib/auctionstats`)
 - `appsettings.Development.json` – Development config (DataDirectory: `./data`)
-- `Styles/app.css` – Tailwind v4 input with WoW currency color utilities and tabular-nums
-- `Components/Layout/MainLayout.razor` – Dark mode shell with navbar, brand title, nav links, status pill
+- `Styles/app.css` – Vanilla CSS source with dark theme, WoW currency colors, utility classes
+- `Components/Layout/MainLayout.razor` – Dark mode shell with navbar, brand title, nav links, status pill, mobile menu
 - `Components/Pages/Home.razor` – Dashboard placeholder with 3 KPI cards and upload CTA
-- `wwwroot/css/app.css` – Tailwind v4 output (generated on Release publish or manually)
+- `wwwroot/css/app.css` – Auto-generated from Styles/app.css during build/publish
 
 ## 7. Known Constraints / Pending Decisions
 - [x] Final app name: `AuctioneerStats`
 - [x] ASP.NET Core Identity authentication: Skip for MVP (add in later step)
-- [x] Step 1 scope: scaffolding + Tailwind shell with empty AppDbContext (no entities yet, KPIs hardcoded to 0)
-- [ ] Tailwind CLI binary download instructions documented but not automatic during dev build
+- [x] Step 1 scope: scaffolding + vanilla CSS with empty AppDbContext (no entities yet, KPIs hardcoded to 0)
+- [x] Tailwind CSS removed - replaced with vanilla CSS requiring no external tools or NPM packages

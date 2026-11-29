@@ -17,14 +17,22 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Tailwind CSS v4 - Manual build during development, automatic during Release publish -->
+    <!-- Tailwind CSS v4 removed - replaced with vanilla CSS utilities -->
+    <!-- Razor optimization kept for Blazor hot reload in dev -->
     <RazorCompileOptimize Include="true" />
   </ItemGroup>
 
-  <Target Name="BuildTailwindCSS" BeforeTargets="Publish" Condition="'$(Configuration)' == 'Release' AND '$(SKIP_TAILWIND)' != '1'">
-    <!-- Download Tailwind CLI if not present -->
-    <DownloadFile SourceUrl="https://github.com/tailwindlabs/tailwindcss/releases/download/v4.0.0/tailwindcss-linux-x64" DestinationFolder="$(PublishDir)" />
-    <Exec Command="&quot;$(PublishDir)/tailwindcss&quot; -i Styles/app.css -o wwwroot/css/app.css" WorkingDirectory="$(ProjectDir)" />
+  <!-- Auto-copy vanilla CSS to output directory during build/publish -->
+  <Target Name="CopyVanillaCSS" BeforeTargets="CollectDynamicProxyGenerationDirectories" AfterTargets="Build">
+    <PropertyGroup>
+      <!-- Default: copy relative to project directory -->
+      <StylesSourcePath>$(ProjectDir)Styles\app.css</StylesSourcePath>
+      <CssOutputPath>wwwroot\css\app.css</CssOutputPath>
+    </PropertyGroup>
+
+    <!-- Only copy if source exists and output differs (or doesn't exist) -->
+    <Copy SourceFiles="$(StylesSourcePath)" DestinationFiles="$(CssOutputPath)"
+          Condition="'$(StylesSourcePath)' != '' AND Exists('$(StylesSourcePath)')" />
   </Target>
 
 </Project>

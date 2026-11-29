@@ -1,38 +1,40 @@
 @page "/"
-@inject AppDbContext Db
+@inherits LayoutComponentBase
 
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-    <h1 class="text-3xl font-bold mb-8 text-slate-100">Dashboard</h1>
+<div class="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 my-4">
+    <h1 class="text-xl sm:text-2xl font-bold mb-6 text-primary">Dashboard</h1>
 
     <!-- KPI Stats -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
         <!-- Tracked Items -->
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-            <p class="text-sm text-slate-400 mb-1">Tracked Items</p>
-            <p class="text-3xl font-bold text-slate-100 tabular-nums">0</p>
+        <div class="bg-card border border-secondary rounded-lg p-5">
+            <p class="text-xs text-secondary mb-2">Tracked Items</p>
+            <p class="text-3xl font-bold text-primary tabular-nums">0</p>
         </div>
 
         <!-- Imported Scans -->
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-            <p class="text-sm text-slate-400 mb-1">Imported Scans</p>
-            <p class="text-3xl font-bold text-slate-100 tabular-nums">0</p>
+        <div class="bg-card border border-secondary rounded-lg p-5">
+            <p class="text-xs text-secondary mb-2">Imported Scans</p>
+            <p class="text-3xl font-bold text-primary tabular-nums">0</p>
         </div>
 
         <!-- Realm / Faction -->
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-            <p class="text-sm text-slate-400 mb-1">Realm / Faction</p>
-            <p class="text-xl font-semibold text-slate-400">None</p>
+        <div class="bg-card border border-secondary rounded-lg p-5">
+            <p class="text-xs text-secondary mb-2">Realm / Faction</p>
+            <p class="text-xl font-semibold text-secondary">None</p>
         </div>
     </div>
 
     <!-- Empty State CTA -->
-    <div class="bg-slate-900/50 border border-slate-800 rounded-xl p-6 text-center">
-        <h2 class="text-xl font-semibold mb-2 text-slate-100">Ready to Import</h2>
-        <p class="text-slate-400 mb-4 max-w-md mx-auto">
+    <div class="bg-card/80 border border-secondary rounded-lg p-6 text-center">
+        <h2 class="text-lg font-semibold mb-2 text-primary">Ready to Import</h2>
+        <p class="text-secondary mb-4 max-w-md mx-auto">
             Upload your first Auctioneer save file (Auc-ScanData.lua) to start tracking item statistics.
         </p>
-        <a href="/upload" class="inline-block bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold px-6 py-3 rounded-lg transition-colors">
+        <a href="/upload" class="inline-block bg-gold hover:bg-gold/80 text-canvas font-medium px-5 py-2 rounded-md transition-colors cursor-pointer">
             Upload Scan File
         </a>
     </div>
 </div>
+
+@rendermode InteractiveServer

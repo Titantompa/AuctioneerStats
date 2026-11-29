@@ -1,0 +1,25 @@
+/* MainLayout-scoped styles */
+:root {
+    --main-layout-margin: 0;
+}
+
+/* Mobile menu overlay */
+.mobile-menu-overlay {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    .mobile-menu-overlay {
+        display: flex;
+    }
+
+    /* Add smooth fade animation for mobile menu */
+    .fade-in {
+        animation: fadeIn 0.2s ease-out forwards;
+    }
+
+    @keyframes fadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+}
