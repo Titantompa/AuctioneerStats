@@ -10,8 +10,8 @@
   <ItemGroup>
     <!-- Entity Framework Core for SQLite + Design tooling -->
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.*" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.*" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.*" />
     <!-- Hosting support for systemd integration -->
     <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="9.0.*" />
   </ItemGroup>
