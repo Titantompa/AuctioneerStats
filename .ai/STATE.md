@@ -37,5 +37,6 @@
 
 ## 7. Known Constraints / Pending Decisions
 - [x] Final app name: `AuctioneerStats`
-- [ ] Decide whether Authentication (ASP.NET Core Identity) is needed in Step 1 or a later step
+- [x] ASP.NET Core Identity authentication: Skip for MVP (add in later step)
+- [x] Step 1 scope: scaffolding + Tailwind shell with **empty** AppDbContext (no entities yet, KPIs hardcoded to 0)
 
