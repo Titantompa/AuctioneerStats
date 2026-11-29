@@ -1,12 +1,12 @@
 # Step 1: Project Scaffolding, Infrastructure & Tailwind Dark-Mode Shell
 
 ## Goal
-Scaffold the .NET 10 Blazor Web App (`AuctionStats`), configure SQLite + Linux `systemd` self-hosting infrastructure, set up Tailwind CSS v4 (standalone CLI, no Node.js), and build a clean dark-mode dashboard shell.
+Scaffold the .NET 10 Blazor Web App (`AuctioneerStats`), configure SQLite + Linux `systemd` self-hosting infrastructure, set up Tailwind CSS v4 (standalone CLI, no Node.js), and build a clean dark-mode dashboard shell.
 
 ## Requirements
 
 ### 1. Project & NuGet Packages
-- Scaffold a new .NET 10 Blazor Web App (`AuctionStats`) with `InteractiveServer` support and no authentication yet.
+- Scaffold a new .NET 10 Blazor Web App (`AuctioneerStats`) with `InteractiveServer` support and no authentication yet.
 - Install NuGet packages:
   - `Microsoft.EntityFrameworkCore.Sqlite`
   - `Microsoft.EntityFrameworkCore.Design`
@@ -28,13 +28,13 @@ Scaffold the .NET 10 Blazor Web App (`AuctionStats`), configure SQLite + Linux `
 - Set up Tailwind CSS v4 using the standalone CLI binary (`tailwindcss`):
   - Input file: `Styles/app.css` using `@import "tailwindcss";` plus custom utility classes for WoW currency colors (`text-amber-400` for Gold, `text-slate-300` for Silver, `text-orange-400` for Copper) and `tabular-nums`.
   - Output file: `wwwroot/css/app.css`.
-  - Include instructions/commands to download the Linux x64 Tailwind v4 standalone binary and optionally hook it into `AuctionStats.csproj` on `Release` publish.
+  - Include instructions/commands to download the Linux x64 Tailwind v4 standalone binary and optionally hook it into `AuctioneerStats.csproj` on `Release` publish.
 
 ### 4. Base UI Shell (`MainLayout.razor` & `Home.razor`)
 - **Theme:** Dark mode by default (`bg-slate-950 text-slate-100 antialiased`).
 - **Top Navbar (`MainLayout.razor`):**
   - Sticky dark header (`bg-slate-900/90 border-b border-slate-800 backdrop-blur`).
-  - Left: **AuctionStats** brand title with a warm gold accent (`text-amber-400 font-bold tracking-tight`).
+  - Left: **AuctioneerStats** brand title with a warm gold accent (`text-amber-400 font-bold tracking-tight`).
   - Center/Left nav links: **Dashboard** (`/`), **Upload Scan** (`/upload`).
   - Right: Subtle status pill showing `Last Scan: Never` (`bg-slate-800 text-slate-400 text-xs px-2.5 py-1 rounded-full`).
 - **Dashboard Placeholder (`Home.razor` at `/`):**
