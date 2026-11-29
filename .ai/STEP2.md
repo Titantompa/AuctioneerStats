@@ -1,18 +1,15 @@
 # Step 2: Database Schema, Lua `ropes` Parser & Scan Upload
 
 ## Goal
-Implement the SQLite database schema (`Realm`, `Faction`, `ImportedFile`, `AuctionEntry`), build a pure C# parser for WoW 3.3.5a Auctioneer `Auc-ScanData.lua` (`ropes` format), and create the `/upload` Blazor page with SHA-256 duplicate-file detection and bulk import.
+Implement the SQLite database schema (`Faction`, `ImportedFile`, `AuctionEntry`), build a pure C# parser for WoW 3.3.5a Auctioneer `Auc-ScanData.lua` (`ropes` format), and create the `/upload` Blazor page with SHA-256 duplicate-file detection and bulk import.
 
 ## Requirements
 
 ### 1. EF Core Entities & Indexes (`Data/`)
 Create the following entities and configure them in `AppDbContext.cs` using Fluent API:
-- **`Realm`**:
-  - `Id` (`int`, PK)
-  - `Name` (`string`, required, unique index)
 - **`Faction`**:
   - `Id` (`int`, PK)
-  - `Name` (`string`, required, unique index — e.g., `"Horde"`, `"Alliance"`, `"Neutral"`)
+  - `Name` (`string`, required, unique index — faction keys from Lua: `"_Alliance"`, `"_Neutral"`, `"_Horde"`)
 - **`ImportedFile`**:
   - `Id` (`int`, PK)
   - `FileHash` (`string`, required, unique index — uppercase hex SHA-256 of raw file bytes)
@@ -22,7 +19,6 @@ Create the following entities and configure them in `AppDbContext.cs` using Flue
   - `RecordsImported` (`int`)
 - **`AuctionEntry`**:
   - `Id` (`long`, PK)
-  - `RealmId` (`int`, FK -> `Realm.Id`)
   - `FactionId` (`int`, FK -> `Faction.Id`)
   - `ImportedFileId` (`int`, FK -> `ImportedFile.Id`)
   - `ItemId` (`int` — parsed from `itemLink` `|Hitem:<id>:...`)
@@ -43,11 +39,11 @@ Create the following entities and configure them in `AppDbContext.cs` using Flue
     - `FirstSeenTimestamp`
     - `LastScannedTimestamp`
     - `Quantity`
-    - Composite index on `(RealmId, FactionId, ItemId, LastScannedTimestamp)` for fast time-series analytics queries.
+    - Composite index on `(FactionId, ItemId, LastScannedTimestamp)` for fast time-series analytics queries.
 
 ### 2. Auctioneer `Auc-ScanData.lua` Parser (`Services/AuctioneerParser.cs`)
 Write a streaming, zero-external-dependency C# parser (do **not** use NLua, MoonSharp, or dynamic Lua execution):
-- Navigate `AucScanData` -> `["scans"]` -> `[RealmName]` -> `[FactionName]` -> `["ropes"]`.
+- Navigate `AucScanData` -> `["scans"]` -> `[_{FactionName}]` -> `["ropes"]`.
 - Each element inside `["ropes"]` is a Lua string literal beginning with `"return {"` containing nested Lua array tuples `{ ... },`.
 - Unescape Lua string escapes (`\"`, `\\`, `\n`) inside each rope string and parse each tuple into a strongly typed DTO (`ParsedAuctionRecord`), extracting:
   - Index 1: `ItemLink` (extract numeric `ItemId` from `item:(\d+)`)
@@ -69,7 +65,7 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>`:
 2. Query `ImportedFiles` to check if `FileHash` already exists. If it exists, return an immediate `ImportResult` indicating a duplicate file (include original `ImportedAt` date and filename).
 3. Parse the stream using `AuctioneerParser`.
 4. Determine `LastScannedTimestamp` as the maximum `FirstSeenTimestamp` across all parsed records in the file (defaulting to `DateTimeOffset.UtcNow.ToUnixTimeSeconds()` if no records have a valid timestamp) and assign it to every `AuctionEntry` in this batch.
-5. Upsert `Realm` and `Faction` rows (find existing by `Name` or create new).
+5. Upsert `Faction` row (find existing by `Name` or create new).
 6. Insert `ImportedFile` (with `ImportedAt = DateTime.UtcNow`) and bulk-save `AuctionEntry` records in batches (e.g., 2,000 rows per batch with `ChangeTracker.AutoDetectChangesEnabled = false` for fast SQLite throughput) inside a transaction.
 
 ### 4. Upload UI (`Components/Pages/Upload.razor` at `/upload`)
@@ -88,7 +84,7 @@ Update the placeholder numbers from Step 1 to query real data via `IDbContextFac
 - **`Home.razor` KPI Cards:**
   1. **Tracked Items:** Count of distinct `ItemId` values in `AuctionEntries` (`0` if empty).
   2. **Imported Scans:** Total count of rows in `ImportedFiles` (`0` if empty).
-  3. **Realm / Faction:** Distinct `Realm` + `Faction` combinations present in `AuctionEntries` (e.g., `"WoW Forever (Horde)"`, `"Multiple"` if more than one, or `"None"` if empty).
+  3. **Faction:** Distinct `Faction` values present in `AuctionEntries` (e.g., `"_Alliance"`, `"_Neutral"`, `"_Horde"`, or list multiple factions).
 - Keep the empty-state upload prompt card visible when `ImportedFiles` is empty, or replace it with a subtle `"Upload Another Scan"` button once at least one scan exists.
 
 ## Out of Scope (Do NOT Implement Yet)
