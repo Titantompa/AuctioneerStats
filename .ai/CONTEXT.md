@@ -36,7 +36,8 @@ Organize by feature to keep files discoverable and minimize context needed per p
 - `/wwwroot` – Static assets (CSS, JS, favicons)
 
 ## 5. AI Execution Rules
-- **Scope:** Strictly implement only what is requested in the active `STEP*.md` file. Do not scaffold future features prematurely.
+- **Step Order:** Steps must be completed sequentially (Step 1 → Step 2 → ... → Step 8). Do not implement Step N+1 features until Step N is complete and `STATE.md` reflects the new state.
+- **Step Location:** All step specifications are in `.ai/STEP*.md` files within the repository root. Read `.ai/STEP[N].md` to understand what that step delivers; do not infer requirements from other sources.
 - **Token Efficiency:** Output complete code only for new files or specific sections being modified. Summarize unchanged code clearly.
-- **State Tracking:** At the end of every step, generate an updated `STATE.md` summary listing current entities, services, routes, and `appsettings.json` keys.
+- **State Tracking:** At the end of every step, update `STATE.md` to reflect the CURRENT implementation state (not a template): list actual entities in `AppDbContext`, actual services registered, actual routes defined, and actual config keys used—not placeholders or "to be added" entries.
 
