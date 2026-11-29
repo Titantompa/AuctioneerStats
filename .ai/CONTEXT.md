@@ -23,6 +23,7 @@
 - **Component Structure:** Keep `@code` blocks concise; extract business logic into injected services. Use `.razor.css` for component-scoped styles when needed.
 - **Async & Cancellation:** Use `async`/`await` for all I/O and database calls, passing `CancellationToken` where applicable.
 - **Database Migrations:** Apply EF Core migrations automatically on startup (or via a CLI flag `--migrate`) to simplify single-binary deployments on Linux.
+- **Timezones (UTC Storage, Local Presentation):** Store and query all timestamps in SQLite strictly in **UTC** (`DateTime.UtcNow`, `DateTimeOffset.UtcNow`, or UTC Unix epoch seconds). Never use `DateTime.Now` or `TimeZoneInfo.Local` in services or database queries. Convert timestamps and day/hour buckets to the user's browser timezone only in the Blazor UI presentation layer.
 
 ## 4. Project Structure
 Organize by feature to keep files discoverable and minimize context needed per prompt:

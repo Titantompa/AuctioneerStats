@@ -1,0 +1,66 @@
+# Step 5: Item Dependencies & Intra-Day Crafting Arbitrage
+
+## Goal
+Build a crafting and material dependency analyzer (`/crafting`) that compares the intra-day market-clearing price curves (**quantity-weighted `P5UnitPrice`**) of input materials against crafted/converted output items (e.g., `Copper Ore` -> `Copper Bar` or multi-reagent recipes), calculating net profit after the 5% AH cut across all 24 hours of the user's local day.
+
+## Requirements
+
+### 1. Crafting Recipe Entities (`Data/CraftingRecipe.cs`, `Data/CraftingRecipeIngredient.cs` & `AppDbContext.cs`)
+Allow users to save recurring material-to-product relationships in SQLite:
+- **`CraftingRecipe`**:
+  - `Id` (`int`, PK)
+  - `Name` (`string`, required — e.g., `"Smelt Copper Bar"`, `"Bolt of Netherweave"`)
+  - `OutputItemId` (`int` — WoW ItemId of the resulting item)
+  - `OutputQuantity` (`int` — how many units are produced per craft, default `1`)
+  - `VendorCostCopper` (`long` — optional fixed vendor reagent cost per craft, e.g., vials/thread, default `0`)
+  - `CreatedAtUtc` (`DateTime` UTC)
+  - `Ingredients` (`List<CraftingRecipeIngredient>`)
+- **`CraftingRecipeIngredient`**:
+  - `Id` (`int`, PK)
+  - `CraftingRecipeId` (`int`, FK -> `CraftingRecipe.Id`, cascade delete)
+  - `InputItemId` (`int` — WoW ItemId of the required material)
+  - `Quantity` (`int` — units required per craft, default `1`)
+- Create and apply an EF Core migration (`AddCraftingRecipes`).
+
+### 2. Crafting Arbitrage Service (`Services/CraftingArbitrageService.cs`)
+Register as a scoped/transient service reusing `ArbitrageAnalyticsService` (and its UTC materialized cache `ItemHourlyStatCache`) plus `IDbContextFactory<AppDbContext>`:
+- **Recipe CRUD (`GetRecipesAsync`, `SaveRecipeAsync`, `DeleteRecipeAsync`):**
+  - Enrich recipe inputs and outputs with `ItemName`, `IconName`, and `Quality` from `ItemCatalogs`.
+- **Intra-Day Dependency Analysis (`AnalyzeDependencyAsync`):**
+  - Accepts `RealmId`, `FactionId`, `OutputItemId`, `OutputQuantity`, `VendorCostCopper`, a list of `(InputItemId, Quantity)`, `LookbackDays` (`7`, `30`, `0`), and the user's `TimeZoneInfo`.
+  - Fetches the local-timezone hourly profiles (for **All Days**, **Weekdays**, and **Weekends**) for the output item and every input ingredient using `ArbitrageAnalyticsService`.
+  - For each local hour (`0`–`23`), computes based on quantity-weighted **`P5UnitPrice`** (the realistic market-clearing buy/undercut price):
+    - `TotalInputCostCopper`: $\sum (\text{InputP5UnitPrice}_h \times \text{IngredientQuantity}) + \text{VendorCostCopper}$
+    - `GrossOutputRevenueCopper`: $\text{OutputP5UnitPrice}_h \times \text{OutputQuantity}$
+    - `NetOutputRevenueCopper`: `(long)Math.Round(GrossOutputRevenueCopper * 0.95)` (accounting for the 5% WoW AH cut).
+    - `SameHourNetProfitCopper`: `NetOutputRevenueCopper - TotalInputCostCopper`
+    - `MarginPercent`: profit divided by `TotalInputCostCopper` (`%`).
+    - `BottleneckLiquidityUnits`: minimum available units in the latest snapshot across all required inputs (converted to max craftable output units) vs. current output supply.
+  - Also computes **Optimal Cross-Hour Strategy**: identifies the cheapest local hour to buy all inputs (`BestBuyMaterialsHour` using `P5UnitPrice`) and the highest-paying local hour to sell the crafted output (`BestSellProductHour` using `P5UnitPrice`), along with the resulting cross-hour net profit after the 5% AH cut.
+
+### 3. Navigation & Crafting Arbitrage Page (`Components/Pages/Crafting.razor` at `/crafting`)
+- Add a **Crafting / Dependencies** link to the top navigation bar in `Components/Layout/MainLayout.razor`.
+- Build `Crafting.razor` (`@rendermode InteractiveServer`) with:
+  - **Realm / Faction**, **Lookback (`7d` / `30d` / `All`)**, **Day Split (`All Days` / `Weekdays` / `Weekends`)**, and browser **Timezone** detection (matching `ItemAnalytics.razor`).
+  - **Two Ways to Select Dependencies:**
+    1. **Quick Ad-Hoc Comparison Bar:** Pick an Input Item (searchable dropdown from `ItemCatalogs`), Input Qty, Output Item, Output Qty, and optional Vendor Cost—and analyze immediately without saving.
+    2. **Saved Recipes Sidebar / Bar:** Load, save, or delete reusable recipes (displaying `<WowItemBadge Size="sm" />` for ingredients and output).
+  - **Summary Callout Cards:**
+    - **Best Hour to Buy Inputs** (`<WowMoney>` P5 material cost + local hour)
+    - **Best Hour to Sell Output** (`<WowMoney>` net P5 revenue after 5% cut + local hour)
+    - **Peak Cross-Hour Profit & Margin %** (`<WowMoney>` per craft)
+    - **Current Craftable Liquidity** (how many crafts current AH material supply supports)
+  - **Dual-Series Intra-Day SVG Chart (00:00–23:00 Local Time):**
+    - Plots **Total Material Input Cost (P5)** (cyan/sky line) vs. **Net Output Revenue after 5% AH Cut (P5)** (amber/gold line) across all 24 hours, shading profitable hours in subtle emerald green and showing exact `<WowMoney>` profit/loss on hover.
+  - **24-Hour Breakdown Table (`tabular-nums`):**
+    - Hour (`00:00`–`23:00`), Material Cost (`<WowMoney>`), Output Price (`<WowMoney>`), Net After 5% Cut (`<WowMoney>`), Same-Hour Profit (`<WowMoney>`), and Margin %.
+
+## Out of Scope (Do NOT Implement Yet)
+- **No Auto-Importing WoW Recipe Databases:** Users create/compare recipes manually or via quick-compare.
+- **No Trade Execution / Accounting Ledger:** Do not track personal craft queues or inventory yet.
+
+## Output Instructions
+- Provide the `dotnet ef migrations add AddCraftingRecipes` CLI command.
+- Provide complete code for `Data/CraftingRecipe.cs`, `Data/CraftingRecipeIngredient.cs`, `Services/CraftingArbitrageService.cs`, `Components/Pages/Crafting.razor`, and updates to `Data/AppDbContext.cs`, `Program.cs`, and `Components/Layout/MainLayout.razor`.
+- Output the updated `STATE.md` at the end.
+
