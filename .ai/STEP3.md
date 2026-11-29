@@ -9,7 +9,6 @@ Build the core statistical arbitrage analytics feature: a lazy-materialized, UTC
 Add a persistent cache table in SQLite so expensive percentile/median aggregations are computed **on-demand when first requested** and reused until a newer scan is imported:
 - **`ItemHourlyStatCache`**:
   - `Id` (`long`, PK)
-  - `RealmId` (`int`, FK -> `Realm.Id`)
   - `FactionId` (`int`, FK -> `Faction.Id`)
   - `ItemId` (`int`)
   - `LookbackDays` (`int` — `7`, `30`, or `0` for All-Time)
@@ -21,9 +20,9 @@ Add a persistent cache table in SQLite so expensive percentile/median aggregatio
   - `P25UnitPrice` (`long` — 25th percentile unit price in copper)
   - `MedianUnitPrice` (`long` — 50th percentile unit price in copper)
   - `AvgListedUnits` (`double` — average total supply per scan in this slot)
-  - `CacheVersionTimestamp` (`long` — equals `MAX(LastScannedTimestamp)` for `(RealmId, FactionId)` when materialized)
+  - `CacheVersionTimestamp` (`long` — equals `MAX(LastScannedTimestamp)` for `(FactionId)` when materialized)
 - **Indexes:**
-  - Unique composite index on `(RealmId, FactionId, ItemId, LookbackDays, DayOfWeekUtc, HourUtc)`.
+  - Unique composite index on `(FactionId, ItemId, LookbackDays, DayOfWeekUtc, HourUtc)`.
 - Create and apply a new EF Core migration (`AddItemHourlyStatCache`).
 
 ### 2. Shared WoW Currency Component (`Components/Shared/WowMoney.razor`)
@@ -36,25 +35,25 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>`. 
   - If `totalUnits < 10`, set `P5UnitPrice = MinUnitPrice` (prevents low-stock distortion).
   - Otherwise, accumulate `Quantity` across the sorted listings until cumulative units reach `(long)Math.Ceiling(totalUnits * 0.05)`, and record that listing's `UnitPrice` as `P5UnitPrice` (similarly compute quantity-weighted `P25UnitPrice` and `MedianUnitPrice`).
 - **Lazy UTC Materialization (`GetOrMaterializeUtcGridAsync`):**
-  - Accepts `(int realmId, int factionId, int itemId, int lookbackDays)`.
-  - Checks `MAX(LastScannedTimestamp)` in `AuctionEntries` for `(realmId, factionId)` (`currentDataVersion`).
-  - Queries `ItemHourlyStatCache` for matching `(realmId, factionId, itemId, lookbackDays)`.
+  - Accepts `(int factionId, int itemId, int lookbackDays)`.
+  - Checks `MAX(LastScannedTimestamp)` in `AuctionEntries` for `(factionId)` (`currentDataVersion`).
+  - Queries `ItemHourlyStatCache` for matching `(factionId, itemId, lookbackDays)`.
   - If rows exist and `CacheVersionTimestamp == currentDataVersion`, return them immediately without touching `AuctionEntries`.
   - Otherwise, query `AuctionEntries` in the lookback window, group by scan snapshot (`LastScannedTimestamp`), compute each snapshot's `MinUnitPrice`, `P5UnitPrice`, `P25UnitPrice`, `MedianUnitPrice`, and total units, aggregate across snapshots per `(DayOfWeekUtc, HourUtc)` slot (taking the median across snapshots in each slot, up to `7 × 24 = 168` slots), replace stale rows in `ItemHourlyStatCache` with `CacheVersionTimestamp = currentDataVersion`, and return the fresh UTC grid.
 - **Timezone Projection Helper (`ProjectToLocalTimeZone`):**
   - Pure C# projection method taking the `168`-slot UTC grid and a `TimeZoneInfo`.
   - Shifts each `(DayOfWeekUtc, HourUtc)` into `(LocalDayOfWeek, LocalHour)` so **Weekdays (Mon–Fri)** vs. **Weekends (Sat–Sun)** and the `00:00–23:00` hourly buckets accurately reflect the requesting user's local clock without altering the UTC cache.
 - **Item Screener (`SearchItemsAsync`):**
-  - Filter by `RealmId`, `FactionId`, partial `ItemName`, and `ItemType` (quick filter for `"Trade Goods"`).
+  - Filter by `FactionId`, partial `ItemName`, and `ItemType` (quick filter for `"Trade Goods"`).
   - Return matching items with latest snapshot `MinUnitPrice`, latest `TotalUnitsAvailable`, and **Intra-Day Spread %** computed from cached/materialized hourly **`P5UnitPrice`** values (`(PeakHourlyP5 - TroughHourlyP5) / TroughHourlyP5 * 100`).
 - **Liquidity at Price Levels (`GetLiquidityDepthAsync`):**
-  - Inspect the **most recent snapshot** (`MAX(LastScannedTimestamp)`) for `(RealmId, FactionId, ItemId)`.
+  - Inspect the **most recent snapshot** (`MAX(LastScannedTimestamp)`) for `(FactionId, ItemId)`.
   - Group active listings by exact `UnitPrice` (or compact price brackets if >25 distinct price points exist), sorted ascending from lowest unit price to highest.
   - Return `UnitPrice`, `AuctionCount`, `UnitsAtLevel`, `CumulativeUnits`, `CumulativeCostCopper`, and `PercentOfTotalSupply`.
 
 ### 4. Dashboard Arbitrage Screener (`Components/Pages/Home.razor` at `/`)
 Keep the 3 top KPI cards from Step 2, and render the interactive **Item Arbitrage Screener** (`@rendermode InteractiveServer`) when data exists:
-- Realm / Faction selector dropdown (auto-selected if only one exists).
+- Faction selector dropdown (auto-selected if only one exists).
 - Search input + quick category filter chips (`All`, `Trade Goods`, `Consumable`, `Gem`).
 - High-density Tailwind table (`tabular-nums`) sorted by **Intra-Day Spread %** or **Available Supply**:
   - Item Name & SubType, Current Min Unit Price (`<WowMoney>`), Current Supply, Intra-Day P5 Low vs. High (`<WowMoney>`), and Spread % badge (green when `>= 15%`).
@@ -77,7 +76,7 @@ Use `@rendermode InteractiveServer` with zero-dependency inline `<svg>` charts:
 
 ## Output Instructions
 - Provide the `dotnet ef migrations add AddItemHourlyStatCache` CLI command.
-- Provide complete code for `Data/ItemHourlyStatCache.cs`, updated `Data/AppDbContext.cs`, `Components/Shared/WowMoney.razor`, `Services/ArbitrageAnalyticsService.cs`, `Components/Pages/Home.razor`, and `Components/Pages/ItemAnalytics.razor`.
+- Provide complete code for `Data/ItemHourlyStatCache.cs`, updated `Data/AppDbContext.cs`, `Components/Shared/WowMoney.razor`, `Services/ArbitrageAnalyticsService.cs`, and `Components/Pages/Home.razor`, `Components/Pages/ItemAnalytics.razor`.
 - Update `Program.cs` to register `ArbitrageAnalyticsService`.
 - Output the updated `STATE.md` at the end.
 
