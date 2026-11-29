@@ -1,0 +1,41 @@
+# Project State
+> **Instructions for AI:** Update this file at the end of every step. Keep descriptions terse and factual. Remove obsolete items. Do not include full code blocks here—only schemas, signatures, routes, and config keys.
+
+## 1. Current Status
+- **Last Completed Step:** None (Pre-initialization)
+- **Solution / Project Name:** `[AppName]`
+- **Build & Run Status:** Not yet scaffolded
+
+## 2. Configuration (`appsettings.json`)
+- `ConnectionStrings:DefaultConnection` – *(Planned: SQLite path)*
+- `Storage:DataDirectory` – *(Planned: `./data` in Dev, `/var/lib/[appname]` in Prod)*
+
+## 3. Database Schema (`AppDbContext`)
+*No entities created yet.*
+<!-- Format once added:
+- **EntityName** (`TableName`): `Id (int, PK)`, `Name (string)`, `CreatedAt (DateTime)`
+-->
+
+## 4. Services & Background Workers
+*No services registered yet.*
+<!-- Format once added:
+- `IServiceName` -> `ServiceName` (Lifetime): Brief purpose & key method signatures
+-->
+
+## 5. UI Pages & Routes (`/Components/Pages`)
+*No pages created yet.*
+<!-- Format once added:
+- `/route` (`PageName.razor`, RenderMode: Static/InteractiveServer): Brief description
+-->
+
+## 6. Key Files & Folder Map
+*Project not yet created.*
+<!-- Format once added:
+- `Program.cs` – Host setup, systemd, ForwardedHeaders, DB init
+- `Data/AppDbContext.cs` – EF Core context
+-->
+
+## 7. Known Constraints / Pending Decisions
+- [ ] Choose final `[AppName]`
+- [ ] Decide whether Authentication (ASP.NET Core Identity) is needed in Step 1 or a later step
+
