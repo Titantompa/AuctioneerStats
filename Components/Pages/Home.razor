@@ -1,0 +1,133 @@
+@page "/"
+
+<div class="dashboard-container">
+    <div class="kpi-grid">
+        <!-- KPI Card 1: Tracked Items -->
+        <div class="kpi-card">
+            <div class="kpi-icon tracked">📦</div>
+            <div class="kpi-value">0</div>
+            <div class="kpi-label">Tracked Items</div>
+        </div>
+
+        <!-- KPI Card 2: Imported Scans -->
+        <div class="kpi-card">
+            <div class="kpi-icon scans">📄</div>
+            <div class="kpi-value">0</div>
+            <div class="kpi-label">Imported Scans</div>
+        </div>
+
+        <!-- KPI Card 3: Faction -->
+        <div class="kpi-card faction-none">
+            <div class="kpi-icon faction">🏰</div>
+            <div class="kpi-value">0</div>
+            <div class="kpi-label">Faction</div>
+            <div class="kpi-sublabel">None</div>
+        </div>
+    </div>
+
+    <!-- Empty State Call-to-Action -->
+    <div class="empty-state">
+        <h2>Ready to track your auction data?</h2>
+        <p class="empty-description">Upload your first Auc-ScanData.lua file to get started.</p>
+        <a href="/upload" class="primary-button">
+            Upload Scan Data
+        </a>
+    </div>
+</div>
+
+<style>
+    .dashboard-container {
+        padding: 2rem 1.5rem;
+        max-width: 1400px;
+        margin: 0 auto;
+    }
+
+    .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 1.25rem;
+        margin-bottom: 3rem;
+    }
+
+    .kpi-card {
+        background-color: #202124;
+        border: 1px solid #3c4043;
+        border-radius: 12px;
+        padding: 1.5rem;
+        text-align: center;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .kpi-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    }
+
+    .kpi-icon {
+        font-size: 2.5rem;
+        margin-bottom: 0.75rem;
+    }
+
+    .kpi-value {
+        font-size: 2.75rem;
+        font-weight: 700;
+        color: #ffffff;
+        margin-bottom: 0.25rem;
+    }
+
+    .kpi-label {
+        font-size: 0.875rem;
+        color: #9aa0a6;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+    }
+
+    .faction-none .kpi-sublabel {
+        display: block;
+        margin-top: 0.25rem;
+        font-size: 0.75rem;
+        color: #6b727c;
+    }
+
+    .empty-state {
+        background-color: #202124;
+        border: 1px solid #3c4043;
+        border-radius: 12px;
+        padding: 2rem;
+        text-align: center;
+        max-width: 500px;
+        margin: 0 auto;
+    }
+
+    .empty-state h2 {
+        font-size: 1.5rem;
+        font-weight: 600;
+        color: #ffffff;
+        margin-bottom: 0.75rem;
+    }
+
+    .empty-description {
+        color: #9aa0a6;
+        font-size: 1rem;
+        line-height: 1.5;
+        margin-bottom: 1.5rem;
+    }
+
+    .primary-button {
+        display: inline-block;
+        background-color: #ffb347;
+        color: #1a1b1e;
+        padding: 0.875rem 2rem;
+        border-radius: 8px;
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 1rem;
+        transition: background-color 0.2s ease, transform 0.2s ease;
+    }
+
+    .primary-button:hover {
+        background-color: #ffca6e;
+        transform: translateY(-1px);
+    }
+
+    </style>

@@ -19,15 +19,16 @@
 
 ## 5. UI Pages & Routes (`/Components/Pages`)
 - `/` (`Home.razor`, RenderMode: Static): Dashboard with 3 KPI cards (hardcoded placeholders: 0, 0, None) and upload CTA
-- `/upload` (not yet implemented, will be added in Step 2)
+- `/upload` (placeholder page `PlaceholderPage.razor`, will be replaced in Step 2)
 
 ## 6. Key Files & Folder Map
 - `Program.cs` – Host setup, systemd, ForwardedHeaders, DB init with migrations
 - `Data/AppDbContext.cs` – EF Core context (empty DbSet collection per Step 1)
 - `Components/Layout/MainLayout.razor` – Main layout shell with navbar, footer, status pill
 - `Components/Pages/Home.razor` – Dashboard page with KPI cards and empty state
+- `Components/Pages/PlaceholderPage.razor` – Placeholder for /upload (will be replaced in Step 2)
+- `Components/Routes.razor` – Razor component routing definitions
 - `wwwroot/css/app.css` – Dark mode CSS with custom properties
-- `wwwroot/index.html` – HTML entry point for Blazor Web App
 - `appsettings.json` – Production configuration
 - `appsettings.Development.json` – Development configuration
 
@@ -35,9 +36,12 @@
 - [x] Final app name: `AuctioneerStats`
 - [x] ASP.NET Core Identity authentication: Skip for MVP (add in later step)
 - [x] Step 1 scope: scaffolding + dark mode shell with **empty** AppDbContext (no entities yet, KPIs hardcoded to 0)
-- [ ] Tailwind CSS is NOT being used (per requirements: vanilla CSS only)
 
-## 8. Completed Sub-Tasks
+## 8. Completed Sub-Tasks (Updated)
+### Routing
+- ✅ Created `Components/Routes.razor` for Blazor routing
+- ✅ Updated `Components/App.razor` to use `<Routes />` navigation
+
 ### Project Setup
 - ✅ Created .NET 10 Blazor Web App project structure
 - ✅ Installed required NuGet packages (`Microsoft.AspNetCore.Components.Web`, `Microsoft.EntityFrameworkCore.Sqlite`, `Microsoft.EntityFrameworkCore.Design`, `Microsoft.Extensions.Hosting.Systemd`)
