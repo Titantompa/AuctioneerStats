@@ -5,7 +5,7 @@
 - **Language:** C# 14 (`<Nullable>enable</Nullable>`, `<ImplicitUsings>enable</ImplicitUsings>`)
 - **UI Framework:** Blazor Web App (.NET 10) using Static SSR by default and `@rendermode InteractiveServer` (or `InteractiveAuto`) only on components requiring interactivity.
 - **Database:** SQLite with Entity Framework Core 10 (`Microsoft.EntityFrameworkCore.Sqlite`).
-- **Authentication:** ASP.NET Core Identity with Cookie Authentication (local SQLite store, no external OAuth required unless specified later).
+- **No Authentication:** The Web App will be ran in a sandbox, so no authentication is required.
 - **Styling:** Vanilla CSS (defined in `Styles/app.css`, served from `wwwroot/css/app.css`). Dark-mode-first palette using CSS custom properties (`--bg-canvas: #0f172a`, `--bg-card: #1e293b`, `--accent-gold: #FFA500`). Utility classes for spacing, flexbox, typography, and responsive breakpoints. No build tools or external dependencies required.
 
 ## 2. Self-Hosting & Linux Deployment Constraints
