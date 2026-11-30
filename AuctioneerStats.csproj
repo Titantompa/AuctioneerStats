@@ -17,8 +17,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Tailwind CSS v4 removed - replaced with vanilla CSS utilities -->
-    <!-- Razor optimization kept for Blazor hot reload in dev -->
     <RazorCompileOptimize Include="true" />
   </ItemGroup>
 
