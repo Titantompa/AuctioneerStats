@@ -1,13 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using AuctioneerStats.Data;
+using AuctioneerStats.Components;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Call .UseSystemd() on the host builder for systemd lifecycle notifications
 builder.Host.UseSystemd();
-
-// Add Razor Pages services (required for Blazor Web App SSR with component routing)
-builder.Services.AddRazorPages();
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents(options =>
 {
@@ -48,8 +46,10 @@ await db.Database.MigrateAsync();
 await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
 
 // Configure the HTTP request pipeline
-app.UseStaticFiles();
-app.MapRazorPages();
-app.MapFallbackToFile("index.html");
+app.MapStaticAssets();
+app.UseAntiforgery();
+
+app.MapRazorComponents<App>()
+    .AddInteractiveServerRenderMode();
 
 app.Run();
