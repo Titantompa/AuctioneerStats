@@ -26,7 +26,7 @@ Add a persistent cache table in SQLite so expensive percentile/median aggregatio
 - Create and apply a new EF Core migration (`AddItemHourlyStatCache`).
 
 ### 2. Shared WoW Currency Component (`Components/Shared/WowMoney.razor`)
-- Reusable component taking `long Copper` (supports positive and negative values) and rendering aligned (`tabular-nums`) Gold (`g`), Silver (`s`), and Copper (`c`) spans using Tailwind classes (`text-amber-400`, `text-slate-300`, `text-orange-400`).
+- Reusable component taking `long Copper` (supports positive and negative values) and rendering aligned (`tabular-nums`) Gold (`g`), Silver (`s`), and Copper (`c`) spans using vanilla CSS utility classes (`currency-gold`, `text-secondary`, `currency-copper`).
 
 ### 3. Arbitrage Analytics Service (`Services/ArbitrageAnalyticsService.cs`)
 Register as a scoped/transient service using `IDbContextFactory<AppDbContext>`. All price calculations must normalize to **unit price** (`BuyoutPrice / Quantity`) for entries where `BuyoutPrice > 0` and `Quantity > 0`:
@@ -55,7 +55,7 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>`. 
 Keep the 3 top KPI cards from Step 2, and render the interactive **Item Arbitrage Screener** (`@rendermode InteractiveServer`) when data exists:
 - Faction selector dropdown (auto-selected if only one exists).
 - Search input + quick category filter chips (`All`, `Trade Goods`, `Consumable`, `Gem`).
-- High-density Tailwind table (`tabular-nums`) sorted by **Intra-Day Spread %** or **Available Supply**:
+- High-density vanilla CSS table (`tabular-nums`) sorted by **Intra-Day Spread %** or **Available Supply**:
   - Item Name & SubType, Current Min Unit Price (`<WowMoney>`), Current Supply, Intra-Day P5 Low vs. High (`<WowMoney>`), and Spread % badge (green when `>= 15%`).
   - Clicking any row navigates to `/item/{ItemId}`.
 

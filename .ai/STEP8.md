@@ -1,14 +1,14 @@
 # Step 8: Production Hardening, Linux `systemd` Service & SQLite Backup Automation
 
 ## Goal
-Prepare `AuctionStats` for reliable bare-metal Linux self-hosting by adding a `/health` endpoint, configuring production `dotnet publish` artifacts (including compiled Tailwind CSS), and generating ready-to-use `systemd` service units, reverse proxy configs (Caddy & Nginx), and WAL-safe SQLite backup automation.
+Prepare `AuctioneerStats` for reliable bare-metal Linux self-hosting by adding a `/health` endpoint, configuring production `dotnet publish` artifacts (including auto-synced vanilla CSS), and generating ready-to-use `systemd` service units, reverse proxy configs (Caddy & Nginx), and WAL-safe SQLite backup automation.
 
 ## Requirements
 
 ### 1. Application Production Hardening (`Program.cs` & `AuctionStats.csproj`)
 - **Health Check Endpoint:** Register ASP.NET Core Health Checks (`builder.Services.AddHealthChecks()`) with a lightweight SQLite connectivity check, mapped to `GET /health` returning `200 OK` when healthy.
 - **Upload Size & Kestrel Limits:** Configure `FormOptions` (`MultipartBodyLengthLimit = 104_857_600` / 100 MB) and `KestrelServerOptions.Limits.MaxRequestBodySize` so large `Auc-ScanData.lua` uploads succeed in production behind a reverse proxy without hitting default 30 MB limits.
-- **Tailwind Release Build Integration (`AuctionStats.csproj`):** Add an MSBuild `Target` (`BeforeTargets="ComputeFilesToPublish"`) that runs the standalone `tailwindcss` CLI (`-i Styles/app.css -o wwwroot/css/app.css --minify`) automatically during `dotnet publish -c Release` (skipping gracefully if `SKIP_TAILWIND=1` is set).
+- **CSS Auto-Sync Build Integration (`AuctionStats.csproj`):** Add an MSBuild `Target` that copies `Styles/app.css` to `wwwroot/css/app.css` automatically during `dotnet publish -c Release`.
 
 ### 2. Deployment Artifacts (`/deploy` folder in repository)
 Create a `/deploy` directory containing clean, copy-paste-ready server configuration files:

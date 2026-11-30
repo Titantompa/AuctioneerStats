@@ -37,4 +37,4 @@
 - [x] Final app name: `AuctioneerStats`
 - [x] ASP.NET Core Identity authentication: Skip for MVP (add in later step)
 - [x] Step 1 scope: scaffolding + vanilla CSS with empty AppDbContext (no entities yet, KPIs hardcoded to 0)
-- [x] Tailwind CSS removed - replaced with vanilla CSS requiring no external tools or NPM packages
+- [x] Vanilla CSS adopted - all utility classes defined directly in `Styles/app.css` and `wwwroot/css/app.css`, no external build tools or NPM packages required.

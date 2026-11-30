@@ -4,7 +4,7 @@
 
 ### Files Created
 
-- `AuctioneerStats.csproj` - .NET 10 project file with Tailwind build target for Release publish
+- `AuctioneerStats.csproj` - .NET 10 project file with auto-CSS-copy target for Release publish
 - `Program.cs` - Host builder with:
   - `UseSystemd()` for Linux lifecycle notifications
   - `AddForwardedHeaders()` for reverse proxy support
@@ -15,7 +15,7 @@
 - `Data/AppDbContext.cs` - Empty EF Core context (baseline migration schema)
 - `appsettings.json` - Production config (`Storage:DataDirectory: /var/lib/auctionstats`)
 - `appsettings.Development.json` - Development config (`Storage:DataDirectory: ./data`)
-- `Styles/app.css` - Tailwind v4 input with WoW currency color utilities
+- `Styles/app.css` - Vanilla CSS source with dark theme, WoW currency colors, utility classes
 - `Components/Layout/MainLayout.razor` - Dark mode shell with:
   - Sticky navbar (`bg-slate-900/90 border-b border-slate-800`)
   - Brand title "AuctioneerStats" with amber-400 accent
@@ -26,7 +26,7 @@
   - Empty-state CTA to upload files
 - `Components/_Imports.razor` - Shared namespace imports for Razor components
 - `wwwroot/index.html` - Entry HTML page
-- `wwwroot/css/app.css` - Tailwind output file (empty placeholder)
+- `wwwroot/css/app.css` - Auto-synced copy of Styles/app.css for production output
 - `.gitignore` - Updated with project-specific ignores including `data/`, `*.db*`, `deploy/`
 - `deploy/` folder created for future systemd/Caddy configs
 - `README.md` - Project documentation
@@ -35,7 +35,7 @@
 
 ✅ Project scaffolded with .NET 10 Blazor Web App template
 ✅ SQLite + systemd self-hosting infrastructure configured
-✅ Tailwind CSS v4 shell (standalone CLI, no Node.js required)
+✅ Vanilla CSS approach adopted - no external build tools or NPM dependencies required
 ✅ Dark-mode dashboard shell with hardcoded KPI placeholders (all zeros)
 ✅ Empty `AppDbContext` with baseline migration (no entities yet)
 ✅ Upload scan route linked in navbar and CTA button (will 404 until Step 2)
@@ -57,15 +57,12 @@ dotnet build
 dotnet run
 ```
 
-**Release Publish (with Tailwind):**
+**Release Publish (CSS auto-synced):**
 ```bash
 dotnet publish -c Release -r linux-x64 --self-contained true -o ./publish
 ```
 
-**Release Publish (skip Tailwind for faster build):**
-```bash
-SKIP_TAILWIND=1 dotnet publish -c Release -r linux-x64 --self-contained true -o ./publish
-```
+Note: CSS files are auto-synchronized from `Styles/app.css` to `wwwroot/css/app.css` via the project's build target. **NPM and Tailwind CLI are not allowed** — this is a zero-dependency vanilla CSS approach.
 
 ---
 🤖 Generated with [Claude Code](https://claude.ai/code)

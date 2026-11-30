@@ -71,7 +71,7 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>`:
 ### 4. Upload UI (`Components/Pages/Upload.razor` at `/upload`)
 - Use `@rendermode InteractiveServer`.
 - Allow selecting an `Auc-ScanData.lua` file via Blazor `<InputFile>` (set `maxAllowedSize` to at least `100 * 1024 * 1024` / 100 MB, as SavedVariables files can be large).
-- Show clear UI states using the existing Tailwind dark-mode theme (`bg-slate-900`, `border-slate-800`, `amber-400/500`):
+- Show clear UI states using the vanilla dark-mode theme (`bg-card`, `border-secondary`, `accent-primary`):
   - **Uploading / Parsing / Importing** progress indicator.
   - **Duplicate File Warning** banner (amber/yellow) if the SHA-256 hash already exists in `ImportedFiles`.
   - **Success Summary** card showing Realm(s), Faction(s), scan timestamp (formatted from `LastScannedTimestamp`), total auction entries imported, and elapsed time.
