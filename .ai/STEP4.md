@@ -41,8 +41,8 @@ Store cached `.jpg` icons in `{Storage:DataDirectory}/icons/` (create the direct
 ### 4. Reusable Item Presentation Component (`Components/Shared/WowItemBadge.razor`)
 Create a reusable Blazor component accepting `int ItemId`, `string ItemName`, `string? IconName`, `int Quality = 1`, `string Size = "md"` (`"sm"` = 24px, `"md"` = 32px, `"lg"` = 44px), and `bool LinkToAnalytics = true`:
 - **Image Source:** Point `<img>` to `/icons/{SafeIconName}.jpg` (defaulting to `inv_misc_questionmark` if `IconName` is null/empty).
-- **WoW Quality Styling (Tailwind):**
-  - Rounded border around the icon (`p-0.5 border rounded-md bg-slate-950 shrink-0`) and item title text color matching WoW item quality:
+- **WoW Quality Styling (Vanilla CSS):**
+  - Rounded border around the icon (`p-0.5 border rounded-md bg-canvas shrink-0`) and item title text color matching WoW item quality:
     - `0` (Poor): `border-zinc-600 text-zinc-400`
     - `1` (Common): `border-slate-500 text-slate-100`
     - `2` (Uncommon): `border-emerald-500 text-emerald-400`

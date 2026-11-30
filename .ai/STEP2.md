@@ -1,50 +1,99 @@
-# Step 2: Database Schema, Lua Parser & Scan Upload (Sub-steps)
+# Step 2: Database Schema, Lua `ropes` Parser & Scan Upload
 
 ## Goal
 Implement the SQLite database schema (`Faction`, `ImportedFile`, `AuctionEntry`), build a pure C# parser for WoW 3.3.5a Auctioneer `Auc-ScanData.lua` (`ropes` format), and create the `/upload` Blazor page with SHA-256 duplicate-file detection and bulk import.
 
-## ⚡ Execution Strategy: Sub-step Breakdown
-To minimize context usage and allow incremental review, Step 2 is split into four sub-steps:
+## Requirements
 
-| Sub-step | File | Description |
-|----------|------|-------------|
-| **STEP2a** | `.ai/STEP2a.md` | Database entities & migration command |
-| **STEP2b** | `.ai/STEP2b.md` | Auctioneer Lua parser service (`AuctioneerParser.cs`) |
-| **STEP2c** | `.ai/STEP2c.md` | Scan import service & registration (`ScanImportService.cs`, `Program.cs`) |
-| **STEP2d** | `.ai/STEP2d.md` | Upload page UI + Dashboard KPI wiring |
+### 1. EF Core Entities & Indexes (`Data/`)
+Create the following entities and configure them in `AppDbContext.cs` using Fluent API:
+- **`Faction`**:
+  - `Id` (`int`, PK)
+  - `Name` (`string`, required, unique index — faction keys from Lua: `"_Alliance"`, `"_Neutral"`, `"_Horde"`)
+- **`ImportedFile`**:
+  - `Id` (`int`, PK)
+  - `FileHash` (`string`, required, unique index — uppercase hex SHA-256 of raw file bytes)
+  - `OriginalFileName` (`string`, required)
+  - `FileSizeBytes` (`long`)
+  - `ImportedAt` (`DateTime` UTC — timestamp when the file was uploaded/imported into the app)
+  - `RecordsImported` (`int`)
+- **`AuctionEntry`**:
+  - `Id` (`long`, PK)
+  - `FactionId` (`int`, FK -> `Faction.Id`)
+  - `ImportedFileId` (`int`, FK -> `ImportedFile.Id`)
+  - `ItemId` (`int` — parsed from `itemLink` `|Hitem:<id>:...`)
+  - `ItemName` (`string`, required)
+  - `ItemType` (`string`, required — e.g., `"Trade Goods"`, `"Consumable"`, `"Weapon"`)
+  - `ItemSubType` (`string`, required — e.g., `"Cloth"`, `"Herb"`, `"Flask"`)
+  - `ItemLevel` (`int`)
+  - `Quantity` (`int` — stack count)
+  - `Price` (`long` — copper value; use `BuyoutPrice` if `> 0`, otherwise `MinBid` / `Price` field)
+  - `MinBid` (`long` — copper)
+  - `BuyoutPrice` (`long` — copper)
+  - `FirstSeenTimestamp` (`long` — Unix epoch seconds from the 8th field of the rope tuple, recording when Auctioneer first spotted the listing)
+  - `LastScannedTimestamp` (`long` — Unix epoch seconds representing when the scan snapshot occurred, computed as the maximum `FirstSeenTimestamp` across all entries in the imported file)
+  - `SellerName` (`string?`)
+  - **Required Indexes on `AuctionEntry`:**
+    - `ItemType`
+    - `Price`
+    - `FirstSeenTimestamp`
+    - `LastScannedTimestamp`
+    - `Quantity`
+    - Composite index on `(FactionId, ItemId, LastScannedTimestamp)` for fast time-series analytics queries.
 
-## Sub-step Order of Execution
-1. **Read current state:** Check `.ai/STATE.md` and `.ai/STEP1.md` to confirm baseline
-2. **Implement STEP2a:** Create entities (`Faction`, `ImportedFile`, `AuctionEntry`) and update `AppDbContext.cs`, then run migration
-3. **Update STATE.md** after Step 2a is complete
-4. **Implement STEP2b:** Create `AuctioneerParser.cs`
-5. **Update STATE.md** after Step 2b is complete
-6. **Implement STEP2c:** Create `ScanImportService.cs` and wire into `Program.cs`
-7. **Update STATE.md** after Step 2c is complete
-8. **Implement STEP2d:** Create `/upload` page and wire Dashboard KPIs
-9. **Update STATE.md** after Step 2d is complete
+### 2. Auctioneer `Auc-ScanData.lua` Parser (`Services/AuctioneerParser.cs`)
+Write a streaming, zero-external-dependency C# parser (do **not** use NLua, MoonSharp, or dynamic Lua execution):
+- Navigate `AucScanData` -> `["scans"]` -> `[_{FactionName}]` -> `["ropes"]`.
+- Each element inside `["ropes"]` is a Lua string literal beginning with `"return {"` containing nested Lua array tuples `{ ... },`.
+- Unescape Lua string escapes (`\"`, `\\`, `\n`) inside each rope string and parse each tuple into a strongly typed DTO (`ParsedAuctionRecord`), extracting:
+  - Index 1: `ItemLink` (extract numeric `ItemId` from `item:(\d+)`)
+  - Index 2: `ItemLevel`
+  - Index 3: `ItemType`
+  - Index 4: `ItemSubType`
+  - Index 6: `Price` (base/reference price in copper)
+  - Index 8: `FirstSeenTimestamp` (Unix timestamp)
+  - Index 9: `ItemName`
+  - Index 11: `Quantity` (stack size)
+  - Index 14: `MinBid` (copper)
+  - Index 16: `BuyoutPrice` (copper)
+  - Index 20: `SellerName` (if string/non-nil)
+- Handle `nil`, `true`, `false`, numbers, and escaped strings safely without crashing on malformed or trailing commas.
 
-## Sub-step Summary (for quick reference)
+### 3. Import Service (`Services/ScanImportService.cs`)
+Register as a scoped/transient service using `IDbContextFactory<AppDbContext>`:
+1. Compute the **SHA-256 hash** of the uploaded stream first.
+2. Query `ImportedFiles` to check if `FileHash` already exists. If it exists, return an immediate `ImportResult` indicating a duplicate file (include original `ImportedAt` date and filename).
+3. Parse the stream using `AuctioneerParser`.
+4. Determine `LastScannedTimestamp` as the maximum `FirstSeenTimestamp` across all parsed records in the file (defaulting to `DateTimeOffset.UtcNow.ToUnixTimeSeconds()` if no records have a valid timestamp) and assign it to every `AuctionEntry` in this batch.
+5. Upsert `Faction` row (find existing by `Name` or create new).
+6. Insert `ImportedFile` (with `ImportedAt = DateTime.UtcNow`) and bulk-save `AuctionEntry` records in batches (e.g., 2,000 rows per batch with `ChangeTracker.AutoDetectChangesEnabled = false` for fast SQLite throughput) inside a transaction.
 
-### STEP2a: Database Schema & Migration
-- Create `Data/Entities/Faction.cs`, `ImportedFile.cs`, `AuctionEntry.cs`
-- Update `Data/AppDbContext.cs` with DbSet properties and Fluent API indexes
-- Run `dotnet ef migrations add AddDatabaseSchema`
+### 4. Upload UI (`Components/Pages/Upload.razor` at `/upload`)
+- Use `@rendermode InteractiveServer`.
+- Allow selecting an `Auc-ScanData.lua` file via Blazor `<InputFile>` (set `maxAllowedSize` to at least `100 * 1024 * 1024` / 100 MB, as SavedVariables files can be large).
+- Show clear UI states using the vanilla dark-mode theme (`bg-card`, `border-secondary`, `accent-primary`):
+  - **Uploading / Parsing / Importing** progress indicator.
+  - **Duplicate File Warning** banner (amber/yellow) if the SHA-256 hash already exists in `ImportedFiles`.
+  - **Success Summary** card showing Realm(s), Faction(s), scan timestamp (formatted from `LastScannedTimestamp`), total auction entries imported, and elapsed time.
+  - **Recent Uploads** table listing the last 10 `ImportedFiles` (Filename, Hash prefix, Imported At, Records Count).
 
-### STEP2b: Lua Parser Service
-- Create `Services/AuctioneerParser.cs`
-- Parse `ropes` array strings, unescape Lua escapes, extract tuple fields
-- Return `List<ParsedAuctionRecord>` DTOs
+### 5. Wire Up Base UI Shell KPIs (`Home.razor` & `MainLayout.razor`)
+Update the placeholder numbers from Step 1 to query real data via `IDbContextFactory<AppDbContext>`:
+- **`MainLayout.razor` Top Navbar Pill:**
+  - Query the latest scan timestamp (`MAX(LastScannedTimestamp)` from `AuctionEntries`, formatted as `yyyy-MM-dd HH:mm UTC`, or `"Never"` if no scans exist).
+- **`Home.razor` KPI Cards:**
+  1. **Tracked Items:** Count of distinct `ItemId` values in `AuctionEntries` (`0` if empty).
+  2. **Imported Scans:** Total count of rows in `ImportedFiles` (`0` if empty).
+  3. **Faction:** Distinct `Faction` values present in `AuctionEntries` (e.g., `"_Alliance"`, `"_Neutral"`, `"_Horde"`, or list multiple factions).
+- Keep the empty-state upload prompt card visible when `ImportedFiles` is empty, or replace it with a subtle `"Upload Another Scan"` button once at least one scan exists.
 
-### STEP2c: Scan Import Service
-- Create `Services/ScanImportService.cs` with SHA-256 hashing and duplicate detection
-- Bulk insert logic (2,000 rows/batch, WAL-friendly)
-- Register as scoped service in `Program.cs`
+## Out of Scope (Do NOT Implement Yet)
+- **No Analytics/Charts/Search Pages:** Do not build item search, price history charts, or flip calculators yet.
+- **No Entry-Level Deduplication:** Each upload is treated as a complete point-in-time snapshot tied to `ImportedFileId`.
 
-### STEP2d: Upload UI & KPI Wiring
-- Create `Components/Pages/Upload.razor` with file upload and success states
-- Update `Home.razor` to query real data via `IDbContextFactory<AppDbContext>`
-- Update `MainLayout.razor` for scan timestamp status pill
+## Output Instructions
+- Provide the `dotnet ef migrations add` CLI command for the new schema.
+- Provide complete code for all new entities, `AppDbContext.cs`, `AuctioneerParser.cs`, `ScanImportService.cs`, and `Components/Pages/Upload.razor`.
+- Update `Program.cs` only to register the new services.
+- Output the updated `STATE.md` at the end.
 
----
-🤖 Generated with [Claude Code](https://claude.com/claude-code)

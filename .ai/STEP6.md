@@ -16,19 +16,19 @@ Extend `ArbitrageAnalyticsService` (reusing `IDbContextFactory<AppDbContext>` an
   - Returns all matching items enriched with `IconName` and `Quality` from `ItemCatalogs`, latest snapshot `MinUnitPrice`, `TotalUnitsAvailable`, and **Intra-Day Spread %** (from `ItemHourlyStatCache` / `ArbitrageAnalyticsService`).
 
 ### 2. Category Browser Page (`Components/Pages/BrowseCategories.razor` at `/browse`)
-Use `@rendermode InteractiveServer` with a responsive two-column layout matching the Tailwind dark-mode theme:
+Use `@rendermode InteractiveServer` with a responsive two-column layout using vanilla CSS utility classes:
 - **Top Filter Bar:**
   - **Realm / Faction** selector dropdown.
   - Toggle checkbox/pill: **In Stock Only** (default `true` — filters to items with `TotalUnitsAvailable > 0` in the latest scan).
   - Quick inline filter input to narrow down items within the currently selected category node.
-- **Left Column — Collapsible Category Tree (`w-full lg:w-72 shrink-0`):**
-  - Renders `ItemType` accordion/tree nodes (`bg-slate-900 border border-slate-800 rounded-xl p-3`).
+- **Left Column — Collapsible Category Tree:**
+  - Renders `ItemType` accordion/tree nodes using card styling.
   - Clicking an `ItemType` expands/collapses its `ItemSubType` children and selects the whole `ItemType`.
-  - Clicking an `ItemSubType` filters the right-hand table strictly to that sub-category, highlighting the active node in warm amber (`bg-amber-500/10 text-amber-400 border-l-2 border-amber-400`).
+  - Clicking an `ItemSubType` filters the right-hand table strictly to that sub-category, highlighting the active node in warm amber.
   - Displays subtle item count pills next to each category and sub-category.
-- **Right Column — Category Item Table (`flex-1`):**
+- **Right Column — Category Item Table:**
   - Breadcrumb header showing `All Categories > {SelectedItemType} > {SelectedItemSubType}` and total matching items.
-  - Sortable, high-density Tailwind table (`tabular-nums`) displaying:
+  - Sortable, high-density table (`tabular-nums`) displaying:
     - Item (`<WowItemBadge Size="sm" />`)
     - Item Level (`iLvl`)
     - Current Min Unit Price (`<WowMoney>`)
