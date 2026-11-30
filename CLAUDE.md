@@ -8,11 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Tech Stack
 
-- **Framework:** ASP.NET Core 10
-- **UI:** Blazor Web App with Static SSR (default) + `@rendermode InteractiveServer` for interactivity
-- **Database:** SQLite via EF Core 10
-- **Styling:** Tailwind CSS v4 (standalone CLI, no Node.js required)
-- **Deployment:** Linux systemd service with Caddy/Nginx reverse proxy
+Consult the '.ai/CONTEXT.md' file regarding the tech stack.
 
 ## Project Structure
 
@@ -21,7 +17,7 @@ AuctioneerStats/
 ├── .ai/                    # Agent step files for sequential development
 │   ├── STATE.md           # Current implementation state summary
 │   ├── CONTEXT.md         # Architecture rules and coding conventions
-│   └── STEP*.md           # Step-by-step implementation specs (STEP1-8)
+│   └── STEP*.md           # Step-by-step implementation specs (STEP1-8 with individual sub-step files)
 ├── Components/            # Blazor components
 │   ├── Layout/           # MainLayout, NavMenu
 │   ├── Pages/            # Routable pages (Home, Upload, etc.)
@@ -29,7 +25,7 @@ AuctioneerStats/
 ├── Data/                 # EF Core context and migrations
 ├── Services/             # Business logic and background workers
 ├── wwwroot/              # Static assets
-└── Styles/               # Tailwind source CSS
+└── Styles/               # Source CSS
 ```
 
 ## Development Workflow
@@ -62,17 +58,8 @@ The project is built incrementally through steps defined in `.ai/STEP*.md`:
 dotnet build
 dotnet run
 
-# Release publish (includes Tailwind compile if SKIP_TAILWIND not set)
+# Release publish
 dotnet publish -c Release -r linux-x64 --self-contained true -o ./publish
-```
-
-**Tailwind CSS Build:**
-```bash
-# Manual build (during development)
-tailwindcss -i Styles/app.css -o wwwroot/css/app.css
-
-# Automatic during Release publish (handled in AuctioneerStats.csproj)
-SKIP_TAILWIND=1 dotnet publish -c Release ...  # Skip Tailwind if needed
 ```
 
 **Database Migrations:**
@@ -126,6 +113,7 @@ dotnet ef database update
 
 ### Before Making Changes
 
+1. Read `.ai/CONTEXT.md` to understand the project as a whole.
 1. Read `.ai/STATE.md` to understand current implementation state
 2. Determine which step you're implementing (find first incomplete step in `.ai/STEP*.md`)
 3. Read the relevant step spec before writing code
@@ -156,6 +144,6 @@ dotnet ef database update
 
 ## External References
 
-- `.ai/CONTEXT.md` — Architecture rules and coding conventions
+- `.ai/CONTEXT.md` — General project description, architecture rules and coding conventions
 - `.ai/STEP*.md` — Step-by-step implementation specifications
 - `deploy/DEPLOY.md` — Production deployment runbook (after Step 8)
