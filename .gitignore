@@ -146,3 +146,9 @@ http-client.private.env.json
 
 # Kubernetes Plugin
 .idea/kubernetes/configs/kubeconfig_*
+
+# SQLite database and migrations (auto-generated on startup)
+data/auctionstats.db
+data/*.db-shm
+data/*.db-wal
+data/*.db-journal

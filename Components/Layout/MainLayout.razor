@@ -1,0 +1,37 @@
+@inherits LayoutComponentBase
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AuctioneerStats</title>
+    <base href="/" />
+    <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+    <header class="navbar">
+        <div class="container flex items-center justify-between">
+            <!-- Left: Brand title -->
+            <a href="/" class="navbar-brand">AuctioneerStats</a>
+
+            <!-- Center/Left nav links -->
+            <nav class="flex gap-4">
+                <a href="/" class="text-white hover:text-[#ffb347] transition-colors">Dashboard</a>
+                <a href="/upload" class="text-white hover:text-[#ffb347] transition-colors">Upload Scan</a>
+            </nav>
+
+            <!-- Right: Status pill -->
+            <div class="status-pill">Last Scan: Never</div>
+        </div>
+    </header>
+
+    <main>
+        @Body
+    </main>
+
+    <footer class="py-4 text-center text-[--text-secondary] text-sm border-t border-[--border-color]">
+        &copy; 2026 AuctioneerStats
+    </footer>
+</body>
+</html>

@@ -1,0 +1,55 @@
+using Microsoft.EntityFrameworkCore;
+using AuctioneerStats.Data;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Call .UseSystemd() on the host builder for systemd lifecycle notifications
+builder.Host.UseSystemd();
+
+// Add Razor Pages services (required for Blazor Web App SSR with component routing)
+builder.Services.AddRazorPages();
+
+builder.Services.AddRazorComponents().AddInteractiveServerComponents(options =>
+{
+  options.DetailedErrors = true;
+});
+
+// Register IDbContextFactory<AppDbContext> using SQLite (never inject scoped DbContext directly in Blazor)
+builder.Services.AddDbContextFactory<AppDbContext>(options =>
+    options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
+
+// Configure Data Protection to persist keys in file system (using default behavior for now)
+builder.Services.AddDataProtection();
+
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+builder.Logging.AddDebug();
+
+var app = builder.Build();
+
+// Ensure data directories exist at startup
+if (!Directory.Exists(builder.Configuration["Storage:DataDirectory"]))
+{
+    Directory.CreateDirectory(builder.Configuration["Storage:DataDirectory"]!);
+}
+
+if (!Directory.Exists(Path.Combine(
+    builder.Configuration["Storage:DataDirectory"]!, "keys")))
+{
+    Directory.CreateDirectory(Path.Combine(
+        builder.Configuration["Storage:DataDirectory"]!, "keys"));
+}
+
+// Create a scope/context on startup, run migrations, and enable WAL mode
+using var scope = app.Services.CreateScope();
+using var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+await db.Database.MigrateAsync();
+// Enable WAL mode for SQLite concurrency using the DbContext
+await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
+
+// Configure the HTTP request pipeline
+app.UseStaticFiles();
+app.MapRazorPages();
+app.MapFallbackToFile("index.html");
+
+app.Run();

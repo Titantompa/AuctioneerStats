@@ -7,18 +7,18 @@ Build a collapsible WoW Auction House-style category browser (`/browse`) organiz
 
 ### 1. Category Tree Query Methods (`Services/ArbitrageAnalyticsService.cs`)
 Extend `ArbitrageAnalyticsService` (reusing `IDbContextFactory<AppDbContext>` and `ItemHourlyStatCache`) with two focused query methods—no database schema changes required:
-- **`GetCategoryTreeAsync(int realmId, int factionId, bool onlyActiveSupply)`:**
-  - Queries `ItemCatalogs` joined with latest snapshot supply metrics for `(realmId, factionId)`.
+- **`GetCategoryTreeAsync(int factionId, bool onlyActiveSupply)`:**
+  - Queries `ItemCatalogs` joined with latest snapshot supply metrics for `(factionId)`.
   - Groups items into a hierarchical DTO (`CategoryNodeDto` -> `SubCategoryNodeDto`):
     - Parent: `ItemType` (sorted alphabetically, with total distinct item count and active listing count).
     - Child: `ItemSubType` (sorted alphabetically, with distinct item count).
-- **`GetItemsByCategoryAsync(int realmId, int factionId, string itemType, string? itemSubType, bool onlyActiveSupply)`:**
+- **`GetItemsByCategoryAsync(int factionId, string itemType, string? itemSubType, bool onlyActiveSupply)`:**
   - Returns all matching items enriched with `IconName` and `Quality` from `ItemCatalogs`, latest snapshot `MinUnitPrice`, `TotalUnitsAvailable`, and **Intra-Day Spread %** (from `ItemHourlyStatCache` / `ArbitrageAnalyticsService`).
 
 ### 2. Category Browser Page (`Components/Pages/BrowseCategories.razor` at `/browse`)
 Use `@rendermode InteractiveServer` with a responsive two-column layout using vanilla CSS utility classes:
 - **Top Filter Bar:**
-  - **Realm / Faction** selector dropdown.
+  - **Faction** selector dropdown.
   - Toggle checkbox/pill: **In Stock Only** (default `true` — filters to items with `TotalUnitsAvailable > 0` in the latest scan).
   - Quick inline filter input to narrow down items within the currently selected category node.
 - **Left Column — Collapsible Category Tree:**

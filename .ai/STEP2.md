@@ -74,7 +74,7 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>`:
 - Show clear UI states using the vanilla dark-mode theme (`bg-card`, `border-secondary`, `accent-primary`):
   - **Uploading / Parsing / Importing** progress indicator.
   - **Duplicate File Warning** banner (amber/yellow) if the SHA-256 hash already exists in `ImportedFiles`.
-  - **Success Summary** card showing Realm(s), Faction(s), scan timestamp (formatted from `LastScannedTimestamp`), total auction entries imported, and elapsed time.
+  - **Success Summary** card showing Faction(s), scan timestamp (formatted from `LastScannedTimestamp`), total auction entries imported, and elapsed time.
   - **Recent Uploads** table listing the last 10 `ImportedFiles` (Filename, Hash prefix, Imported At, Records Count).
 
 ### 5. Wire Up Base UI Shell KPIs (`Home.razor` & `MainLayout.razor`)

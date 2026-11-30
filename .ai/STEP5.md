@@ -27,7 +27,7 @@ Register as a scoped/transient service reusing `ArbitrageAnalyticsService` (and 
 - **Recipe CRUD (`GetRecipesAsync`, `SaveRecipeAsync`, `DeleteRecipeAsync`):**
   - Enrich recipe inputs and outputs with `ItemName`, `IconName`, and `Quality` from `ItemCatalogs`.
 - **Intra-Day Dependency Analysis (`AnalyzeDependencyAsync`):**
-  - Accepts `RealmId`, `FactionId`, `OutputItemId`, `OutputQuantity`, `VendorCostCopper`, a list of `(InputItemId, Quantity)`, `LookbackDays` (`7`, `30`, `0`), and the user's `TimeZoneInfo`.
+  - Accepts `FactionId`, `OutputItemId`, `OutputQuantity`, `VendorCostCopper`, a list of `(InputItemId, Quantity)`, `LookbackDays` (`7`, `30`, `0`), and the user's `TimeZoneInfo`.
   - Fetches the local-timezone hourly profiles (for **All Days**, **Weekdays**, and **Weekends**) for the output item and every input ingredient using `ArbitrageAnalyticsService`.
   - For each local hour (`0`–`23`), computes based on quantity-weighted **`P5UnitPrice`** (the realistic market-clearing buy/undercut price):
     - `TotalInputCostCopper`: $\sum (\text{InputP5UnitPrice}_h \times \text{IngredientQuantity}) + \text{VendorCostCopper}$
@@ -41,7 +41,7 @@ Register as a scoped/transient service reusing `ArbitrageAnalyticsService` (and 
 ### 3. Navigation & Crafting Arbitrage Page (`Components/Pages/Crafting.razor` at `/crafting`)
 - Add a **Crafting / Dependencies** link to the top navigation bar in `Components/Layout/MainLayout.razor`.
 - Build `Crafting.razor` (`@rendermode InteractiveServer`) with:
-  - **Realm / Faction**, **Lookback (`7d` / `30d` / `All`)**, **Day Split (`All Days` / `Weekdays` / `Weekends`)**, and browser **Timezone** detection (matching `ItemAnalytics.razor`).
+  - **Faction**, **Lookback (`7d` / `30d` / `All`)**, **Day Split (`All Days` / `Weekdays` / `Weekends`)**, and browser **Timezone** detection (matching `ItemAnalytics.razor`).
   - **Two Ways to Select Dependencies:**
     1. **Quick Ad-Hoc Comparison Bar:** Pick an Input Item (searchable dropdown from `ItemCatalogs`), Input Qty, Output Item, Output Qty, and optional Vendor Cost—and analyze immediately without saving.
     2. **Saved Recipes Sidebar / Bar:** Load, save, or delete reusable recipes (displaying `<WowItemBadge Size="sm" />` for ingredients and output).

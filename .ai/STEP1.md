@@ -35,7 +35,7 @@ Scaffold the .NET 10 Blazor Web App (`AuctioneerStats`), configure SQLite + Linu
   - 3 KPI stat cards in a responsive grid:
     1. **Tracked Items** (`0`)
     2. **Imported Scans** (`0`)
-    3. **Realm / Faction** (`None`)
+    3. **Faction** (`None`)
   - Empty-state card prompting the user to upload their first `Auc-ScanData.lua` file with a primary button linking to `/upload`.
 
 ## Out of Scope (Do NOT Implement Yet)
