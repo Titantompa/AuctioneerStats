@@ -1,11 +1,22 @@
 using Microsoft.EntityFrameworkCore;
 using AuctioneerStats.Data;
 using AuctioneerStats.Components;
+using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Call .UseSystemd() on the host builder for systemd lifecycle notifications
 builder.Host.UseSystemd();
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor 
+                             | ForwardedHeaders.XForwardedProto 
+                             | ForwardedHeaders.XForwardedHost 
+                             | ForwardedHeaders.XForwardedPrefix;
+
+    options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("10.10.0.0/16"));
+});
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents(options =>
 {
@@ -24,6 +35,8 @@ builder.Logging.AddConsole();
 builder.Logging.AddDebug();
 
 var app = builder.Build();
+
+app.UseForwardedHeaders();
 
 // Ensure data directories exist at startup
 if (!Directory.Exists(builder.Configuration["Storage:DataDirectory"]))
