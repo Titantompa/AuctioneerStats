@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using AuctioneerStats.Data;
+using AuctioneerStats.Data.Entities;
 using AuctioneerStats.Components;
 using Microsoft.AspNetCore.HttpOverrides;
 
@@ -26,6 +27,12 @@ builder.Services.AddRazorComponents().AddInteractiveServerComponents(options =>
 // Register IDbContextFactory<AppDbContext> using SQLite (never inject scoped DbContext directly in Blazor)
 builder.Services.AddDbContextFactory<AppDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
+
+// Register parser service
+builder.Services.AddScoped<AuctioneerParser>();
+
+// Register import service
+builder.Services.AddHostedService<ScanImportService>();
 
 // Configure Data Protection to persist keys in file system (using default behavior for now)
 builder.Services.AddDataProtection();
