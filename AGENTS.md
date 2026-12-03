@@ -28,6 +28,10 @@ AuctioneerStats/
 \u2514\u2500\u2500 Styles/               # Tailwind source CSS
 ```
 
+## Large Test Fixtures
+- `TestData` contains 20MB test datasets. **Do not attempt to read or print these files!**
+- When running tests, use quiet flags so verbose output does not flood context.
+
 ## Development Workflow
 
 ### Sequential Step Implementation
