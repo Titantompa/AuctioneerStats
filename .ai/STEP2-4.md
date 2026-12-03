@@ -27,9 +27,8 @@ Create the `/upload` Blazor page with file selection, progress indicators, dupli
      - **Error**: Error message display
    
    - Success Summary Card:
-     - Realm(s) detected (if applicable)
      - Faction(s): e.g., `"_Alliance"`, `"_Neutral"`
-     - Scan timestamp: Format from `LastScannedTimestamp` as `"yyyy-MM-dd HH:mm UTC"`
+     - Scan timestamp: Format from `LatestScannedAt` as `"yyyy-MM-dd HH:mm UTC"`
      - Total auction entries imported
      - Elapsed time
    
