@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="AuctioneerStats.Test/AuctioneerStats.Test.csproj" />
+  <Project Path="AuctioneerStats\AuctioneerStats.csproj" />
+</Solution>

@@ -52,11 +52,14 @@ if (!Directory.Exists(Path.Combine(
 }
 
 // Create a scope/context on startup, run migrations, and enable WAL mode
-using var scope = app.Services.CreateScope();
-using var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-await db.Database.MigrateAsync();
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await db.Database.EnsureCreatedAsync();
+    await db.Database.MigrateAsync();
 // Enable WAL mode for SQLite concurrency using the DbContext
-await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
+    await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
+}
 
 // Configure the HTTP request pipeline
 app.MapStaticAssets();
