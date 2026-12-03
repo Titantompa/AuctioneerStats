@@ -19,13 +19,22 @@
 ## 3. Coding Conventions & .NET 10 Patterns
 - **Entry Point:** Modern top-level statements in `Program.cs` (no `Startup.cs`).
 - **Dependency Injection:** Use C# primary constructors for services, components, and endpoints.
-- **Blazor Data Access:** Inject `IDbContextFactory<AppDbContext>` (never scoped `DbContext` directly) inside Interactive Blazor components to avoid concurrency and circuit lifetime issues.
-- **Component Structure:** Keep `@code` blocks concise; extract business logic into injected services. Use `.razor.css` for component-scoped styles when needed.
 - **Async & Cancellation:** Use `async`/`await` for all I/O and database calls, passing `CancellationToken` where applicable.
 - **Database Migrations:** Apply EF Core migrations automatically on startup (or via a CLI flag `--migrate`) to simplify single-binary deployments on Linux.
-- **Timezones (UTC Storage, Local Presentation):** Store and query all timestamps in SQLite strictly in **UTC** (`DateTime.UtcNow`, `DateTimeOffset.UtcNow`, or UTC Unix epoch seconds). Never use `DateTime.Now` or `TimeZoneInfo.Local` in services or database queries. Convert timestamps and day/hour buckets to the user's browser timezone only in the Blazor UI presentation layer.
 
-## 4. Project Structure
+## 4. Timezone & Timestamp Handling Rule
+**All timestamps stored in database must be `DateTime` or `DateTimeOffset`, never Unix epoch integers.**
+- Parse Unix epoch seconds from source Lua files (e.g., Auctioneer save data) using `DateTimeOffset.FromUnixTimeSeconds(unixTimestamp).Utc.DateTime` for database storage
+- Store all `DateTime` values as UTC (not `Kind = Local`)
+- SQLite stores `DateTime` with `.Kind` metadata; use `DateTime.UtcNow` or `DateTimeOffset.UtcNow` in services
+- Convert timestamps to browser-local time only in Blazor UI presentation layer using `DateTime.SpecifyKind(value, TimeZoneInfo.FindSystemTimeZoneById(userTimezone)).ToLocalTime()`
+- Never use `DateTime.Now` in business logic - always use UTC-aware methods
+
+## 5. Database Access Patterns
+- **Blazor Data Access:** Inject `IDbContextFactory<AppDbContext>` (never scoped `DbContext` directly) inside Interactive Blazor components to avoid concurrency and circuit lifetime issues.
+- **Component Structure:** Keep `@code` blocks concise; extract business logic into injected services. Use `.razor.css` for component-scoped styles when needed.
+
+## 6. Project Structure
 Organize by feature to keep files discoverable and minimize context needed per prompt:
 - `/Components`
   - `/Layout` – `MainLayout.razor`, `NavMenu.razor`
@@ -35,7 +44,7 @@ Organize by feature to keep files discoverable and minimize context needed per p
 - `/Services` – Business logic, background workers (`BackgroundService`), and data access services
 - `/wwwroot` – Static assets (CSS, JS, favicons)
 
-## 5. Layout Architecture (Critical Rule)
+## 7. Layout Architecture (Critical Rule)
 
 **Blazor Web App layout inheritance is explicit, not automatic.** Unlike Blazor Server where every page automatically wraps in a shared layout, **Blazor Web App requires pages to explicitly opt-in** to a shared layout by adding `@inherits LayoutComponentBase` at the top of each `.razor` file that should use `MainLayout`.
 
@@ -63,9 +72,8 @@ App.razor (defines <Routes> and routes)
 
 **Why this matters:** Without explicit layout inheritance, your pages will appear broken (no navbar, no brand, missing global styles) — even though the layout files exist and are correct. This is a common pitfall when working with Blazor Web App templates.
 
-## 6. AI Execution Rules
+## 8. AI Execution Rules
 - **Step Order:** Steps must be completed sequentially (Step 1 → Step 2 → ... → Step 8). Do not implement Step N+1 features until Step N is complete and `STATE.md` reflects the new state.
 - **Step Location:** All step specifications are in `.ai/STEP*.md` files within the repository root. Read `.ai/STEP[N].md` to understand what that step delivers; do not infer requirements from other sources.
 - **Token Efficiency:** Output complete code only for new files or specific sections being modified. Summarize unchanged code clearly.
 - **State Tracking:** At the end of every step, update `STATE.md` to reflect the CURRENT implementation state (not a template): list actual entities in `AppDbContext`, actual services registered, actual routes defined, and actual config keys used—not placeholders or "to be added" entries.
-
