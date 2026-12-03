@@ -25,7 +25,7 @@ AuctioneerStats/
 \u251c\u2500\u2500 Data/                 # EF Core context and migrations
 \u251c\u2500\u2500 Services/             # Business logic and background workers
 \u251c\u2500\u2500 wwwroot/              # Static assets
-\u2514\u2500\u2500 Styles/               # Tailwind source CSS
+\u251c\u2500\u2500 wwwroot/css           # CSS style
 ```
 
 ## Large Test Fixtures
@@ -49,7 +49,7 @@ The project is built incrementally through steps defined in `.ai/STEP*.md`:
 
 | Phase | Files to Create/Update |
 |-------|------------------------|
-| Scaffolding (Step 1) | `Program.cs`, `Data/AppDbContext.cs`, `appsettings.json`, `Styles/app.css`, `Components/Layout/MainLayout.razor`, `Components/Pages/Home.razor` |
+| Scaffolding (Step 1) | `Program.cs`, `Data/AppDbContext.cs`, `appsettings.json`, "wwwroot/*", "wwwroot/css/*", `Components/Layout/MainLayout.razor`, `Components/Pages/Home.razor` |
 | Services (Steps 2-3) | `Services/*`, `Data/Entities/*`, additional DbContext DbSets |
 | Pages (Step 4) | `Components/Pages/*` for routes like `/upload`, `/dashboard` |
 | Production (Steps 6-8) | `deploy/` folder with systemd, Caddy/Nginx configs, health checks |
@@ -62,7 +62,7 @@ The project is built incrementally through steps defined in `.ai/STEP*.md`:
 dotnet build
 dotnet run
 
-# Release publish (includes Tailwind compile if SKIP_TAILWIND not set)
+# Release publish
 dotnet publish -c Release -r linux-x64 --self-contained true -o ./publish
 ```
 
@@ -104,9 +104,9 @@ dotnet ef database update
 
 ## Important Notes
 
-- **Current State:** Project is in early scaffolding phase (Step 1 complete). Code does not yet exist in repository.
+- **Current State:** Is always reflected in `.ai/STATE.me`.
 - **No Tests Yet:** Unit tests will be added in later steps.
-- **Authentication:** ASP.NET Core Identity planned but skipped for MVP.
+- **Authentication:** Project will be ran in sandbox, so no authentication is required.
 - **.NET 10 Features:** Uses C# 14 primary constructors, top-level statements in `Program.cs`.
 
 ## State Tracking Documentation
