@@ -124,7 +124,23 @@
   - Empty-state card with upload CTA button linking to `/upload`
 - ✅ Implemented dark mode CSS using custom properties (no external frameworks)
 
+### Lua Parser Service (Step 2.2):
+- ✅ Created `Models/ParsedAuctionRecord.cs` DTO with all required fields:
+  - ItemLink, ItemLevel, ItemType, ItemSubType
+  - Price, FirstSeenTimestamp, ItemName, Quantity
+  - MinBid, BuyoutPrice, SellerName, RawJsonTuple
+- ✅ Created `Services/AuctioneerParser.cs` with streaming Lua parser:
+  - Navigates AucScanData -> scans -> [faction] -> ropes
+  - Parses each rope tuple into ParsedAuctionRecord
+  - Implements UnescapeLuaString for all Lua escape sequences
+  - Uses string manipulation approach (regex/substring)
+  - Handles Lua values safely (nil, true/false, numbers)
+  - Extracts fields by Lua 1-based array indices
+  - Fails fast with InvalidDataException on malformed data
+  - Includes ILogger<AuctioneerParser> injection capability
+- ✅ Registered `AuctioneerParser` as scoped service in `Program.cs` with logger injection
+
 ### Tests
 - ✅ All 8 tests passing in `AuctioneerStats.Test` project
-- ⚠️ No Services directory exists yet (to be created in Step 2.2)
+- ✅ Lua Parser Service implemented and registered (no unit tests yet)
 - ⚠️ Upload page placeholder exists but not yet implemented (Step 2.4)
