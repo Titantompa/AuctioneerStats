@@ -5,9 +5,21 @@ Create a pure C# streaming parser for `Auc-ScanData.lua` that extracts auction d
 
 ## Deliverables
 
-### Files to Create
+### Files to Create/Update
 
-1. **`Services/AuctioneerParser.cs`** (NEW)
+1. **`Models/ParsedAuctionRecord.cs`** (NEW)
+   
+   DTO to hold parsed records with all extracted fields:
+   - `ItemId`, `ItemLevel`, `ItemType`, `ItemSubType`
+   - `Price` (base price in copper, index 6)
+   - `FirstSeenTimestamp` (index 8, Unix epoch seconds as long)
+   - `ItemName` (index 9)
+   - `Quantity` (stack size, index 11)
+   - `MinBid`, `BuyoutPrice`
+   - `SellerName` (if string/non-nil, otherwise null)
+   - `RawJsonTuple` (the original tuple string, stored for debugging)
+
+2. **`Services/AuctioneerParser.cs`** (NEW)
 
    Parse the following structure:
    ```csharp
@@ -21,17 +33,6 @@ Create a pure C# streaming parser for `Auc-ScanData.lua` that extracts auction d
      }
    }
    ```
-
-2. **`Services/Models/ParsedAuctionRecord.cs`** (NEW)
-   
-   DTO to hold parsed records with all extracted fields:
-   - `ItemId`, `ItemLevel`, `ItemType`, `ItemSubType`
-   - `Price` (base price in copper, index 6)
-   - `FirstSeenTimestamp` (index 8, Unix epoch seconds)
-   - `ItemName` (index 9)
-   - `Quantity` (stack size, index 11)
-   - `MinBid`, `BuyoutPrice`
-   - `SellerName` (if string/non-nil)
 
 ### Parser Implementation Requirements
 
@@ -47,7 +48,7 @@ Create a pure C# streaming parser for `Auc-ScanData.lua` that extracts auction d
   - Index 3 → `ItemType` (e.g., "Trade Goods", "Consumable")
   - Index 4 → `ItemSubType` (e.g., "Cloth", "Herb")
   - Index 6 → `Price` (copper)
-  - Index 8 → `FirstSeenTimestamp` (Unix epoch seconds) → converted to plain `DateTime` (UTC, no timezone info per convention)
+  - Index 8 → `FirstSeenTimestamp` (Unix epoch seconds as long, stored as-is for debugging)
   - Index 9 → `ItemName` (string)
   - Index 11 → `Quantity` (stack size)
   - Index 14 → `MinBid` (copper)
@@ -58,16 +59,15 @@ Create a pure C# streaming parser for `Auc-ScanData.lua` that extracts auction d
   - `true`, `false` → bool
   - Numbers → parse to appropriate C# type
   - Escaped strings → unescape before parsing
-- **Fail Fast Default**: Include a flag (e.g., `ThrowOnMalformed = true`) that:
-  - Throws exception on malformed data or missing fields when enabled (default)
-  - Skips malformed records and logs warning when disabled
+- **Fail Fast Default**: Throw `InvalidDataException` on malformed data or missing fields (default behavior)
+- Include logging capability via injected `ILogger<AuctioneerParser>` for warnings when skipping malformed records
 
 ### Performance & Edge Cases
 
 - Buffer entire Lua file in memory — performance not constrained by memory
 - Process each rope sequentially from the ropes array
-- On malformed tuple: either throw (default) or skip with warning based on flag
-- Don't crash on trailing commas or missing fields unless `ThrowOnMalformed = true`
+- On malformed tuple: throw `InvalidDataException` (default) or log warning and skip based on flag
+- Don't crash on trailing commas or missing fields unless validation is strict
 
 ### Helper Methods
 
@@ -75,3 +75,7 @@ Implement:
 - `UnescapeLuaString(string)` - handles all Lua escapes: `\"`, `\\`, `\n`, `\t`, `\r`, `\uXXXX`
 - `ParseLuaTuple(string tuple)` - parses a single `{...}` tuple into DTO
 - `ExtractItemIdFromLink(string itemLink)` - regex to get numeric ID from `"item:(\d+)"`
+
+### Service Registration
+
+Register `AuctioneerParser` in `Program.cs` as a scoped service with `ILogger<AuctioneerParser>` injection.
