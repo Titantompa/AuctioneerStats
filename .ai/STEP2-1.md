@@ -20,6 +20,8 @@ Create EF Core entities for `Faction`, `ImportedFile`, and `AuctionEntry`, then 
      - `public string OriginalFileName { get; set; } = "";` (required)
      - `public long FileSizeBytes { get; set; }`
      - `public DateTime ImportedAt { get; set; }` (UTC)
+     - `public DateTime EearliesScannedAt { get; set; }` (UTC, the earliest AuctionEntry.LastScannedTimestamp)
+     - `public DateTime LatestScannedAt { get; set; }` (UTC, the latest AuctionEntry.LastScannedTimestamp)
      - `public int RecordsImported { get; set; }`
 
 3. **`Data/Entities/AuctionEntry.cs`** (NEW)
@@ -60,3 +62,28 @@ Create EF Core entities for `Faction`, `ImportedFile`, and `AuctionEntry`, then 
 - Use C# 14 primary constructors (if project supports it)
 - All timestamps in UTC for storage, convert to local in UI layer
 - SQLite indexes should be configured via Fluent API in `OnModelCreating`
+
+## xUnit Test Cases (Add after entities are implemented)
+
+Create `Data/AuctioneerStatsTests.csproj` and `Data/AuctioneerStats.Tests/EntityTests.cs` with these repeatable unit tests:
+
+### 1. Faction Entity Tests
+- **Faction_UniqueId_GeneratesAuto**: Create two Faction entities with same Name="_Alliance", insert, verify only one exists in DB (unique constraint enforced)
+- **Faction_ValidNamesAccepted**: Test insertion of all three valid faction names: `"_Alliance"`, `"_Neutral"`, `"_Horde"`
+
+### 2. ImportedFile Entity Tests
+- **ImportedFile_UniqueHashConstraint**: Attempt to insert two files with identical SHA-256 hash, verify second insert fails or overwrites (depending on design)
+- **ImportedFile_NullHashRejects**: Attempt to insert with empty/null FileHash, verify validation error
+
+### 3. AuctionEntry Entity Tests
+- **AuctionEntry_FkValidation**: Create AuctionEntry with invalid FactionId or ImportedFileId that don't exist, verify database constraint catches it
+- **AuctionEntry_BulkInsertThroughput**: Insert 2000+ AuctionEntries with `AutoDetectChangesEnabled = false`, measure insertion time (should be <5 seconds)
+
+### 4. Query & Index Tests
+- **AuctionQuery_ItemsByItemType**: Query `DbSet<AuctionEntries>` filtered by `ItemType == "Trade Goods"`, verify result count matches expected
+- **AuctionQuery_PriceRangeFilter**: Query entries where `Price > 100000` (copper), verify correct results
+
+### 5. Integration Test Setup
+- Create `TestData/TestDbContextFactory.cs` for in-memory or SQLite test database
+- Use `[CollectionDefinition("DatabaseTests")]` to share DbContext across tests in same collection
+- Each test uses `[Fact]` with `[Collection("DatabaseTests")]` attribute
