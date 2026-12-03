@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace AuctioneerStats.Data.Entities;
@@ -6,8 +7,10 @@ namespace AuctioneerStats.Data.Entities;
 public class ImportedFile
 {
     public int Id { get; set; }
-    public string FileHash { get; set; } = "";
-    public string OriginalFileName { get; set; } = "";
+    [Required]
+    public string FileHash { get; set; }
+    [Required]
+    public string OriginalFileName { get; set; }
 
     public long FileSizeBytes { get; set; }
 
