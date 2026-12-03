@@ -15,7 +15,7 @@ Create the following entities and configure them in `AppDbContext.cs` using Flue
   - `FileHash` (`string`, required, unique index — uppercase hex SHA-256 of raw file bytes)
   - `OriginalFileName` (`string`, required)
   - `FileSizeBytes` (`long`)
-  - `ImportedAt` (`DateTime` UTC — timestamp when the file was uploaded/imported into the app)
+  - `ImportedAt` (`DateTimeOffset` UTC — timestamp when the file was uploaded/imported into the app)
   - `RecordsImported` (`int`)
 - **`AuctionEntry`**:
   - `Id` (`long`, PK)
@@ -30,16 +30,14 @@ Create the following entities and configure them in `AppDbContext.cs` using Flue
   - `Price` (`long` — copper value; use `BuyoutPrice` if `> 0`, otherwise `MinBid` / `Price` field)
   - `MinBid` (`long` — copper)
   - `BuyoutPrice` (`long` — copper)
-  - `FirstSeenTimestamp` (`long` — Unix epoch seconds from the 8th field of the rope tuple, recording when Auctioneer first spotted the listing)
-  - `LastScannedTimestamp` (`long` — Unix epoch seconds representing when the scan snapshot occurred, computed as the maximum `FirstSeenTimestamp` across all entries in the imported file)
+  - `ScannedAt` (`DateTimeOffset` UTC — when this listing was seen during auction scanning)
   - `SellerName` (`string?`)
   - **Required Indexes on `AuctionEntry`:**
     - `ItemType`
     - `Price`
-    - `FirstSeenTimestamp`
-    - `LastScannedTimestamp`
+    - `ScannedAt`
     - `Quantity`
-    - Composite index on `(FactionId, ItemId, LastScannedTimestamp)` for fast time-series analytics queries.
+    - Composite index on `(FactionId, ItemId, ScannedAt)` for fast time-series analytics queries.
 
 ### 2. Auctioneer `Auc-ScanData.lua` Parser (`Services/AuctioneerParser.cs`)
 Write a streaming, zero-external-dependency C# parser (do **not** use NLua, MoonSharp, or dynamic Lua execution):
@@ -51,7 +49,7 @@ Write a streaming, zero-external-dependency C# parser (do **not** use NLua, Moon
   - Index 3: `ItemType`
   - Index 4: `ItemSubType`
   - Index 6: `Price` (base/reference price in copper)
-  - Index 8: `FirstSeenTimestamp` (Unix timestamp)
+  - Index 8: `ScannedAt` (DateTimeOffset UTC, extracted and converted from Unix epoch seconds)
   - Index 9: `ItemName`
   - Index 11: `Quantity` (stack size)
   - Index 14: `MinBid` (copper)
@@ -64,9 +62,9 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>`:
 1. Compute the **SHA-256 hash** of the uploaded stream first.
 2. Query `ImportedFiles` to check if `FileHash` already exists. If it exists, return an immediate `ImportResult` indicating a duplicate file (include original `ImportedAt` date and filename).
 3. Parse the stream using `AuctioneerParser`.
-4. Determine `LastScannedTimestamp` as the maximum `FirstSeenTimestamp` across all parsed records in the file (defaulting to `DateTimeOffset.UtcNow.ToUnixTimeSeconds()` if no records have a valid timestamp) and assign it to every `AuctionEntry` in this batch.
+4. For each record, compute `ScannedAt` from the Unix epoch timestamp (converting to `DateTimeOffset.UtcNow`) and store it on the entry.
 5. Upsert `Faction` row (find existing by `Name` or create new).
-6. Insert `ImportedFile` (with `ImportedAt = DateTime.UtcNow`) and bulk-save `AuctionEntry` records in batches (e.g., 2,000 rows per batch with `ChangeTracker.AutoDetectChangesEnabled = false` for fast SQLite throughput) inside a transaction.
+6. Insert `ImportedFile` (with `ImportedAt = DateTimeOffset.UtcNow`) and bulk-save `AuctionEntry` records in batches (e.g., 2,000 rows per batch with `ChangeTracker.AutoDetectChangesEnabled = false` for fast SQLite throughput) inside a transaction.
 
 ### 4. Upload UI (`Components/Pages/Upload.razor` at `/upload`)
 - Use `@rendermode InteractiveServer`.
@@ -80,7 +78,7 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>`:
 ### 5. Wire Up Base UI Shell KPIs (`Home.razor` & `MainLayout.razor`)
 Update the placeholder numbers from Step 1 to query real data via `IDbContextFactory<AppDbContext>`:
 - **`MainLayout.razor` Top Navbar Pill:**
-  - Query the latest scan timestamp (`MAX(LastScannedTimestamp)` from `AuctionEntries`, formatted as `yyyy-MM-dd HH:mm UTC`, or `"Never"` if no scans exist).
+  - Query the latest scan timestamp (`MAX(ScannedAt)` from `AuctionEntries`, formatted as `yyyy-MM-dd HH:mm UTC`, or `"Never"` if no scans exist).
 - **`Home.razor` KPI Cards:**
   1. **Tracked Items:** Count of distinct `ItemId` values in `AuctionEntries` (`0` if empty).
   2. **Imported Scans:** Total count of rows in `ImportedFiles` (`0` if empty).

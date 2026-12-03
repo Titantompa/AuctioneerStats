@@ -28,7 +28,7 @@ Create the `/upload` Blazor page with file selection, progress indicators, dupli
    
    - Success Summary Card:
      - Faction(s): e.g., `"_Alliance"`, `"_Neutral"`
-     - Scan timestamp: Format from `LastScannedTimestamp` as `"yyyy-MM-dd HH:mm UTC"`
+     - Scan timestamp: Format from `LatestScannedAt` as `"yyyy-MM-dd HH:mm UTC"`
      - Total auction entries imported
      - Elapsed time
    

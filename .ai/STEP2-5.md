@@ -10,13 +10,13 @@ Replace placeholder numbers in the UI shell (`MainLayout.razor`) and home page (
 1. **`Components/Layout/MainLayout.razor`** (UPDATE)
    
    Top navbar pill should show:
-   - Latest scan timestamp: Query `AuctionEntries`, get `MAX(LastScannedTimestamp)`
+   - Latest scan timestamp: Query `AuctionEntries`, get `MAX(ScannedAt)`
    - Format as: `"yyyy-MM-dd HH:mm UTC"` or `"Never"` if no scans exist
    
 2. **`Components/Pages/Home.razor`** (UPDATE)
    
    KPI Cards should display real data:
-   - **Tracked Items**: `context.AuctionEntries.Count(e => e.ItemId)` → distinct count via `.Distinct(e => e.ItemId).Count()` or SQL projection, default 0 if empty
+   - **Tracked Items**: `context.AuctionEntries.Select(e => e.ItemId).Distinct().Count()` → distinct count via `.Distinct()`, default 0 if empty
    - **Imported Scans**: `context.ImportedFiles.Count()`, default 0
    - **Factions**: Distinct faction values from `AuctionEntries.FactionId` joined to `Factions.Name`
    
@@ -37,10 +37,10 @@ protected override async Task ParametersChanged()
 
 private string LatestScanTimestamp =>
     context?.Database.AuctionEntries
-        .Select(e => e.LastScannedTimestamp)
-        .Max() == 0 
+        .Select(e => e.ScannedAt)
+        .Max() == null 
         ? "Never"
-        : DateTimeOffset.FromUnixTimeSeconds(context.Database.AuctionEntries.Max(e => e.LastScannedTimestamp)).DateTime.ToString("yyyy-MM-dd HH:mm UTC");
+        : DateTimeOffset.FromUnixTimeSeconds((long)context.Database.AuctionEntries.Max(e => e.ScannedAt.Value.ToUnixTimeSeconds())).DateTime.ToString("yyyy-MM-dd HH:mm UTC");
 
 private int DistinctItemIds => context?.Database.AuctionEntries.Select(e => e.ItemId).Distinct().Count() ?? 0;
 
