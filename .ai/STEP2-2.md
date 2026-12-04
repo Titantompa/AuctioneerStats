@@ -12,11 +12,10 @@ Create a pure C# streaming parser for `Auc-ScanData.lua` that extracts auction d
    DTO to hold parsed records with all extracted fields:
    - `ItemLink`
    - `ItemId`, `ItemLevel`, `ItemType`, `ItemSubType`
-   - `Price` (base price in copper, index 6)
-   - `FirstSeenTimestamp` (index 8, Unix epoch seconds as long)
+   - `ScannedTimestamp` (index 8, Unix epoch seconds as long)
    - `ItemName` (index 9)
    - `Quantity` (stack size, index 11)
-   - `MinBid`, `BuyoutPrice`
+   - `BuyoutPrice` (index 17)
    - `SellerName` (if string/non-nil, otherwise null)
    - `RawJsonTuple` (the original tuple string, stored for debugging)
 
@@ -34,13 +33,11 @@ Reference the `.ai/ROPES_FORMAT.md` file regarding the structure of the scan dat
   - `ItemId` (int)
   - `ItemLink` (string)
   - `ItemLevel` (int)
-  - `ItemType` (e.g., "Trade Goods", "Consumable")
-  - `ItemSubType` (e.g., "Cloth", "Herb")
-  - `Price` (copper)
-  - `FirstSeenTimestamp` (Unix epoch seconds as long, stored as-is for debugging)
+  - `ItemType` (int)
+  - `ItemSubType` (int)
+  - `ScannedTimestamp` (Unix epoch seconds as long, stored as-is for debugging)
   - `ItemName` (string)
   - `Quantity` (stack size)
-  - `MinBid` (copper)
   - `BuyoutPrice` (copper)
   - `SellerName` (if string/non-nil, otherwise null)
 - Handle Lua values safely:

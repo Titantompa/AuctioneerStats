@@ -41,7 +41,7 @@ Create the `ScanImportService` that handles file upload, duplicate detection via
      - Call `UnescapeLuaString()` on each rope
      - Parse each tuple into `ParsedAuctionRecord`
      - Extract all fields including computed `LastScannedTimestamp`
-   - Compute `LastScannedTimestamp` as MAX(`FirstSeenTimestamp`) across all records, or default to `DateTimeOffset.UtcNow.ToUnixTimeSeconds()` if no valid timestamps
+   - Compute `LastScannedTimestamp` as MAX(`ScannedTimestamp`) across all records, or default to `DateTimeOffset.UtcNow.ToUnixTimeSeconds()` if no valid timestamps
    - For each record:
      - Upsert `Faction` by `Name` (find existing or create new)
    - Insert `ImportedFile` row with `ImportedAt = DateTime.UtcNow`, `RecordsImported` count
