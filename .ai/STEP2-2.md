@@ -10,50 +10,36 @@ Create a pure C# streaming parser for `Auc-ScanData.lua` that extracts auction d
 1. **`Models/ParsedAuctionRecord.cs`** (NEW)
    
    DTO to hold parsed records with all extracted fields:
+   - `ItemLink`
    - `ItemId`, `ItemLevel`, `ItemType`, `ItemSubType`
-   - `Price` (base price in copper, index 6)
-   - `FirstSeenTimestamp` (index 8, Unix epoch seconds as long)
+   - `ScannedTimestamp` (index 8, Unix epoch seconds as long)
    - `ItemName` (index 9)
    - `Quantity` (stack size, index 11)
-   - `MinBid`, `BuyoutPrice`
+   - `BuyoutPrice` (index 17)
    - `SellerName` (if string/non-nil, otherwise null)
    - `RawJsonTuple` (the original tuple string, stored for debugging)
 
 2. **`Services/AuctioneerParser.cs`** (NEW)
 
-   Parse the following structure:
-   ```csharp
-   AucScanData = {
-     scans = {
-       ["AllianceHordeNeutral"] = {
-         ropes = {
-           "return { ... },",  -- each rope is a string
-         }
-       }
-     }
-   }
-   ```
+Reference the `.ai/ROPES_FORMAT.md` file regarding the structure of the scan data files.
 
 ### Parser Implementation Requirements
 
 - Navigate: `AucScanData` -> `scans` -> `[faction]` -> `ropes`
-- Each rope element is a Lua string starting with `"return {"` containing nested tuples
 - Use **string manipulation approach** (regex/substring), not state machine
 - Unescape Lua strings: `\"`, `\\`, `\n`, `\t`, `\r`, `\uXXXX` Unicode escapes, and other full Lua escape sequences
-- Strip wrapper: each rope tuple string wraps as `"return {" ... "}` — strip before parsing inner tuple
-- Parse each tuple `{ ... },` into `ParsedAuctionRecord`
-- Extract fields by **Lua 1-based array indices** (converted to C# 0-based):
-  - Index 1 → `ItemLink` string, then extract numeric `ItemId` from `item:(\d+)`
-  - Index 2 → `ItemLevel` (int)
-  - Index 3 → `ItemType` (e.g., "Trade Goods", "Consumable")
-  - Index 4 → `ItemSubType` (e.g., "Cloth", "Herb")
-  - Index 6 → `Price` (copper)
-  - Index 8 → `FirstSeenTimestamp` (Unix epoch seconds as long, stored as-is for debugging)
-  - Index 9 → `ItemName` (string)
-  - Index 11 → `Quantity` (stack size)
-  - Index 14 → `MinBid` (copper)
-  - Index 16 → `BuyoutPrice` (copper)
-  - Index 20 → `SellerName` (if string/non-nil, otherwise null)
+- Parse each scan data record `{ ... },` into `ParsedAuctionRecord`
+- Extract fields to C# native types
+  - `ItemId` (int)
+  - `ItemLink` (string)
+  - `ItemLevel` (int)
+  - `ItemType` (int)
+  - `ItemSubType` (int)
+  - `ScannedTimestamp` (Unix epoch seconds as long, stored as-is for debugging)
+  - `ItemName` (string)
+  - `Quantity` (stack size)
+  - `BuyoutPrice` (copper)
+  - `SellerName` (if string/non-nil, otherwise null)
 - Handle Lua values safely:
   - `nil` → null/zero defaults
   - `true`, `false` → bool
@@ -74,7 +60,6 @@ Create a pure C# streaming parser for `Auc-ScanData.lua` that extracts auction d
 Implement:
 - `UnescapeLuaString(string)` - handles all Lua escapes: `\"`, `\\`, `\n`, `\t`, `\r`, `\uXXXX`
 - `ParseLuaTuple(string tuple)` - parses a single `{...}` tuple into DTO
-- `ExtractItemIdFromLink(string itemLink)` - regex to get numeric ID from `"item:(\d+)"`
 
 ### Service Registration
 

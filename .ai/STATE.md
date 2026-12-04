@@ -127,7 +127,7 @@
 ### Lua Parser Service (Step 2.2):
 - ✅ Created `Models/ParsedAuctionRecord.cs` DTO with all required fields:
   - ItemLink, ItemLevel, ItemType, ItemSubType
-  - Price, FirstSeenTimestamp, ItemName, Quantity
+  - Price, ScannedTimestamp, ItemName, Quantity
   - MinBid, BuyoutPrice, SellerName, RawJsonTuple
 - ✅ Created `Services/AuctioneerParser.cs` with streaming Lua parser:
   - Navigates AucScanData -> scans -> [faction] -> ropes

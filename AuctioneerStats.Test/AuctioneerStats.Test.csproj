@@ -54,6 +54,12 @@
       <None Update="TestData\Parse_WithMultipleFactions_ReturnsAllRecords.lua">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       </None>
+      <None Update="TestData\Parse_ValidatesRequiredFields.lua">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </None>
+      <None Update="TestData\Parse_InvalidStructure_NoRopes.lua">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </None>
     </ItemGroup>
 
 </Project>

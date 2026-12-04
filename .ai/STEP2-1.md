@@ -38,8 +38,8 @@ Create EF Core entities for `Faction`, `ImportedFile`, and `AuctionEntry`, then 
      - `public long Price { get; set; }` (copper value)
      - `public long MinBid { get; set; }` (copper)
      - `public long BuyoutPrice { get; set; }` (copper)
-     - `public long FirstSeenTimestamp { get; set; }` (Unix epoch seconds)
-     - `public long LastScannedTimestamp { get; set; }` (computed max FirstSeenTimestamp per file)
+     - `public long ScannedTimestamp { get; set; }` (Unix epoch seconds)
+     - `public long LastScannedTimestamp { get; set; }` (computed max ScannedTimestamp per file)
      - `public string? SellerName { get; set; }`
 
 4. **Update `Data/AppDbContext.cs`**
@@ -53,7 +53,7 @@ Create EF Core entities for `Faction`, `ImportedFile`, and `AuctionEntry`, then 
      - `AuctionEntries`: 
        - Index on `ItemType`
        - Index on `Price`
-       - Index on `FirstSeenTimestamp`
+       - Index on `ScannedTimestamp`
        - Index on `LastScannedTimestamp`
        - Index on `Quantity`
        - Composite index on `(FactionId, ItemId, LastScannedTimestamp)`

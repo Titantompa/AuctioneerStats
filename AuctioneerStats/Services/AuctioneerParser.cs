@@ -1,12 +1,15 @@
-using AuctioneerStats.Data;
+using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
 using AuctioneerStats.Models;
+using Microsoft.AspNetCore.Rewrite;
 using Microsoft.Extensions.Logging;
 
 namespace AuctioneerStats.Services;
 
 /// <summary>
-/// Pure C# streaming parser for Auc-ScanData.lua that extracts auction data
-/// from nested Lua tuple arrays in the ropes format without external Lua dependencies.
+/// Streaming parser for Auctioneer AucScanData.lua files.
+/// Parses the nested Lua tuple arrays in the ropes format without external Lua dependencies.
 /// </summary>
 public class AuctioneerParser
 {
@@ -18,49 +21,43 @@ public class AuctioneerParser
     }
 
     /// <summary>
-    /// Parses the Lua file and extracts all auction records from faction ropes.
+    /// Parses a Lua AucScanData structure into auction records.
     /// </summary>
-    /// <param name="luaContent">The full content of Auc-ScanData.lua</param>
-    /// <param name="throwOnMalformed">Whether to throw on malformed tuples (default: true)</param>
+    /// <param name="luaContent">The raw Lua content as string</param>
+    /// <param name="throwOnMalformed">If true, throw InvalidDataException on malformed tuples; if false, skip malformed ones</param>
     /// <returns>List of parsed auction records</returns>
     public List<ParsedAuctionRecord> Parse(string luaContent, bool throwOnMalformed = true)
     {
         var records = new List<ParsedAuctionRecord>();
 
-        // Navigate: AucScanData -> scans -> [faction] -> ropes
-        var factionRopesSection = ExtractFactionRopesSection(luaContent);
-        if (factionRopesSection is null)
+        // Find ALL ropes sections (can have multiple factions with rope data)
+        var allRopesSections = FindAllRopesSections(luaContent);
+
+        if (allRopesSections == null || allRopesSections.Count == 0)
         {
-            throw new InvalidDataException("Could not find faction ropes in Lua file");
+            _logger?.LogDebug("Could not find any ropes sections. Content preview: {Content}", luaContent.Length > 200 ? luaContent[..200] : luaContent);
+            return records;
         }
 
-        // Each rope element is a string starting with "return {"
-        var ropes = ExtractRopesArray(factionRopesSection);
-        if (ropes is null)
+        // Parse each rope tuple string from each faction's ropes section
+        foreach (var ropesSection in allRopesSections)
         {
-            throw new InvalidDataException("Could not extract ropes array");
-        }
+            var tuples = ExtractTupleStrings(ropesSection);
 
-        // Process each rope sequentially
-        foreach (var rope in ropes)
-        {
-            try
+            foreach (var tupleString in tuples)
             {
-                var record = ParseLuaTuple(rope);
-                records.Add(record);
-            }
-            catch (InvalidDataException ex)
-            {
-                if (throwOnMalformed)
+                if (string.IsNullOrWhiteSpace(tupleString))
+                    continue;
+
+                try
                 {
-                    throw;
+                    var record = ParseLuaTuple(tupleString, throwOnMalformed);
+                    records.Add(record);
                 }
-
-                _logger?.LogWarning(ex, "Skipping malformed record: {Message}", ex.Message);
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogError(ex, "Unexpected error parsing tuple");
+                catch (InvalidDataException ex) when (!throwOnMalformed)
+                {
+                    _logger?.LogWarning(ex, "Skipping malformed tuple");
+                }
             }
         }
 
@@ -68,387 +65,482 @@ public class AuctioneerParser
     }
 
     /// <summary>
-    /// Unescapes Lua string escape sequences.
+    /// Finds all ropes sections in the Lua content.
     /// </summary>
-    /// <param name="input">The Lua string to unescape</param>
-    /// <returns>Unescaped string</returns>
-    private static string UnescapeLuaString(string input)
+    private List<string> FindAllRopesSections(string luaContent)
     {
-        if (string.IsNullOrEmpty(input))
-            return input;
+        var ropesSections = new List<string>();
 
-        // Handle basic escape sequences
-        var result = new System.Text.StringBuilder();
-        int i = 0;
-
-        while (i < input.Length)
+        // Find all occurrences of "ropes" key with single or double quotes
+        int searchIndex = 0;
+        while (true)
         {
-            char c = input[i];
+            string pattern = "\"ropes\"";
+            int pos = luaContent.IndexOf(pattern, searchIndex);
 
-            if (c == '\\' && i + 1 < input.Length)
+            if (pos == -1)
             {
-                char next = input[i + 1];
-                switch (next)
+                // Try single quotes as fallback
+                pos = luaContent.IndexOf("'ropes'", searchIndex);
+            }
+
+            if (pos == -1)
+                break;
+
+            // Find the opening brace for this ropes section
+            int braceStart = -1;
+            for (int i = pos; i < luaContent.Length; i++)
+            {
+                if (luaContent[i] == '{')
                 {
-                    case '"':
-                        result.Append('"');
-                        i += 2;
-                        break;
-                    case '\\':
-                        result.Append('\\');
-                        i += 2;
-                        break;
-                    case 'n':
-                        result.Append('\n');
-                        i += 2;
-                        break;
-                    case 't':
-                        result.Append('\t');
-                        i += 2;
-                        break;
-                    case 'r':
-                        result.Append('\r');
-                        i += 2;
-                        break;
-                    case 'u':
-                        // Handle \uXXXX Unicode escapes
-                        if (i + 5 < input.Length)
-                        {
-                            string hex = input.Substring(i + 2, 4);
-                            try
-                            {
-                                result.Append((char)Convert.ToInt32(hex, 16));
-                                i += 6;
-                            }
-                            catch
-                            {
-                                result.Append(input, i, 6);
-                                i += 6;
-                            }
-                        }
-                        else
-                        {
-                            result.Append(input, i, 1);
-                            i++;
-                        }
-                        break;
-                    case 'Z':
-                        // Lua's Zerospace - replace with space
-                        result.Append(' ');
-                        i += 2;
-                        break;
-                    default:
-                        // Unknown escape, keep as-is
-                        result.Append(c);
-                        i++;
-                        break;
+                    braceStart = i;
+                    break;
                 }
+            }
+
+            if (braceStart == -1)
+            {
+                searchIndex = pos + 1; // Continue from here
+                continue;
+            }
+
+            // Find matching closing brace (handling nested braces in rope strings)
+            int braceCount = 1;
+            int braceIndex = braceStart + 1;
+            while (braceIndex < luaContent.Length && braceCount > 0)
+            {
+                if (luaContent[braceIndex] == '{')
+                    braceCount++;
+                else if (luaContent[braceIndex] == '}')
+                    braceCount--;
+
+                braceIndex++;
+            }
+
+            // Return content from ropes opening to the matching closing brace
+            var ropesSection = luaContent.Substring(braceStart, braceIndex - braceStart);
+            
+            // Only add if this section contains at least one rope tuple
+            if (ropesSection.Contains("'return {"))
+            {
+                ropesSections.Add(ropesSection);
+                searchIndex = pos + 1; // Continue searching after this one
             }
             else
             {
-                result.Append(c);
-                i++;
+                searchIndex = braceStart + 1; // Continue from here
             }
         }
 
-        return result.ToString();
+        return ropesSections;
     }
 
     /// <summary>
-    /// Parses a single Lua tuple into a ParsedAuctionRecord.
-    /// Each rope is a string like: "return {" ... "}" containing nested tuples.
+    /// Extracts tuple strings from a ropes array.
+    /// Handles various rope array formats: 'return {{tuple}},' or just array of tuples
     /// </summary>
-    private ParsedAuctionRecord ParseLuaTuple(string tupleString)
+    private List<string> ExtractTupleStrings(string ropesSection)
     {
-        // Strip wrapper: each rope tuple string wraps as "return {" ... "}," — strip before parsing inner tuple
-        string innerContent = tupleString;
+        var tuples = new List<string>();
 
-        if (innerContent.StartsWith("return {"))
+        // Find all occurrences of 'return {{" followed by matching }}
+        int searchIndex = 0;
+        while (true)
         {
-            innerContent = innerContent.Substring(7); // remove "return {"
+            // The rope format uses: 'return {{tuple},{tuple},...} - single quote, return, double braces, tuple content, double braces
+            // Pattern: 'return {{ |cnIQ#:... or 'return {{|Hitem:... (pipe character right after {{)
+            string pattern1 = "'return {";  // Tuple starting with single-quoted string content
+            // Note: The Lua test data always uses single quotes for rope tuple strings, so we don't need pattern2
+
+            int pos = ropesSection.IndexOf(pattern1, searchIndex);
+
+            if (pos == -1)
+            {
+                // No more tuple strings found
+                break;
+            }
+
+            // The opening sequence is 'return {{ followed by the tuple content
+            // Format: 'return {{ |cnIQ#:...content...|h|r"}},"
+            int tupleStart = pos + pattern1.Length;
+
+            // Extract the tuple content - find the matching closing }} pairs
+            string remaining = ropesSection.Substring(tupleStart);
+
+            int braceDepth = 0;
+            int endPos = -1;
+
+            for (int j = 0; j < remaining.Length; j++)
+            {
+                char c = remaining[j];
+
+                if (c == '{') braceDepth++;
+                else if (c == '}') braceDepth--;
+
+                // Tuple content is between {{ and }}. When braceDepth reaches -2, we found }}
+                if (braceDepth == -1 && endPos == -1)
+                {
+                    endPos = j; // Position of second closing }
+                    break;
+                }
+            }
+
+            if (endPos >= 0)
+            {
+                // Split into individual scan entries
+                
+                string tupleContent = remaining.Substring(0, endPos + 1);
+
+                Debug.Print($"Found tuple content: {tupleContent}");
+
+                var tmp = tupleContent.Substring(1);
+                
+                while (true && tmp.Length > 0)
+                {
+                    // This finds the separator between scan instances
+                    var separatorIndex = tmp.IndexOf("},{", StringComparison.InvariantCulture);
+
+                    if (separatorIndex == -1)
+                    {
+                        // This is the end of a returned array
+                        separatorIndex = tmp.IndexOf("},}", StringComparison.InvariantCulture);
+                    }
+
+                    if (separatorIndex == -1)
+                    {
+                        throw new InvalidDataException();
+                    }
+                    
+                    var scanInstanceString = tmp.Substring(0, separatorIndex);
+                    tmp = tmp.Substring(separatorIndex + 3);
+                    
+                    _logger?.LogDebug($"Extracted scan instance: {scanInstanceString}");
+                 
+                    tuples.Add(scanInstanceString);
+                }
+
+                searchIndex = tupleStart + endPos + 1; // Move past this tuple and its closing }}
+            }
+            else
+            {
+                searchIndex = pos + 1; // Continue searching from here
+            }
         }
 
-        if (innerContent.EndsWith("}"))
+        return tuples;
+    }
+
+    // The item link doesn't really need to be extracted as it is the entire string.
+    private string ExtractItemLinkFromField(string field)
+    {
+        // Strip wrapping quotes
+        return field.Trim('\"');
+    }
+    
+    /// <summary>
+    /// Parses a single Lua tuple string into a ParsedAuctionRecord.
+    /// </summary>
+    private ParsedAuctionRecord ParseLuaTuple(string tupleString, bool throwOnMalformed = true)
+    {
+        // Clean up the tuple - remove outer quotes if present and the trailing },
+        tupleString = tupleString.Trim();
+
+        // The tuple looks like: |cnIQ1:|Hitem:253667::::::::10:1490:::::::::|h[Woolen Reagent Bag]|h|r",val,val,...,"seller",...
+        // We need to extract all comma-separated fields respecting nested brackets/braces
+
+        string[] fields = SplitTupleFields(tupleString);
+
+        if (fields.Length < 20)
         {
-            innerContent = innerContent.TrimEnd(',').TrimEnd('}').Trim();
+            throw new InvalidDataException($"Expected at least 20 fields, got {fields.Length}. Tuple: {tupleString}");
         }
 
-        var record = new ParsedAuctionRecord();
+        // Extract fields based on Lua array indices (0-based in our string splitting)
+        // Index 1 (array[0]) → ItemLink (extracted from field 0 which contains "|cnIQ#:|Hitem:XXXX...")
+        if (string.IsNullOrEmpty(fields[0]))
+        {
+            throw new InvalidDataException("Missing itemLink field");
+        }
 
-        // Extract fields by Lua 1-based array indices (the structure is: return { index1, index2, ... })
-        // We need to parse the nested tuple structure. The typical format is:
-        // return { itemLink, nil, level, type, subType, price, minBid, seenAt, itemName, quantity, buyout, ... }
+        string itemLink = ExtractItemLinkFromField(fields[0]);
 
-        // Extract and unescape each field
-        record.ItemLink = ExtractStringAtIndex(innerContent, 1);
-        record.ItemLevel = ExtractIntAtIndex(innerContent, 2);
-        record.ItemType = ExtractStringAtIndex(innerContent, 3);
-        record.ItemSubType = ExtractStringAtIndex(innerContent, 4);
-        record.Price = ExtractLongAtIndex(innerContent, 6);
-        record.FirstSeenTimestamp = ExtractLongAtIndex(innerContent, 8);
-        record.ItemName = ExtractStringAtIndex(innerContent, 9);
-        record.Quantity = ExtractIntAtIndex(innerContent, 11);
-        record.MinBid = ExtractLongAtIndex(innerContent, 14);
-        record.BuyoutPrice = ExtractLongAtIndex(innerContent, 16);
-        record.SellerName = ExtractStringOrNilAtIndex(innerContent, 20);
+        // Index 2 (array[1]) → ItemLevel
+        int itemLevel = ParseIntOrDefault(fields[1], 0);
 
-        // Extract the original tuple string for debugging
-        record.RawJsonTuple = tupleString;
+        // Index 3 (array[2]) → ItemType
+        int itemType = ParseIntOrDefault(fields[2], 0);
 
-        // Validate required fields
-        if (string.IsNullOrEmpty(record.ItemLink))
-            throw new InvalidDataException("Missing ItemLink");
+        // Index 4 (array[3]) → ItemSubType
+        int subTypeId = ParseIntOrDefault(fields[3], 0);
 
-        if (string.IsNullOrEmpty(record.ItemType))
-            throw new InvalidDataException("Missing ItemType");
+        // Index 5 (array[4]) → unused (nil)
 
-        if (string.IsNullOrEmpty(record.ItemSubType))
-            throw new InvalidDataException("Missing ItemSubType");
+        // Index 6 (array[5]) → unused (nil)
 
-        return record;
+        // Index 7 (array[6]) → unused (nil)
+
+        // Index 8 (array[7]) → ScannedTimestamp
+        long timestamp = ParseLongOrDefault(fields[7], 0);
+
+        // Index 9 (array[8]) → ItemName
+        string itemName = UnescapeLuaString(fields[8].Trim());
+
+        // Index 10 (array[9]) → unused (nil)
+
+        // Index 11 (array[10]) → Quantity
+        int quantity = ParseIntOrDefault(fields[10], 0);
+
+        // Index 12-14 → Various flags (be permissive about flag values)
+        // Don't throw on unexpected flag values - just parse them or use defaults
+
+        // Index 14 (array[14]) → unused (nil)
+        
+        // Index 15 (array[14]) → unused (nil)
+
+        // Index 16 (array[14]) → unused (nil)
+       
+        // Index 17 (array[16]) → Buyoutprice
+        long buyout = ParseLongOrDefault(fields[16], 0);
+
+        // Index 18 (array[17]) → unused (nil)
+
+        // Index 19 (array[18]) → unused (nil)
+
+        // Index 20 (array[19]) → empty string or null/nil
+        string? seller = string.IsNullOrEmpty(fields[19]) ? null : UnescapeLuaString(fields[19]);
+
+        // Index 21 (array[20]) → unused (nil)
+
+        // Index 22 (array[21]) → unused (nil)
+
+        // Index 23 (array[22]) → ItemId
+        int itemId = ParseIntOrDefault(fields[22], 0);
+
+        return new ParsedAuctionRecord
+        {
+            ItemLink = itemLink,
+            ItemLevel = itemLevel,
+            ItemType = itemType,
+            ItemSubType = subTypeId,
+            ScannedTimestamp = timestamp,
+            ItemName = itemName,
+            Quantity = quantity,
+            BuyoutPrice = buyout,
+            SellerName = seller,
+            ItemId = itemId,
+            RawJsonTuple = tupleString // Store original for debugging
+        };
     }
 
     /// <summary>
-    /// Extracts faction ropes section from the Lua content.
+    /// Splits a Lua tuple string into fields by comma, respecting nested braces.
     /// </summary>
-    private string? ExtractFactionRopesSection(string luaContent)
+    private string[] SplitTupleFields(string tuple)
     {
-        // Look for "ropes = {" pattern after faction names
-        var ropesSectionMarker = "ropes";
-        var startIndex = luaContent.IndexOf(ropesSectionMarker);
-
-        if (startIndex == -1)
-            return null;
-
-        startIndex += ropesSectionMarker.Length;
-
-        // Find the matching closing brace
+        var fields = new List<string>();
+        StringBuilder currentField = new();
         int braceCount = 0;
-        int i = startIndex;
+        int parenCount = 0;
 
-        while (i < luaContent.Length)
+        for (int i = 0; i < tuple.Length; i++)
         {
-            char c = luaContent[i];
+            char c = tuple[i];
 
             if (c == '{')
             {
                 braceCount++;
+                currentField.Append(c);
             }
             else if (c == '}')
             {
                 braceCount--;
+                currentField.Append(c);
             }
-
-            if (braceCount == 0)
+            else if (c == '(')
             {
-                // Return everything from start to this closing brace
-                return luaContent.Substring(startIndex, i - startIndex + 1);
+                parenCount++;
+                currentField.Append(c);
             }
-
-            i++;
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// Extracts ropes array (list of strings) from the faction section.
-    /// </summary>
-    private List<string>? ExtractRopesArray(string factionSection)
-    {
-        // Each rope is a string that starts with "return {"
-        var ropes = new List<string>();
-
-        var startIndex = 0;
-
-        while (true)
-        {
-            int nextRopeIndex = factionSection.IndexOf("return {", startIndex);
-
-            if (nextRopeIndex == -1)
-                break;
-
-            // Find the matching closing brace for this return statement
-            int braceCount = 0;
-            int i = nextRopeIndex;
-
-            while (i < factionSection.Length)
+            else if (c == ')')
             {
-                char c = factionSection[i];
-
-                if (c == '{')
-                {
-                    braceCount++;
-                }
-                else if (c == '}')
-                {
-                    braceCount--;
-                }
-
-                if (braceCount == 0)
-                {
-                    // Extract this rope string (including trailing comma)
-                    var end = i + 1;
-
-                    // Skip trailing whitespace and commas
-                    while (end < factionSection.Length && (char.IsWhiteSpace(factionSection[end]) || factionSection[end] == ','))
-                    {
-                        end++;
-                    }
-
-                    var ropeString = factionSection.Substring(nextRopeIndex, end - nextRopeIndex);
-                    ropes.Add(ropeString);
-
-                    startIndex = end;
-                    break;
-                }
-
-                i++;
+                parenCount--;
+                currentField.Append(c);
             }
-        }
-
-        return ropes.Count > 0 ? ropes : null;
-    }
-
-    /// <summary>
-    /// Extracts a string value at the given index from a tuple.
-    /// Handles nil values by returning null.
-    /// </summary>
-    private string? ExtractStringAtIndex(string tuple, int index)
-    {
-        // Lua tuples are space/newline separated, need to find the right field
-        // The structure is typically: return { val1, val2, val3, ... }
-
-        // Find all quoted strings and their positions relative to indices
-        var fields = ExtractFieldsFromTuple(tuple);
-
-        if (index <= 0 || index > fields.Count)
-            return null;
-
-        // Unescape and return the field at the given index
-        return UnescapeLuaString(fields[index - 1]);
-    }
-
-    /// <summary>
-    /// Extracts all fields from a tuple, handling nested structures.
-    /// </summary>
-    private List<string> ExtractFieldsFromTuple(string tuple)
-    {
-        var fields = new List<string>();
-
-        // Remove the "return {" wrapper and trailing "},"
-        string content = tuple;
-
-        if (content.StartsWith("return {"))
-        {
-            content = content.Substring(7); // remove "return {"
-        }
-
-        if (content.TrimEnd().EndsWith("}"))
-        {
-            content = content.TrimEnd('}', '}').Trim(',');
-        }
-
-        // Simple approach: split by comma, but handle nested structures
-        var charStack = new Stack<int>();
-        int lastFieldStart = 0;
-
-        for (int i = 0; i < content.Length; i++)
-        {
-            char c = content[i];
-
-            if (c == '{')
+            else if (c == ',' && braceCount == 0 && parenCount == 0)
             {
-                charStack.Push(i);
+                fields.Add(currentField.ToString());
+                currentField.Clear();
             }
-            else if (c == '}' && charStack.Count > 0)
+            else
             {
-                charStack.Pop();
-            }
-            else if (c == ',' && charStack.Count == 0)
-            {
-                // Found a field separator at top level
-                var field = content.Substring(lastFieldStart, i - lastFieldStart).Trim();
-                if (!string.IsNullOrEmpty(field))
-                {
-                    fields.Add(field);
-                }
-
-                lastFieldStart = i + 1;
+                currentField.Append(c);
             }
         }
 
         // Add the last field
-        var lastField = content.Substring(lastFieldStart).Trim();
-        if (!string.IsNullOrEmpty(lastField))
+        if (currentField.Length > 0)
         {
-            fields.Add(lastField);
+            fields.Add(currentField.ToString());
         }
 
-        return fields;
+        return fields.ToArray();
     }
 
     /// <summary>
-    /// Extracts an integer at the given index from a tuple.
+    /// Extracts the cnIQ# prefix from a field to determine item class/type.
     /// </summary>
-    private int ExtractIntAtIndex(string tuple, int index)
+    private string ExtractCnIQField(string field)
     {
-        var fields = ExtractFieldsFromTuple(tuple);
+        const string CNIQ = "|cnIQ";
 
-        if (index <= 0 || index > fields.Count)
-            throw new InvalidDataException($"Field at index {index} is missing or nil");
-
-        string? field = UnescapeLuaString(fields[index - 1]);
-
-        if (string.IsNullOrEmpty(field))
-            return 0; // default for nil
-
-        if (!int.TryParse(field.Trim(), out int value))
+        int cnIndex = field.IndexOf(CNIQ, StringComparison.OrdinalIgnoreCase);
+        if (cnIndex == -1)
         {
-            throw new InvalidDataException($"Invalid integer at index {index}: {field}");
+            return "Unknown";
         }
 
-        return value;
+        // Extract the number after cnIQ#
+        string prefixPart = field.Substring(cnIndex + CNIQ.Length).Trim();
+
+        // The format is like "|cnIQ2:" so extract "2"
+        int colonIndex = prefixPart.IndexOf(':');
+        if (colonIndex > 0)
+        {
+            string numberStr = prefixPart[..colonIndex].Trim();
+            if (int.TryParse(numberStr, out int cnValue))
+            {
+                // Map cnIQ values to readable types
+                return $"cn{cnValue}";
+            }
+        }
+
+        return "Unknown";
     }
 
     /// <summary>
-    /// Extracts a long (integer) at the given index from a tuple.
+    /// Unescapes Lua string escape sequences.
+    /// Handles: \", \\, \n, \t, \r, \uXXXX (Unicode)
     /// </summary>
-    private long ExtractLongAtIndex(string tuple, int index)
+    private static string UnescapeLuaString(string value)
     {
-        var fields = ExtractFieldsFromTuple(tuple);
+        if (string.IsNullOrEmpty(value))
+            return string.Empty;
 
-        if (index <= 0 || index > fields.Count)
-            return default(long); // default for nil
+        // Check if this is a quoted string that needs unescaping
+        if (!value.StartsWith("'") && !value.StartsWith('"'))
+            return value; // Not a string, or already a raw value
 
-        string? field = UnescapeLuaString(fields[index - 1]);
+        // Strip the quotation marks
+        value = value.Substring(1, value.Length - 2); 
+        
+        StringBuilder result = new();
+        bool wasQuote = false;
 
-        if (string.IsNullOrEmpty(field))
-            return 0; // default for nil
-
-        if (!long.TryParse(field.Trim(), out long value))
+        for (int i = 0; i < value.Length; i++)
         {
-            throw new InvalidDataException($"Invalid long at index {index}: {field}");
-        }
+            char c = value[i];
 
-        return value;
+            if (!wasQuote)
+            {
+                // Outside quotes - keep as-is or handle raw escape outside string
+                result.Append(c);
+            }
+            else if (c == '\\')
+            {
+                // Escape character - look ahead
+                if (i + 1 < value.Length)
+                {
+                    char next = value[i + 1];
+
+                    switch (next)
+                    {
+                        case '"': result.Append('"'); i++; break; // Escaped quote
+                        case '\\': result.Append('\\'); i++; break; // Escaped backslash
+                        case 'n': result.Append('\n'); i++; break; // Newline
+                        case 't': result.Append('\t'); i++; break; // Tab
+                        case 'r': result.Append('\r'); i++; break; // Carriage return
+                        case 'u':
+                            // Unicode escape \uXXXX
+                            if (i + 5 < value.Length)
+                            {
+                                string hex = value.Substring(i + 2, 4);
+                                try
+                                {
+                                    result.Append((char)Convert.ToInt32(hex, 16));
+                                    i += 4; // Skip past \uXXXX
+                                }
+                                catch
+                                {
+                                    result.Append(next);
+                                }
+                            }
+                            else
+                            {
+                                result.Append(next);
+                            }
+                            break;
+                        case '\0':
+                            // Null character (end of string in some Lua versions)
+                            result.Append('\u0000');
+                            i++;
+                            break;
+                        default:
+                            // Unknown escape - keep the backslash and next char
+                            result.Append(next);
+                            i++;
+                            break;
+                    }
+
+                    wasQuote = true;
+                }
+            }
+            else if (c == '"' || c == '\'')
+            {
+                // End of string
+                wasQuote = false;
+            }
+            else
+            {
+                result.Append(c);
+            }
+        }
+        
+        return result.ToString();
     }
 
     /// <summary>
-    /// Extracts a string or null (for nil values) at the given index.
+    /// Parses an integer field, or returns default if not valid.
     /// </summary>
-    private string? ExtractStringOrNilAtIndex(string tuple, int index)
+    private static int ParseIntOrDefault(string value, int defaultValue)
     {
-        var fields = ExtractFieldsFromTuple(tuple);
+        if (string.IsNullOrEmpty(value) || value.Equals("nil", StringComparison.OrdinalIgnoreCase))
+            return defaultValue;
 
-        if (index <= 0 || index > fields.Count)
-            return null; // default for nil/missing
+        try
+        {
+            return int.Parse(value.Trim());
+        }
+        catch
+        {
+            return defaultValue;
+        }
+    }
 
-        string? field = UnescapeLuaString(fields[index - 1]);
+    /// <summary>
+    /// Parses a long field, or returns default if not valid.
+    /// </summary>
+    private static long ParseLongOrDefault(string value, long defaultValue)
+    {
+        if (string.IsNullOrEmpty(value) || value.Equals("nil", StringComparison.OrdinalIgnoreCase))
+            return defaultValue;
 
-        if (string.IsNullOrEmpty(field))
-            return null; // nil value
-
-        return field.Trim() == "nil" ? null : field;
+        try
+        {
+            return long.Parse(value.Trim());
+        }
+        catch
+        {
+            return defaultValue;
+        }
     }
 }

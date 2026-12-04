@@ -1,42 +1,65 @@
 namespace AuctioneerStats.Models;
 
 /// <summary>
-/// DTO to hold parsed auction records extracted from Lua tuple arrays.
+/// DTO to hold parsed auction records extracted from AucScanData.lua tuples.
 /// </summary>
 public class ParsedAuctionRecord
 {
-    // Index 1 → ItemLink (string), extract numeric IdId from item:(\d+)
+    // Index 1 → ItemLink (string, e.g., "item:253667|cnIQ1|...")
     public string ItemLink { get; set; } = null!;
 
     // Index 2 → ItemLevel (int)
     public int ItemLevel { get; set; }
 
-    // Index 3 → ItemType (e.g., "Trade Goods", "Consumable")
-    public string ItemType { get; set; } = null!;
+    // Index 3 → ItemType (e.g., "Trade Goods", "Consumable" - extracted from |cnIQ#| prefix)
+    public int ItemType { get; set; }
 
-    // Index 4 → ItemSubType (e.g., "Cloth", "Herb")
-    public string ItemSubType { get; set; } = null!;
+    // Index 4 → ItemSubType (1=cloth, 2=mail, 3=mail, 7=plate, 11=cloth, etc.)
+    public int ItemSubType { get; set; }
 
-    // Index 6 → Price (copper value)
-    public long Price { get; set; }
+    // Index 5 → nil (unused in our model)
 
-    // Index 8 → FirstSeenTimestamp (Unix epoch seconds as long, stored as-is for debugging)
-    public long FirstSeenTimestamp { get; set; }
+    // Index 6 → Price (copper base price)
 
-    // Index 9 → ItemName
+    // Index 7 → nil (unused)
+
+    // Index 8 → ScannedTimestamp (Unix epoch seconds as long)
+    public long ScannedTimestamp { get; set; }
+
+    // Index 9 → ItemName (the item's display name)
     public string ItemName { get; set; } = null!;
 
-    // Index 11 → Quantity (stack size)
+    // Index 10 → nil (unused)
+
+    // Index 11 → Quantity (stack size, e.g., 1=stack, 25=trade goods stack)
     public int Quantity { get; set; }
 
-    // Index 14 → MinBid (copper)
-    public long MinBid { get; set; }
+    // Index 12-13 → false, nil (unused flags)
 
-    // Index 16 → BuyoutPrice (copper)
+    // Index 14 → MinBid (unused minimum copper bid)
+
+    // Index 15 → nil (unused)
+
+    // Index 16 → nil (unused)
+
+    // Index 17 → BuyoutPrice (copper buyout price, 0 if not available)
     public long BuyoutPrice { get; set; }
 
-    // Index 20 → SellerName (if string/non-nil, otherwise null)
-    public string? SellerName { get; set; }
+    // Index 18 → nil (unused)
+
+    // Index 19 → nil (unused)
+
+    // Index 20 → empty string or seller name (if present)
+    public string SellerName { get; set; } = "";
+
+    // Index 21 → nil (unused)
+
+    // Index 22 → nil (unused)
+
+    // Index 23 → base numeric item id
+    public int ItemId { get; set; }
+    
+    // Index 24 → additional tuple data, captured in RawJsonTuple
 
     // The original tuple string, stored for debugging
     public string RawJsonTuple { get; set; } = null!;
