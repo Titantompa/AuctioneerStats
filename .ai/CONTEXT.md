@@ -1,4 +1,4 @@
-# Project Context & Architecture Rules
+# Solution Context & Architecture Rules
 
 ## 1. Core Tech Stack
 - **Framework:** ASP.NET Core 10 (.NET 10 SDK)
@@ -34,15 +34,17 @@
 - **Blazor Data Access:** Inject `IDbContextFactory<AppDbContext>` (never scoped `DbContext` directly) inside Interactive Blazor components to avoid concurrency and circuit lifetime issues.
 - **Component Structure:** Keep `@code` blocks concise; extract business logic into injected services. Use `.razor.css` for component-scoped styles when needed.
 
-## 6. Project Structure
-Organize by feature to keep files discoverable and minimize context needed per prompt:
-- `/Components`
-  - `/Layout` – `MainLayout.razor`, `NavMenu.razor`
-  - `/Pages` – Routable `@page` components grouped by feature
-  - `/Shared` – Reusable UI components
-- `/Data` – `AppDbContext.cs`, entity models, and `/Migrations`
-- `/Services` – Business logic, background workers (`BackgroundService`), and data access services
-- `/wwwroot` – Static assets (CSS, JS, favicons)
+## 6. Solution and Project Structure
+Organize into two projects, and by feature to keep files discoverable and minimize context needed per prompt:
+- `/AutioneerStats` - Root project with all functionality
+  - `/Components`
+    - `/Layout` – `MainLayout.razor`, `NavMenu.razor`
+    - `/Pages` – Routable `@page` components grouped by feature
+    - `/Shared` – Reusable UI components
+  - `/Data` – `AppDbContext.cs`, entity models, and `/Migrations`
+  - `/Services` – Business logic, background workers (`BackgroundService`), and data access services
+  - `/wwwroot` – Static assets (CSS, JS, favicons)
+- `/AuctioneerStats.Test` - Project with automated tests, references `AuctioneerStats`
 
 ## 7. Layout Architecture (Critical Rule)
 

@@ -5,62 +5,65 @@ Create a pure C# streaming parser for `Auc-ScanData.lua` that extracts auction d
 
 ## Deliverables
 
-### Files to Create
+### Files to Create/Update
 
-1. **`Services/AuctioneerParser.cs`** (NEW)
-
-   Parse the following structure:
-   ```csharp
-   AucScanData = {
-     scans = {
-       ["AllianceHordeNeutral"] = {
-         ropes = {
-           "return { ... },",  -- each rope is a string
-         }
-       }
-     }
-   }
-   ```
-
-2. **`Services/Models/ParsedAuctionRecord.cs`** (NEW)
+1. **`Models/ParsedAuctionRecord.cs`** (NEW)
    
    DTO to hold parsed records with all extracted fields:
+   - `ItemLink`
    - `ItemId`, `ItemLevel`, `ItemType`, `ItemSubType`
    - `Price` (base price in copper, index 6)
-   - `FirstSeenTimestamp` (index 8, Unix epoch seconds)
+   - `FirstSeenTimestamp` (index 8, Unix epoch seconds as long)
    - `ItemName` (index 9)
    - `Quantity` (stack size, index 11)
    - `MinBid`, `BuyoutPrice`
-   - `SellerName` (if string/non-nil)
+   - `SellerName` (if string/non-nil, otherwise null)
+   - `RawJsonTuple` (the original tuple string, stored for debugging)
+
+2. **`Services/AuctioneerParser.cs`** (NEW)
+
+Reference the `.ai/ROPES_FORMAT.md` file regarding the structure of the scan data files.
 
 ### Parser Implementation Requirements
 
 - Navigate: `AucScanData` -> `scans` -> `[faction]` -> `ropes`
-- Each rope element is a Lua string starting with `"return {"` containing nested tuples
-- Unescape Lua strings: `\"`, `\\`, `\n`
-- Parse each tuple `{ ... },` into `ParsedAuctionRecord`
-- Extract fields by array index (0-based in C#):
-  - Index 1 → `ItemLink` string, then extract numeric `ItemId` from `item:(\d+)`
-  - Index 2 → `ItemLevel` (int)
-  - Index 3 → `ItemType` (e.g., "Trade Goods", "Consumable")
-  - Index 4 → `ItemSubType` (e.g., "Cloth", "Herb")
-  - Index 6 → `Price` (copper)
-  - Index 8 → `FirstSeenTimestamp` (Unix epoch seconds)
-  - Index 9 → `ItemName` (string)
-  - Index 11 → `Quantity` (stack size)
-  - Index 14 → `MinBid` (copper)
-  - Index 16 → `BuyoutPrice` (copper)
-  - Index 20 → `SellerName` (if string/non-nil, otherwise null)
+- Use **string manipulation approach** (regex/substring), not state machine
+- Unescape Lua strings: `\"`, `\\`, `\n`, `\t`, `\r`, `\uXXXX` Unicode escapes, and other full Lua escape sequences
+- Parse each scan data record `{ ... },` into `ParsedAuctionRecord`
+- Extract fields to C# native types
+  - `ItemId` (int)
+  - `ItemLink` (string)
+  - `ItemLevel` (int)
+  - `ItemType` (e.g., "Trade Goods", "Consumable")
+  - `ItemSubType` (e.g., "Cloth", "Herb")
+  - `Price` (copper)
+  - `FirstSeenTimestamp` (Unix epoch seconds as long, stored as-is for debugging)
+  - `ItemName` (string)
+  - `Quantity` (stack size)
+  - `MinBid` (copper)
+  - `BuyoutPrice` (copper)
+  - `SellerName` (if string/non-nil, otherwise null)
 - Handle Lua values safely:
   - `nil` → null/zero defaults
   - `true`, `false` → bool
   - Numbers → parse to appropriate C# type
   - Escaped strings → unescape before parsing
-- Don't crash on malformed or trailing commas in Lua arrays
+- **Fail Fast Default**: Throw `InvalidDataException` on malformed data or missing fields (default behavior)
+- Include logging capability via injected `ILogger<AuctioneerParser>` for warnings when skipping malformed records
+
+### Performance & Edge Cases
+
+- Buffer entire Lua file in memory — performance not constrained by memory
+- Process each rope sequentially from the ropes array
+- On malformed tuple: throw `InvalidDataException` (default) or log warning and skip based on flag
+- Don't crash on trailing commas or missing fields unless validation is strict
 
 ### Helper Methods
 
-Consider implementing:
-- `UnescapeLuaString(string)` - handles `\"`, `\\`, `\n` escapes
+Implement:
+- `UnescapeLuaString(string)` - handles all Lua escapes: `\"`, `\\`, `\n`, `\t`, `\r`, `\uXXXX`
 - `ParseLuaTuple(string tuple)` - parses a single `{...}` tuple into DTO
-- `ExtractItemIdFromLink(string itemLink)` - regex to get numeric ID from `"item:(\d+)"`
+
+### Service Registration
+
+Register `AuctioneerParser` in `Program.cs` as a scoped service with `ILogger<AuctioneerParser>` injection.
