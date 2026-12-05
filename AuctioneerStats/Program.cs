@@ -1,5 +1,6 @@
 using AuctioneerStats.Components;
 using AuctioneerStats.Data;
+using AuctioneerStats.Services;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Data.Sqlite;
@@ -26,6 +27,7 @@ var connectionString = new SqliteConnectionStringBuilder
 builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(keysDirectory);
 builder.Services.AddDbContextFactory<AppDbContext>(options => options.UseSqlite(connectionString));
+builder.Services.AddScoped<AuctioneerParser>();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
