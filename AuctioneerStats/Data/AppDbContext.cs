@@ -1,10 +1,60 @@
+using AuctioneerStats.Data.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace AuctioneerStats.Data;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    private static readonly ValueConverter<DateTime, DateTime> UtcDateTime = new(
+        value => value.Kind == DateTimeKind.Local
+            ? value.ToUniversalTime()
+            : DateTime.SpecifyKind(value, DateTimeKind.Utc),
+        value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    public DbSet<Faction> Factions => Set<Faction>();
+    public DbSet<ImportedFile> ImportedFiles => Set<ImportedFile>();
+    public DbSet<AuctionEntry> AuctionEntries => Set<AuctionEntry>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<Faction>(entity =>
+        {
+            entity.ToTable(table => table.HasCheckConstraint(
+                "CK_Factions_Name", "\"Name\" IN ('_Alliance', '_Neutral', '_Horde')"));
+            entity.Property(faction => faction.Name).IsRequired();
+            entity.HasIndex(faction => faction.Name).IsUnique();
+        });
+
+        modelBuilder.Entity<ImportedFile>(entity =>
+        {
+            entity.ToTable(table => table.HasCheckConstraint(
+                "CK_ImportedFiles_FileHash", "length(\"FileHash\") = 64 AND \"FileHash\" NOT GLOB '*[^0-9A-F]*'"));
+            entity.Property(file => file.FileHash).IsRequired().HasMaxLength(64);
+            entity.Property(file => file.OriginalFileName).IsRequired();
+            entity.Property(file => file.ImportedAt).HasConversion(UtcDateTime);
+            entity.Property(file => file.EarliestScannedAt).HasConversion(UtcDateTime);
+            entity.Property(file => file.LatestScannedAt).HasConversion(UtcDateTime);
+            entity.HasIndex(file => file.FileHash).IsUnique();
+        });
+
+        modelBuilder.Entity<AuctionEntry>(entity =>
+        {
+            entity.Property(entry => entry.ItemName).IsRequired();
+            entity.Property(entry => entry.ScannedTimestamp).HasConversion(UtcDateTime);
+            entity.Property(entry => entry.LastScannedTimestamp).HasConversion(UtcDateTime);
+
+            entity.HasOne(entry => entry.Faction).WithMany()
+                .HasForeignKey(entry => entry.FactionId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(entry => entry.ImportedFile).WithMany()
+                .HasForeignKey(entry => entry.ImportedFileId).OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(entry => entry.ItemType);
+            entity.HasIndex(entry => entry.Price);
+            entity.HasIndex(entry => entry.ScannedTimestamp);
+            entity.HasIndex(entry => entry.LastScannedTimestamp);
+            entity.HasIndex(entry => entry.Quantity);
+            entity.HasIndex(entry => new { entry.FactionId, entry.ItemId, entry.LastScannedTimestamp });
+        });
     }
 }

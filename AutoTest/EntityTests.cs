@@ -1,0 +1,194 @@
+using System.Diagnostics;
+using AuctioneerStats.Data;
+using AuctioneerStats.Data.Entities;
+using AutoTest.Utils;
+using Microsoft.EntityFrameworkCore;
+
+namespace AutoTest;
+
+[Collection("DatabaseTests")]
+public sealed class EntityTests(TestDbContextFactory factory)
+{
+    private const string SampleHash = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
+    private static readonly DateTime ScanTime = new(2026, 11, 30, 16, 30, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public async Task FactionGeneratesIdAndRejectsDuplicateName()
+    {
+        await using var context = await factory.CreateAsync();
+        var faction = new Faction { Name = "_Alliance" };
+        context.Factions.Add(faction);
+        await context.SaveChangesAsync();
+
+        Assert.True(faction.Id > 0);
+        context.Factions.Add(new Faction { Name = faction.Name });
+        await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        Assert.Equal(faction.Id, await context.Factions.Select(entry => entry.Id).SingleAsync());
+    }
+
+    [Fact]
+    public async Task FactionAcceptsAllThreeKnownNames()
+    {
+        await using var context = await factory.CreateAsync();
+        var names = new[] { "_Alliance", "_Horde", "_Neutral" };
+        context.Factions.AddRange(names.Select(name => new Faction { Name = name }));
+        await context.SaveChangesAsync();
+
+        Assert.Equal(names, await context.Factions.OrderBy(faction => faction.Name)
+            .Select(faction => faction.Name).ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task FactionRejectsUnknownName()
+    {
+        await using var context = await factory.CreateAsync();
+        context.Factions.Add(new Faction { Name = "_Unknown" });
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task ImportedFileRejectsDuplicateHash()
+    {
+        await using var context = await factory.CreateAsync();
+        context.ImportedFiles.Add(CreateImportedFile());
+        await context.SaveChangesAsync();
+
+        context.ImportedFiles.Add(CreateImportedFile());
+        await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        Assert.Equal(1, await context.ImportedFiles.CountAsync());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")]
+    public async Task ImportedFileRejectsMissingOrMalformedHash(string? hash)
+    {
+        await using var context = await factory.CreateAsync();
+        var file = CreateImportedFile();
+        file.FileHash = hash!;
+        context.ImportedFiles.Add(file);
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AuctionEntryRejectsMissingForeignKey(bool missingFaction)
+    {
+        await using var context = await factory.CreateAsync();
+        var (factionId, fileId) = await CreateParentsAsync(context);
+        context.AuctionEntries.Add(missingFaction ? CreateEntry(0, fileId) : CreateEntry(factionId, 0));
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task AuctionEntriesCanBeInsertedInBulk()
+    {
+        const int count = 2_001;
+        await using var context = await factory.CreateAsync();
+        var (factionId, fileId) = await CreateParentsAsync(context);
+        context.ChangeTracker.AutoDetectChangesEnabled = false;
+
+        var stopwatch = Stopwatch.StartNew();
+        context.AuctionEntries.AddRange(Enumerable.Range(0, count).Select(_ => CreateEntry(factionId, fileId)));
+        await context.SaveChangesAsync();
+        stopwatch.Stop();
+
+        Assert.Equal(count, await context.AuctionEntries.CountAsync());
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(5), $"Inserted {count} rows in {stopwatch.Elapsed}.");
+    }
+
+    [Fact]
+    public async Task AuctionEntriesCanBeFilteredByItemType()
+    {
+        await using var context = await factory.CreateAsync();
+        var (factionId, fileId) = await CreateParentsAsync(context);
+        var tradeskill = CreateEntry(factionId, fileId);
+        var weapon = CreateEntry(factionId, fileId);
+        weapon.ItemType = 2;
+        context.AuctionEntries.AddRange(tradeskill, weapon);
+        await context.SaveChangesAsync();
+
+        Assert.Equal(tradeskill.Id, await context.AuctionEntries.Where(entry => entry.ItemType == 7)
+            .Select(entry => entry.Id).SingleAsync());
+    }
+
+    [Fact]
+    public async Task AuctionEntriesCanBeFilteredByPrice()
+    {
+        await using var context = await factory.CreateAsync();
+        var (factionId, fileId) = await CreateParentsAsync(context);
+        var expensive = CreateEntry(factionId, fileId, price: 100_001);
+        var atThreshold = CreateEntry(factionId, fileId, price: 100_000);
+        context.AuctionEntries.AddRange(expensive, atThreshold);
+        await context.SaveChangesAsync();
+
+        Assert.Equal(expensive.Id, await context.AuctionEntries.Where(entry => entry.Price > 100_000)
+            .Select(entry => entry.Id).SingleAsync());
+    }
+
+    [Fact]
+    public async Task TimestampsRoundTripAsUtc()
+    {
+        await using var context = await factory.CreateAsync();
+        var (factionId, fileId) = await CreateParentsAsync(context);
+        var file = await context.ImportedFiles.SingleAsync();
+        var localImportTime = new DateTime(2026, 11, 30, 19, 0, 0, DateTimeKind.Local);
+        file.ImportedAt = localImportTime;
+        var entry = CreateEntry(factionId, fileId);
+        entry.ScannedTimestamp = DateTime.SpecifyKind(ScanTime, DateTimeKind.Unspecified);
+        context.AuctionEntries.Add(entry);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var savedFile = await context.ImportedFiles.SingleAsync();
+        var savedEntry = await context.AuctionEntries.SingleAsync();
+        AssertUtc(localImportTime.ToUniversalTime(), savedFile.ImportedAt);
+        AssertUtc(file.EarliestScannedAt, savedFile.EarliestScannedAt);
+        AssertUtc(file.LatestScannedAt, savedFile.LatestScannedAt);
+        AssertUtc(ScanTime, savedEntry.ScannedTimestamp);
+        AssertUtc(entry.LastScannedTimestamp, savedEntry.LastScannedTimestamp);
+    }
+
+    private static async Task<(int FactionId, int FileId)> CreateParentsAsync(AppDbContext context)
+    {
+        var faction = new Faction { Name = "_Alliance" };
+        var file = CreateImportedFile();
+        context.AddRange(faction, file);
+        await context.SaveChangesAsync();
+        return (faction.Id, file.Id);
+    }
+
+    private static ImportedFile CreateImportedFile() => new()
+    {
+        FileHash = SampleHash,
+        OriginalFileName = "Auc-ScanData.lua",
+        ImportedAt = ScanTime.AddHours(1),
+        EarliestScannedAt = ScanTime,
+        LatestScannedAt = ScanTime.AddMinutes(1)
+    };
+
+    private static AuctionEntry CreateEntry(int factionId, int fileId, long price = 10_000) => new()
+    {
+        FactionId = factionId,
+        ImportedFileId = fileId,
+        ItemId = 2589,
+        ItemName = "Linen Cloth",
+        ItemType = 7,
+        ItemSubType = 5,
+        Quantity = 1,
+        Price = price,
+        ScannedTimestamp = ScanTime,
+        LastScannedTimestamp = ScanTime.AddMinutes(1)
+    };
+
+    private static void AssertUtc(DateTime expected, DateTime actual)
+    {
+        Assert.Equal(expected, actual);
+        Assert.Equal(DateTimeKind.Utc, actual.Kind);
+    }
+}

@@ -21,7 +21,8 @@ var dataDirectory = Path.GetFullPath(configuredDataDirectory, builder.Environmen
 var keysDirectory = new DirectoryInfo(Path.Combine(dataDirectory, "keys"));
 var connectionString = new SqliteConnectionStringBuilder
 {
-    DataSource = Path.Combine(dataDirectory, "auctionstats.db")
+    DataSource = Path.Combine(dataDirectory, "auctionstats.db"),
+    ForeignKeys = true
 }.ToString();
 
 builder.Services.AddDataProtection()
@@ -39,8 +40,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 {
     var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
     await using var db = await dbFactory.CreateDbContextAsync();
-    await db.Database.MigrateAsync();
-    await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
+    await DatabaseInitializer.InitializeAsync(db);
 }
 
 app.UseForwardedHeaders();
