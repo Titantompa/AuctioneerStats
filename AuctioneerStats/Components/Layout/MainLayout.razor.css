@@ -1,20 +1,92 @@
-#blazor-error-ui {
-    color-scheme: light only;
-    background: lightyellow;
-    bottom: 0;
-    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
-    box-sizing: border-box;
-    display: none;
-    left: 0;
-    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
-    position: fixed;
-    width: 100%;
-    z-index: 1000;
+.site-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    border-bottom: 1px solid var(--border);
+    background: rgb(15 23 42 / 92%);
+    backdrop-filter: blur(12px);
 }
 
-    #blazor-error-ui .dismiss {
-        cursor: pointer;
-        position: absolute;
-        right: 0.75rem;
-        top: 0.5rem;
+.header-content {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 1.5rem;
+    min-height: 4.5rem;
+}
+
+.brand {
+    color: var(--accent-gold);
+    font-size: 1.125rem;
+    font-weight: 750;
+    letter-spacing: -0.025em;
+    text-decoration: none;
+}
+
+.site-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.site-nav ::deep a {
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.site-nav ::deep a:hover,
+.site-nav ::deep a.active {
+    background: var(--bg-card);
+    color: var(--text);
+}
+
+.scan-status {
+    padding: 0.25rem 0.625rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    white-space: nowrap;
+}
+
+.page-content {
+    padding-block: clamp(2rem, 6vw, 4rem);
+}
+
+#blazor-error-ui {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 1000;
+    display: none;
+    padding: 0.75rem 3rem 0.75rem 1.25rem;
+    border-top: 1px solid var(--border);
+    background: var(--bg-card);
+}
+
+#blazor-error-ui .dismiss {
+    position: absolute;
+    top: 0.625rem;
+    right: 0.75rem;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+}
+
+@media (max-width: 40rem) {
+    .header-content {
+        grid-template-columns: 1fr auto;
+        gap: 0.5rem 0.75rem;
+        padding-block: 0.75rem;
     }
+
+    .site-nav {
+        grid-column: 1 / -1;
+        grid-row: 2;
+    }
+}

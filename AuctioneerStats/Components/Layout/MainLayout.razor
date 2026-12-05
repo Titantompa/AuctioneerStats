@@ -1,9 +1,24 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 
-@Body
+<header class="site-header">
+    <div class="container header-content">
+        <a class="brand" href="/">AuctioneerStats</a>
+
+        <nav class="site-nav" aria-label="Main navigation">
+            <NavLink href="/" Match="NavLinkMatch.All">Dashboard</NavLink>
+            <NavLink href="/upload">Upload Scan</NavLink>
+        </nav>
+
+        <span class="scan-status">Last Scan: Never</span>
+    </div>
+</header>
+
+<main class="container page-content">
+    @Body
+</main>
 
 <div id="blazor-error-ui" data-nosnippet>
     An unhandled error has occurred.
     <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
+    <button class="dismiss" type="button" aria-label="Dismiss error">&times;</button>
 </div>

@@ -1,41 +1,37 @@
 # Project State
-> **Instructions for AI:** Update this file at the end of every step. Keep descriptions terse and factual. Remove obsolete items. Do not include full code blocks here—only schemas, signatures, routes, and config keys. Be specific about which `.ai/STEP*.md` file has been completed!
 
 ## 1. Current Status
-- **Last Completed Step:** None (Pre-initialization)
-- **Solution / Project Name:** `AuctioneerStats`
-- **Build & Run Status:** Not yet scaffolded
 
-## 2. Configuration (`appsettings.json`)
-- `ConnectionStrings:DefaultConnection` – *(Planned: SQLite path)*
-- `Storage:DataDirectory` – *(Planned: `./data` in Dev, `/var/lib/[appname]` in Prod)*
+- Completed [Step 1](STEP1.md) for the `AuctioneerStats` solution.
+- The .NET 10 solution builds and the app starts in Development.
+- Routed pages use static server rendering. The host supports Interactive Server components.
 
-## 3. Database Schema (`AppDbContext`)
-*No entities created yet.*
-<!-- Format once added:
-- **EntityName** (`TableName`): `Id (int, PK)`, `Name (string)`, `CreatedAt (DateTime)`
--->
+## 2. Configuration
 
-## 4. Services & Background Workers
-*No services registered yet.*
-<!-- Format once added:
-- `IServiceName` -> `ServiceName` (Lifetime): Brief purpose & key method signatures
--->
+- `Storage:DataDirectory` defaults to `/var/lib/auctionstats` in Production and `./data` in Development. Relative paths resolve from the app's content root.
+- `Logging:LogLevel:Default` is `Information` and `Logging:LogLevel:Microsoft.AspNetCore` is `Warning`.
+- `AllowedHosts` is `*`.
 
-## 5. UI Pages & Routes (`/Components/Pages`)
-*No pages created yet.*
-<!-- Format once added:
-- `/route` (`PageName.razor`, RenderMode: Static/InteractiveServer): Brief description
--->
+## 3. Database
 
-## 6. Key Files & Folder Map
-*Not yet scaffolded.*
-<!-- Format once added:
-- `Program.cs` – Host setup, systemd, ForwardedHeaders, DB init
-- `Data/AppDbContext.cs` – EF Core context
--->
+- `AppDbContext` has an empty model. The `InitialBaseline` migration creates EF Core migration history with no application tables.
+- The app applies migrations to `{DataDirectory}/auctionstats.db` at startup and enables WAL mode.
 
-## 7. Known Constraints / Pending Decisions
-- [x] Final app name: `AuctioneerStats`
-- [x] ASP.NET Core Identity authentication: Skip for MVP (add in later step)
-- [x] Step 1 scope: scaffolding + vanilla CSS shell with **empty** AppDbContext (no entities yet, KPIs hardcoded to 0)
+## 4. Services and Hosting
+
+- `IDbContextFactory<AppDbContext>` (singleton) creates SQLite contexts.
+- Data Protection stores its keys in `{DataDirectory}/keys`.
+- The host integrates with systemd and processes `X-Forwarded-For` and `X-Forwarded-Proto` from trusted proxies.
+
+## 5. UI Routes
+
+- `/` (`Home.razor`) shows three placeholder metrics and a link to upload the first scan.
+- `/Error` (`Error.razor`) handles production exceptions.
+- `/not-found` (`NotFound.razor`) supplies the fallback UI. Requests to `/upload` return HTTP 404.
+
+## 6. Key Files
+
+- `AuctioneerStats/Program.cs` configures hosting, services, middleware, and database initialization.
+- `AuctioneerStats/Data/Migrations/` contains the baseline and model snapshot.
+- `AuctioneerStats/Components/Layout/MainLayout.razor` provides the shared dashboard shell.
+- `AuctioneerStats/wwwroot/css/app.css` defines the dark theme and dashboard styles.

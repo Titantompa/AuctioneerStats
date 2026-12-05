@@ -1,36 +1,60 @@
 using AuctioneerStats.Components;
+using AuctioneerStats.Data;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
-namespace AuctioneerStats;
+var builder = WebApplication.CreateBuilder(args);
 
-public class Program
+builder.Host.UseSystemd();
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
-    public static void Main(string[] args)
-    {
-        var builder = WebApplication.CreateBuilder(args);
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+});
 
-        // Add services to the container.
-        builder.Services.AddRazorComponents()
-            .AddInteractiveServerComponents();
+var configuredDataDirectory = builder.Configuration["Storage:DataDirectory"]
+    ?? throw new InvalidOperationException("Storage:DataDirectory must be configured.");
+var dataDirectory = Path.GetFullPath(configuredDataDirectory, builder.Environment.ContentRootPath);
+var keysDirectory = new DirectoryInfo(Path.Combine(dataDirectory, "keys"));
+var connectionString = new SqliteConnectionStringBuilder
+{
+    DataSource = Path.Combine(dataDirectory, "auctionstats.db")
+}.ToString();
 
-        var app = builder.Build();
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(keysDirectory);
+builder.Services.AddDbContextFactory<AppDbContext>(options => options.UseSqlite(connectionString));
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents();
 
-        // Configure the HTTP request pipeline.
-        if (!app.Environment.IsDevelopment())
-        {
-            app.UseExceptionHandler("/Error");
-            // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
-            app.UseHsts();
-        }
+var app = builder.Build();
 
-        app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
-        app.UseHttpsRedirection();
+keysDirectory.Create();
 
-        app.UseAntiforgery();
-
-        app.MapStaticAssets();
-        app.MapRazorComponents<App>()
-            .AddInteractiveServerRenderMode();
-
-        app.Run();
-    }
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
+    await using var db = await dbFactory.CreateDbContextAsync();
+    await db.Database.MigrateAsync();
+    await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
 }
+
+app.UseForwardedHeaders();
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/Error");
+    app.UseHsts();
+}
+
+app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+app.UseHttpsRedirection();
+app.UseAntiforgery();
+
+app.MapStaticAssets();
+app.MapRazorComponents<App>()
+    .AddInteractiveServerRenderMode();
+
+await app.RunAsync();

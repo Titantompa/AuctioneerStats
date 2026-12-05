@@ -1,0 +1,7 @@
+default_permissions = "project_safe"
+
+[permissions.project_safe]
+extends = ":workspace"
+
+[permissions.project_safe.filesystem.":workspace_roots"]
+"TestData" = "deny"

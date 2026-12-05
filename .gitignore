@@ -147,11 +147,11 @@ http-client.private.env.json
 # Kubernetes Plugin
 .idea/kubernetes/configs/kubeconfig_*
 
-# SQLite database and migrations (auto-generated on startup)
-data/auctionstats.db
-data/*.db-shm
-data/*.db-wal
-data/*.db-journal
+# Local SQLite files and Data Protection keys
+/[Dd]ata/auctionstats.db*
+/[Dd]ata/keys/
+/AuctioneerStats/[Dd]ata/auctionstats.db*
+/AuctioneerStats/[Dd]ata/keys/
 
 # Claude
 .claude/settings.local.json
