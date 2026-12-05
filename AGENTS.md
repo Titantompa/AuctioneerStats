@@ -86,7 +86,7 @@ dotnet ef database update
 
 ### Timezone Handling
 
-- **Storage:** All timestamps in UTC (`DateTime.UtcNow`, `DateTimeOffset.UtcNow`)
+- **Application and storage:** Keep all dates and times in UTC (`DateTime.UtcNow`, `DateTimeOffset.UtcNow`).
 - **Presentation:** Convert to user's browser timezone only in Blazor UI layer
 
 ### Component Design

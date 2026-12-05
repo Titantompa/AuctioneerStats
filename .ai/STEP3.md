@@ -20,7 +20,7 @@ Add a persistent cache table in SQLite so expensive percentile/median aggregatio
   - `P25UnitPrice` (`long` — 25th percentile unit price in copper)
   - `MedianUnitPrice` (`long` — 50th percentile unit price in copper)
   - `AvgListedUnits` (`double` — average total supply per scan in this slot)
-  - `CacheVersionTimestamp` (`long` — equals `MAX(LastScannedTimestamp)` for `(FactionId)` when materialized)
+  - `CacheVersionTimestamp` (`DateTime` UTC — equals `MAX(LastScannedTimestamp)` for `(FactionId)` when materialized)
 - **Indexes:**
   - Unique composite index on `(FactionId, ItemId, LookbackDays, DayOfWeekUtc, HourUtc)`.
 - Create and apply a new EF Core migration (`AddItemHourlyStatCache`).
@@ -40,9 +40,6 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>`. 
   - Queries `ItemHourlyStatCache` for matching `(factionId, itemId, lookbackDays)`.
   - If rows exist and `CacheVersionTimestamp == currentDataVersion`, return them immediately without touching `AuctionEntries`.
   - Otherwise, query `AuctionEntries` in the lookback window, group by scan snapshot (`LastScannedTimestamp`), compute each snapshot's `MinUnitPrice`, `P5UnitPrice`, `P25UnitPrice`, `MedianUnitPrice`, and total units, aggregate across snapshots per `(DayOfWeekUtc, HourUtc)` slot (taking the median across snapshots in each slot, up to `7 × 24 = 168` slots), replace stale rows in `ItemHourlyStatCache` with `CacheVersionTimestamp = currentDataVersion`, and return the fresh UTC grid.
-- **Timezone Projection Helper (`ProjectToLocalTimeZone`):**
-  - Pure C# projection method taking the `168`-slot UTC grid and a `TimeZoneInfo`.
-  - Shifts each `(DayOfWeekUtc, HourUtc)` into `(LocalDayOfWeek, LocalHour)` so **Weekdays (Mon–Fri)** vs. **Weekends (Sat–Sun)** and the `00:00–23:00` hourly buckets accurately reflect the requesting user's local clock without altering the UTC cache.
 - **Item Screener (`SearchItemsAsync`):**
   - Filter by `FactionId`, partial `ItemName`, and `ItemType` (quick filter for `"Trade Goods"`).
   - Return matching items with latest snapshot `MinUnitPrice`, latest `TotalUnitsAvailable`, and **Intra-Day Spread %** computed from cached/materialized hourly **`P5UnitPrice`** values (`(PeakHourlyP5 - TroughHourlyP5) / TroughHourlyP5 * 100`).
@@ -62,6 +59,7 @@ Keep the 3 top KPI cards from Step 2, and render the interactive **Item Arbitrag
 ### 5. Item Arbitrage Detail Page (`Components/Pages/ItemAnalytics.razor` at `/item/{ItemId:int}`)
 Use `@rendermode InteractiveServer` with zero-dependency inline `<svg>` charts:
 - **Browser Timezone Detection:** On `OnAfterRenderAsync(firstRender)`, detect the user's IANA timezone via a tiny JS interop call (`Intl.DateTimeFormat().resolvedOptions().timeZone`) and resolve `TimeZoneInfo.FindSystemTimeZoneById(...)` (falling back to UTC if unavailable) so hourly curves and Weekday/Weekend splits match the user's local day/time. Display the active timezone badge in the header.
+- **Timezone Projection:** In the Blazor presentation layer, use `ProjectToLocalTimeZone` with the UTC grid and the browser's `TimeZoneInfo`. Project each `(DayOfWeekUtc, HourUtc)` into a local day and hour for the weekday/weekend split and chart labels. Keep the cached grid in UTC.
 - **Controls:** Lookback selector (`7d`, `30d`, `All`) and Day Split toggle (`Compare Weekday vs. Weekend`, `All Days`, `Weekdays Only`, `Weekends Only`).
 - **Panel 1: Intra-Day Clearing Price Fluctuation (00:00–23:00 Local Time):**
   - Responsive inline `<svg>` line/area chart plotting hourly **`P5UnitPrice`** (Weekday curve in cyan/sky, Weekend curve in warm amber `amber-400`, interactive hover tooltip showing `P5UnitPrice`, `MinUnitPrice`, and `MedianUnitPrice` formatted via `<WowMoney>` plus sample count).

@@ -62,7 +62,7 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>`:
 1. Compute the **SHA-256 hash** of the uploaded stream first.
 2. Query `ImportedFiles` to check if `FileHash` already exists. If it exists, return an immediate `ImportResult` indicating a duplicate file (include original `ImportedAt` date and filename).
 3. Parse the stream using `AuctioneerParser`.
-4. For each record, compute `ScannedAt` from the Unix epoch timestamp (converting to `DateTimeOffset.UtcNow`) and store it on the entry.
+4. For each record, compute `ScannedAt` from the Unix epoch timestamp using `DateTimeOffset.FromUnixTimeSeconds(unixTimestamp)` and store it on the entry.
 5. Upsert `Faction` row (find existing by `Name` or create new).
 6. Insert `ImportedFile` (with `ImportedAt = DateTimeOffset.UtcNow`) and bulk-save `AuctionEntry` records in batches (e.g., 2,000 rows per batch with `ChangeTracker.AutoDetectChangesEnabled = false` for fast SQLite throughput) inside a transaction.
 
@@ -72,13 +72,13 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>`:
 - Show clear UI states using the vanilla dark-mode theme (`bg-card`, `border-secondary`, `accent-primary`):
   - **Uploading / Parsing / Importing** progress indicator.
   - **Duplicate File Warning** banner (amber/yellow) if the SHA-256 hash already exists in `ImportedFiles`.
-  - **Success Summary** card showing Faction(s), scan timestamp (formatted from `LastScannedTimestamp`), total auction entries imported, and elapsed time.
+  - **Success Summary** card showing Faction(s), scan timestamp (converted from UTC to the user's local timezone for display), total auction entries imported, and elapsed time.
   - **Recent Uploads** table listing the last 10 `ImportedFiles` (Filename, Hash prefix, Imported At, Records Count).
 
 ### 5. Wire Up Base UI Shell KPIs (`Home.razor` & `MainLayout.razor`)
 Update the placeholder numbers from Step 1 to query real data via `IDbContextFactory<AppDbContext>`:
 - **`MainLayout.razor` Top Navbar Pill:**
-  - Query the latest scan timestamp (`MAX(ScannedAt)` from `AuctionEntries`, formatted as `yyyy-MM-dd HH:mm UTC`, or `"Never"` if no scans exist).
+  - Query the latest scan timestamp from `AuctionEntries` in UTC. Convert it to the user's local timezone in the UI, or display `"Never"` if no scans exist.
 - **`Home.razor` KPI Cards:**
   1. **Tracked Items:** Count of distinct `ItemId` values in `AuctionEntries` (`0` if empty).
   2. **Imported Scans:** Total count of rows in `ImportedFiles` (`0` if empty).

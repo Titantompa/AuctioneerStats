@@ -12,7 +12,7 @@ Create a pure C# streaming parser for `Auc-ScanData.lua` that extracts auction d
    DTO to hold parsed records with all extracted fields:
    - `ItemLink`
    - `ItemId`, `ItemLevel`, `ItemType`, `ItemSubType`
-   - `ScannedTimestamp` (index 8, Unix epoch seconds as long)
+   - `ScannedTimestamp` (UTC `DateTime` parsed from the Unix epoch seconds at index 8)
    - `ItemName` (index 9)
    - `Quantity` (stack size, index 11)
    - `BuyoutPrice` (index 17)
@@ -35,7 +35,7 @@ Reference the `.ai/ROPES_FORMAT.md` file regarding the structure of the scan dat
   - `ItemLevel` (int)
   - `ItemType` (int)
   - `ItemSubType` (int)
-  - `ScannedTimestamp` (Unix epoch seconds as long, stored as-is for debugging)
+  - `ScannedTimestamp` (UTC `DateTime` from `DateTimeOffset.FromUnixTimeSeconds(unixTimestamp).UtcDateTime`)
   - `ItemName` (string)
   - `Quantity` (stack size)
   - `BuyoutPrice` (copper)

@@ -10,8 +10,8 @@ Replace placeholder numbers in the UI shell (`MainLayout.razor`) and home page (
 1. **`Components/Layout/MainLayout.razor`** (UPDATE)
    
    Top navbar pill should show:
-   - Latest scan timestamp: Query `AuctionEntries`, get `MAX(ScannedAt)`
-   - Format as: `"yyyy-MM-dd HH:mm UTC"` or `"Never"` if no scans exist
+   - Latest scan timestamp: Query `AuctionEntries`, get `MAX(ScannedTimestamp)` as a nullable UTC `DateTime`
+   - Convert to the user's local timezone before formatting. Label the UTC fallback when the browser timezone is unavailable, and show `"Never"` if no scans exist.
    
 2. **`Components/Pages/Home.razor`** (UPDATE)
    
@@ -35,12 +35,17 @@ protected override async Task ParametersChanged()
     _ = context;
 }
 
-private string LatestScanTimestamp =>
-    context?.Database.AuctionEntries
-        .Select(e => e.ScannedAt)
-        .Max() == null 
-        ? "Never"
-        : DateTimeOffset.FromUnixTimeSeconds((long)context.Database.AuctionEntries.Max(e => e.ScannedAt.Value.ToUnixTimeSeconds())).DateTime.ToString("yyyy-MM-dd HH:mm UTC");
+private static string FormatLatestScan(DateTime? latestScanUtc, TimeZoneInfo? browserTimeZone)
+{
+    if (latestScanUtc is not DateTime timestamp)
+    {
+        return "Never";
+    }
+
+    return browserTimeZone is null || browserTimeZone.Equals(TimeZoneInfo.Utc)
+        ? timestamp.ToString("yyyy-MM-dd HH:mm 'UTC'")
+        : TimeZoneInfo.ConvertTimeFromUtc(timestamp, browserTimeZone).ToString("yyyy-MM-dd HH:mm");
+}
 
 private int DistinctItemIds => context?.Database.AuctionEntries.Select(e => e.ItemId).Distinct().Count() ?? 0;
 

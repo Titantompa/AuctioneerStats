@@ -28,13 +28,15 @@ Create the `/upload` Blazor page with file selection, progress indicators, dupli
    
    - Success Summary Card:
      - Faction(s): e.g., `"_Alliance"`, `"_Neutral"`
-     - Scan timestamp: Format from `LatestScannedAt` as `"yyyy-MM-dd HH:mm UTC"`
+     - Scan timestamp: Display `LatestScannedAt` in the user's local timezone.
      - Total auction entries imported
      - Elapsed time
    
    - Recent Uploads Table (last 10 files):
      - Columns: Filename, Hash prefix (first 8 chars), Imported At, Records Count
    
+   - Convert all displayed timestamps, including the duplicate import date and the Imported At column, at render time. Label the UTC fallback when the browser timezone is unavailable.
+
    - Styling:
      - Dark theme: `bg-slate-900` canvas, `border-slate-800`
      - Accent: `amber-400/500`

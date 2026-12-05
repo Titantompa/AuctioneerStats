@@ -38,8 +38,8 @@ Create EF Core entities for `Faction`, `ImportedFile`, and `AuctionEntry`, then 
      - `public long Price { get; set; }` (copper value)
      - `public long MinBid { get; set; }` (copper)
      - `public long BuyoutPrice { get; set; }` (copper)
-     - `public long ScannedTimestamp { get; set; }` (Unix epoch seconds)
-     - `public long LastScannedTimestamp { get; set; }` (computed max ScannedTimestamp per file)
+     - `public DateTime ScannedTimestamp { get; set; }` (UTC)
+     - `public DateTime LastScannedTimestamp { get; set; }` (UTC, computed max ScannedTimestamp per file)
      - `public string? SellerName { get; set; }`
 
 4. **Update `Data/AppDbContext.cs`**
@@ -60,7 +60,7 @@ Create EF Core entities for `Faction`, `ImportedFile`, and `AuctionEntry`, then 
 
 ## Constraints
 - Use C# 14 primary constructors (if project supports it)
-- All timestamps in UTC for storage, convert to local in UI layer
+- Keep all timestamps in UTC. Restore UTC `DateTime.Kind` when reading from SQLite and convert to the user's timezone in the UI.
 - SQLite indexes should be configured via Fluent API in `OnModelCreating`
 
 ## xUnit Test Cases (Add after entities are implemented)
