@@ -1,0 +1,22 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AuctioneerStats", "AuctioneerStats\AuctioneerStats.csproj", "{D7208241-3E94-4532-AA9A-283D36FFFEA7}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AutoTest", "AutoTest\AutoTest.csproj", "{C4EA0693-DFE1-40C2-B858-C216EBA733EA}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{D7208241-3E94-4532-AA9A-283D36FFFEA7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D7208241-3E94-4532-AA9A-283D36FFFEA7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D7208241-3E94-4532-AA9A-283D36FFFEA7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D7208241-3E94-4532-AA9A-283D36FFFEA7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C4EA0693-DFE1-40C2-B858-C216EBA733EA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C4EA0693-DFE1-40C2-B858-C216EBA733EA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C4EA0693-DFE1-40C2-B858-C216EBA733EA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C4EA0693-DFE1-40C2-B858-C216EBA733EA}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
