@@ -31,8 +31,8 @@ Create EF Core entities for `Faction`, `ImportedFile`, and `AuctionEntry`, then 
      - `public int ImportedFileId { get; set; }` (FK -> `ImportedFile.Id`)
      - `public int ItemId { get; set; }` (parsed from `item:(\d+)`)
      - `public string ItemName { get; set; } = "";` (required)
-     - `public string ItemType { get; set; } = "";` (required: e.g., "Trade Goods", "Consumable", "Weapon")
-     - `public string ItemSubType { get; set; } = "";` (required: e.g., "Cloth", "Herb", "Flask")
+     - `public int ItemType { get; set; }` (WoW class ID from the Forever parser)
+     - `public int ItemSubType { get; set; }` (WoW subclass ID within the class; resolve labels in the UI when a translation table is available)
      - `public int ItemLevel { get; set; }`
      - `public int Quantity { get; set; }` (stack count)
      - `public long Price { get; set; }` (copper value)
@@ -80,7 +80,7 @@ Create `Data/AuctioneerStatsTests.csproj` and `Data/AuctioneerStats.Tests/Entity
 - **AuctionEntry_BulkInsertThroughput**: Insert 2000+ AuctionEntries with `AutoDetectChangesEnabled = false`, measure insertion time (should be <5 seconds)
 
 ### 4. Query & Index Tests
-- **AuctionQuery_ItemsByItemType**: Query `DbSet<AuctionEntries>` filtered by `ItemType == "Trade Goods"`, verify result count matches expected
+- **AuctionQuery_ItemsByItemType**: Query `DbSet<AuctionEntries>` filtered by `ItemType == 7` (Tradeskill), verify result count matches expected
 - **AuctionQuery_PriceRangeFilter**: Query entries where `Price > 100000` (copper), verify correct results
 
 ### 5. Integration Test Setup

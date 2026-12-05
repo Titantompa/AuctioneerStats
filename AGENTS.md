@@ -38,10 +38,10 @@ AuctioneerStats/
 
 The project is built incrementally through steps defined in `.ai/STEP*.md`:
 
-1. **Read the current state:** Always read `.ai/STATE.md` first to understand what's implemented
-2. **Read the next step:** Read `.ai/STEP[N].md` where N is the first uncompleted step
+1. **Read the current state:** Start with `.ai/STATE.md` and check the current workspace code as needed.
+2. **Read the next step:** Use the current implementation state to identify the first incomplete step, then read its `.ai/STEP[N].md` for requirements.
 3. **Implement the step:** Follow requirements in `.ai/STEP[N].md`, creating/updating files as needed
-4. **Update STATE.md:** At step completion, update `.ai/STATE.md` with actual implementation state (not placeholders)
+4. **Update the state:** Record changes to the implementation in `.ai/STATE.md` before finishing the task.
 
 **Important:** Steps must be completed sequentially. Do not implement Step N+1 features until Step N is complete and reflected in `STATE.md`.
 
@@ -104,29 +104,27 @@ dotnet ef database update
 
 ## Important Notes
 
-- **Current State:** Is always reflected in `.ai/STATE.me`.
-- **No Tests Yet:** Unit tests will be added in later steps.
 - **Authentication:** Project will be ran in sandbox, so no authentication is required.
 - **.NET 10 Features:** Uses C# 14 primary constructors, top-level statements in `Program.cs`.
 
 ## State Tracking Documentation
 
-**Always read `.ai/STATE.md` before and after changes:** This file tracks the actual implementation state (entities, services, routes currently defined). Update it at the end of each step to reflect what's implemented\u2014do not leave placeholders. See `CONTEXT.md` section 4 for formatting guidelines.
+Use only `.ai/STATE.md` and the code in the current workspace to determine what has been implemented and which steps are complete. Read `.ai/STATE.md` first. If it conflicts with the current code, verify the implementation in the workspace and correct the state file. Do not consult Git history, other branches, or remote refs to determine project state or progress. Use `.ai/STEP*.md` for implementation requirements.
+
+When you change the implementation, update `.ai/STATE.md` in the same task and reread it before finishing. Record the actual changes to completed steps, entities, services, routes, tests, or configuration as applicable. Keep planned work in the step specs.
 
 ## Agent Instructions
 
 ### Before Making Changes
 
-1. Read `.ai/STATE.md` to understand current implementation state
-2. Determine which step you're implementing (find first incomplete step in `.ai/STEP*.md`)
-3. Read the relevant step spec before writing code
+1. Read `.ai/STATE.md` and verify details against the current workspace code as needed.
+2. Use those sources to identify the first incomplete step.
+3. Read the relevant step spec before writing code.
 4. Only create files that don't exist; update existing files using Edit()
 
 ### During Implementation
 
 - **Token Efficiency:** Output complete code only for new files or specific sections being modified
-- **State Tracking:** Update `STATE.md` at end of each step with CURRENT implementation state (entities, services, routes actually defined)
-- **No Reuse:** Don't repeat content from STEP*.md in STATE.md \u2014 only document what's actually implemented
 
 ### Common Tasks Reference
 

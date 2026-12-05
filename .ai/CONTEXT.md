@@ -12,7 +12,7 @@
 - **Target Environment:** Bare-metal Linux server managed as a `systemd` service.
 - **Systemd Integration:** Include `Microsoft.Extensions.Hosting.Systemd` and call `.UseSystemd()` on the host builder so `systemd` lifecycle notifications (`sd_notify`) and journald logging work natively.
 - **Reverse Proxy:** Runs behind a reverse proxy (Caddy or Nginx). Configure `ForwardedHeadersOptions` (`XForwardedFor` and `XForwardedProto`) and ensure WebSockets are supported for Blazor Interactive Server SignalR circuits.
-- **Data Persistence Paths:** Store the SQLite database file (`.db`), Data Protection keys (`PersistKeysToFileSystem`), and any uploaded files in a configurable data directory (e.g., `/var/lib/<appname>/` in production, `./data/` in development) so app binary updates never wipe user data.
+- **Data Persistence Paths:** Store the SQLite database file (`.db`), Data Protection keys (`PersistKeysToFileSystem`), and any uploaded files in a configurable data directory (e.g., `/var/lib/<appname>/` in production, `./data/` in development) outside the application binaries.
 - **SQLite Concurrency:** Enable Write-Ahead Logging (`PRAGMA journal_mode=WAL;`) on startup to prevent database lock errors during concurrent reads/writes.
 - **Zero Cloud Dependencies:** No Azure, AWS, or external SaaS dependencies. Use local file storage, SQLite, and `IMemoryCache`.
 
@@ -20,7 +20,12 @@
 - **Entry Point:** Modern top-level statements in `Program.cs` (no `Startup.cs`).
 - **Dependency Injection:** Use C# primary constructors for services, components, and endpoints.
 - **Async & Cancellation:** Use `async`/`await` for all I/O and database calls, passing `CancellationToken` where applicable.
-- **Database Migrations:** Apply EF Core migrations automatically on startup (or via a CLI flag `--migrate`) to simplify single-binary deployments on Linux.
+
+### Database Schema Changes During Development
+
+- Include an EF Core migration in every step that changes the SQLite schema. Apply the migrations through app startup.
+- Until the project explicitly switches to data-preserving migrations, a pending migration at startup replaces the entire configured SQLite database and applies the current schema to the fresh database. A startup with all migrations applied preserves existing data. The replacement is limited to SQLite. Data Protection keys and any separately stored files stay in place.
+- Switch to data-preserving migrations only after an explicit project decision to retain existing database data.
 
 ## 4. Timezone & Timestamp Handling Rule
 
