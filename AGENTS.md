@@ -67,10 +67,9 @@ dotnet publish -c Release -r linux-x64 --self-contained true -o ./publish
 ```
 
 **Database Migrations:**
-Migrations are applied automatically on startup via `Database.MigrateAsync()`. For manual migration:
+The app applies migrations at startup under the [database replacement policy](.ai/CONTEXT.md#database-replacement-policy). Generate a migration from the repository root with:
 ```bash
-dotnet ef migrations add <Name> --project Data --startup AuctioneerStats.csproj
-dotnet ef database update
+dotnet ef migrations add <Name> --project AuctioneerStats/AuctioneerStats.csproj --output-dir Data/Migrations
 ```
 
 ## Architecture Rules

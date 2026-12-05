@@ -3,6 +3,7 @@
 ## 1. Current Status
 
 - Completed [Step 1](STEP1.md) for the `AuctioneerStats` solution.
+- Completed [Step 2.1](STEP2-1.md) with the SQLite schema, migration, and database tests.
 - Implemented the WoW Forever Lua parser described in [Step 2.2](STEP2-2.md).
 - The .NET 10 solution builds and the app starts in Development.
 - Routed pages use static server rendering. The host supports Interactive Server components.
@@ -15,8 +16,12 @@
 
 ## 3. Database
 
-- `AppDbContext` has an empty model. The `InitialBaseline` migration creates EF Core migration history with no application tables.
-- The app applies migrations to `{DataDirectory}/auctionstats.db` at startup and enables WAL mode.
+- `AppDbContext` exposes `Factions`, `ImportedFiles`, and `AuctionEntries`. Migration `AddFactionImportedFileAuctionEntry` creates all three tables.
+- `Factions.Name` is unique and limited to `_Alliance`, `_Neutral`, and `_Horde`. `ImportedFiles.FileHash` is a unique, uppercase hexadecimal SHA-256 hash.
+- `AuctionEntry` references a faction and an imported file. It stores the numeric WoW class and subclass IDs in `ItemType` and `ItemSubType`.
+- `AuctionEntries` indexes cover `ImportedFileId`, `ItemType`, `Price`, `Quantity`, `ScannedTimestamp`, `LastScannedTimestamp`, and the composite `(FactionId, ItemId, LastScannedTimestamp)`.
+- Imported file and auction timestamps are stored as UTC. EF Core restores `DateTimeKind.Utc` when reading them from SQLite.
+- On startup, a pending migration replaces `{DataDirectory}/auctionstats.db` and applies the schema to the fresh database. Startup preserves the database when all migrations are applied. SQLite uses WAL mode and enforces foreign keys.
 
 ## 4. Services and Hosting
 
@@ -34,7 +39,10 @@
 ## 6. Key Files
 
 - `AuctioneerStats/Program.cs` configures hosting, services, middleware, and database initialization.
-- `AuctioneerStats/Data/Migrations/` contains the baseline and model snapshot.
+- `AuctioneerStats/Data/Migrations/` contains `InitialBaseline`, `AddFactionImportedFileAuctionEntry`, and the model snapshot.
+- `AuctioneerStats/Data/DatabaseInitializer.cs` applies the startup database replacement policy.
+- `AutoTest/EntityTests.cs` covers migrated in-memory SQLite constraints, queries, UTC timestamps, and bulk insertion.
+- `AutoTest/DatabaseInitializationTests.cs` checks database replacement and subsequent startup against a temporary SQLite file.
 - `AutoTest/AuctioneerParserTests.cs` covers the parser with fixtures from `AutoTest/TestData/`.
 - `AuctioneerStats/Components/Layout/MainLayout.razor` provides the shared dashboard shell.
 - `AuctioneerStats/wwwroot/css/app.css` defines the dark theme and dashboard styles.

@@ -20,7 +20,7 @@ Create EF Core entities for `Faction`, `ImportedFile`, and `AuctionEntry`, then 
      - `public string OriginalFileName { get; set; } = "";` (required)
      - `public long FileSizeBytes { get; set; }`
      - `public DateTime ImportedAt { get; set; }` (UTC)
-     - `public DateTime EearliesScannedAt { get; set; }` (UTC, the earliest AuctionEntry.LastScannedTimestamp)
+     - `public DateTime EarliestScannedAt { get; set; }` (UTC, the earliest AuctionEntry.LastScannedTimestamp)
      - `public DateTime LatestScannedAt { get; set; }` (UTC, the latest AuctionEntry.LastScannedTimestamp)
      - `public int RecordsImported { get; set; }`
 
@@ -62,10 +62,11 @@ Create EF Core entities for `Faction`, `ImportedFile`, and `AuctionEntry`, then 
 - Use C# 14 primary constructors (if project supports it)
 - Keep all timestamps in UTC. Restore UTC `DateTime.Kind` when reading from SQLite and convert to the user's timezone in the UI.
 - SQLite indexes should be configured via Fluent API in `OnModelCreating`
+- Include an EF Core migration for the schema. See the database replacement policy in [CONTEXT.md](CONTEXT.md).
 
 ## xUnit Test Cases (Add after entities are implemented)
 
-Create `Data/AuctioneerStatsTests.csproj` and `Data/AuctioneerStats.Tests/EntityTests.cs` with these repeatable unit tests:
+Add `AutoTest/EntityTests.cs` to the existing test project with these repeatable SQLite tests:
 
 ### 1. Faction Entity Tests
 - **Faction_UniqueId_GeneratesAuto**: Create two Faction entities with same Name="_Alliance", insert, verify only one exists in DB (unique constraint enforced)
@@ -84,6 +85,5 @@ Create `Data/AuctioneerStatsTests.csproj` and `Data/AuctioneerStats.Tests/Entity
 - **AuctionQuery_PriceRangeFilter**: Query entries where `Price > 100000` (copper), verify correct results
 
 ### 5. Integration Test Setup
-- Create `TestData/TestDbContextFactory.cs` for in-memory or SQLite test database
-- Use `[CollectionDefinition("DatabaseTests")]` to share DbContext across tests in same collection
-- Each test uses `[Fact]` with `[Collection("DatabaseTests")]` attribute
+- Add `AutoTest/Utils/TestDbContextFactory.cs` to create an in-memory SQLite database and apply the migrations for each test.
+- Use `[CollectionDefinition("DatabaseTests")]` to share the factory across test classes in the collection. Mark test classes with `[Collection("DatabaseTests")]`.

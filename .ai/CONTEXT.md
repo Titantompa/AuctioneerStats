@@ -21,7 +21,7 @@
 - **Dependency Injection:** Use C# primary constructors for services, components, and endpoints.
 - **Async & Cancellation:** Use `async`/`await` for all I/O and database calls, passing `CancellationToken` where applicable.
 
-### Database Schema Changes During Development
+### Database Replacement Policy
 
 - Include an EF Core migration in every step that changes the SQLite schema. Apply the migrations through app startup.
 - Until the project explicitly switches to data-preserving migrations, a pending migration at startup replaces the entire configured SQLite database and applies the current schema to the fresh database. A startup with all migrations applied preserves existing data. The replacement is limited to SQLite. Data Protection keys and any separately stored files stay in place.
