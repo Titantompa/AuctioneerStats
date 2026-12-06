@@ -150,6 +150,85 @@ namespace AuctioneerStats.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuctioneerStats.Data.Entities.ItemTimeSlotStatCache", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("AvgListedUnits")
+                        .HasColumnType("REAL");
+
+                    b.Property<DateTime>("EndUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("FactionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("MedianUnitPrice")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("MinUnitPrice")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("P25UnitPrice")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("P5UnitPrice")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SnapshotCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("StartUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FactionId", "ItemId", "StartUtc", "EndUtc")
+                        .IsUnique();
+
+                    b.ToTable("ItemTimeSlotStatCaches");
+                });
+
+            modelBuilder.Entity("AuctioneerStats.Data.Entities.ScreenerSlotStatCache", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("EndUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("FactionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("HighestHourlyP5UnitPrice")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("LowestHourlyP5UnitPrice")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal?>("SpreadPercentage")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("StartUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FactionId", "ItemId", "StartUtc", "EndUtc")
+                        .IsUnique();
+
+                    b.ToTable("ScreenerSlotStatCaches");
+                });
+
             modelBuilder.Entity("AuctioneerStats.Data.Entities.AuctionEntry", b =>
                 {
                     b.HasOne("AuctioneerStats.Data.Entities.Faction", "Faction")
@@ -167,6 +246,28 @@ namespace AuctioneerStats.Data.Migrations
                     b.Navigation("Faction");
 
                     b.Navigation("ImportedFile");
+                });
+
+            modelBuilder.Entity("AuctioneerStats.Data.Entities.ItemTimeSlotStatCache", b =>
+                {
+                    b.HasOne("AuctioneerStats.Data.Entities.Faction", "Faction")
+                        .WithMany()
+                        .HasForeignKey("FactionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Faction");
+                });
+
+            modelBuilder.Entity("AuctioneerStats.Data.Entities.ScreenerSlotStatCache", b =>
+                {
+                    b.HasOne("AuctioneerStats.Data.Entities.Faction", "Faction")
+                        .WithMany()
+                        .HasForeignKey("FactionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Faction");
                 });
 #pragma warning restore 612, 618
         }

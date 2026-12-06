@@ -1,11 +1,9 @@
-using System.Collections.Concurrent;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Xml.Linq;
 using AuctioneerStats.Data;
 using AuctioneerStats.Services;
+using AutoTest.Utils;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
-using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -141,14 +139,5 @@ public sealed class AuctionPageHttpTests
                 await keeper.DisposeAsync();
             }
         }
-    }
-
-    private sealed class InMemoryKeyRepository : IXmlRepository
-    {
-        private readonly ConcurrentQueue<XElement> elements = new();
-
-        public IReadOnlyCollection<XElement> GetAllElements() => elements.Select(element => new XElement(element)).ToArray();
-
-        public void StoreElement(XElement element, string friendlyName) => elements.Enqueue(new XElement(element));
     }
 }

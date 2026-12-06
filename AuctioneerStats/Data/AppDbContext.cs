@@ -15,6 +15,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Faction> Factions => Set<Faction>();
     public DbSet<ImportedFile> ImportedFiles => Set<ImportedFile>();
     public DbSet<AuctionEntry> AuctionEntries => Set<AuctionEntry>();
+    public DbSet<ItemTimeSlotStatCache> ItemTimeSlotStatCaches => Set<ItemTimeSlotStatCache>();
+    public DbSet<ScreenerSlotStatCache> ScreenerSlotStatCaches => Set<ScreenerSlotStatCache>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -56,6 +58,28 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasIndex(entry => entry.LastScannedTimestamp);
             entity.HasIndex(entry => entry.Quantity);
             entity.HasIndex(entry => new { entry.FactionId, entry.ItemId, entry.LastScannedTimestamp });
+        });
+
+        modelBuilder.Entity<ItemTimeSlotStatCache>(entity =>
+        {
+            entity.Property(slot => slot.StartUtc).HasConversion(UtcDateTime);
+            entity.Property(slot => slot.EndUtc).HasConversion(UtcDateTime);
+
+            entity.HasOne(slot => slot.Faction).WithMany()
+                .HasForeignKey(slot => slot.FactionId).OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(slot => new { slot.FactionId, slot.ItemId, slot.StartUtc, slot.EndUtc }).IsUnique();
+        });
+
+        modelBuilder.Entity<ScreenerSlotStatCache>(entity =>
+        {
+            entity.Property(slot => slot.StartUtc).HasConversion(UtcDateTime);
+            entity.Property(slot => slot.EndUtc).HasConversion(UtcDateTime);
+
+            entity.HasOne(slot => slot.Faction).WithMany()
+                .HasForeignKey(slot => slot.FactionId).OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(slot => new { slot.FactionId, slot.ItemId, slot.StartUtc, slot.EndUtc }).IsUnique();
         });
     }
 }

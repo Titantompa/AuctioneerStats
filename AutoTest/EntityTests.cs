@@ -2,6 +2,7 @@ using System.Diagnostics;
 using AuctioneerStats.Data;
 using AuctioneerStats.Data.Entities;
 using AutoTest.Utils;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace AutoTest;
@@ -201,6 +202,118 @@ public sealed class EntityTests(TestDbContextFactory factory)
         AssertUtc(ScanTime, savedEntry.ScannedTimestamp);
         AssertUtc(entry.LastScannedTimestamp, savedEntry.LastScannedTimestamp);
     }
+
+    [Fact]
+    public async Task CacheResultsWithTheSameSlotKeyRoundTripIndependently()
+    {
+        await using var context = await factory.CreateAsync();
+        var faction = new Faction { Name = "_Alliance" };
+        context.Factions.Add(faction);
+        await context.SaveChangesAsync();
+
+        // A seven-day local window can span 167 hours across a spring clock change.
+        var end = new DateTime(2026, 3, 30, 22, 0, 0, DateTimeKind.Utc);
+        var start = end.AddHours(-167);
+        const int itemId = 2589;
+        var wholeSlot = CreateTimeSlotRow(faction.Id, itemId, start, end);
+        wholeSlot.MinUnitPrice = 90;
+        wholeSlot.P5UnitPrice = 100;
+        wholeSlot.P25UnitPrice = 105;
+        wholeSlot.MedianUnitPrice = 110;
+        wholeSlot.SnapshotCount = 2;
+        wholeSlot.AvgListedUnits = 32.5;
+        var screener = CreateScreenerRow(faction.Id, itemId, start, end);
+        screener.LowestHourlyP5UnitPrice = 100;
+        screener.HighestHourlyP5UnitPrice = 112;
+        screener.SpreadPercentage = 12.345678901234567890123456789m;
+        var screenerWithoutSpread = CreateScreenerRow(faction.Id, itemId, start.AddDays(-1), end);
+        screenerWithoutSpread.HighestHourlyP5UnitPrice = 100;
+        context.ItemTimeSlotStatCaches.Add(wholeSlot);
+        context.ScreenerSlotStatCaches.AddRange(screener, screenerWithoutSpread);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var savedWholeSlot = await context.ItemTimeSlotStatCaches.SingleAsync(row => row.FactionId == faction.Id
+            && row.ItemId == itemId && row.StartUtc == start && row.EndUtc == end);
+        var savedScreener = await context.ScreenerSlotStatCaches.SingleAsync(row => row.FactionId == faction.Id
+            && row.ItemId == itemId && row.StartUtc == start && row.EndUtc == end);
+        AssertUtc(start, savedWholeSlot.StartUtc);
+        AssertUtc(end, savedWholeSlot.EndUtc);
+        AssertUtc(start, savedScreener.StartUtc);
+        AssertUtc(end, savedScreener.EndUtc);
+        Assert.Equal(90L, savedWholeSlot.MinUnitPrice);
+        Assert.Equal(100L, savedWholeSlot.P5UnitPrice);
+        Assert.Equal(105L, savedWholeSlot.P25UnitPrice);
+        Assert.Equal(110L, savedWholeSlot.MedianUnitPrice);
+        Assert.Equal(2, savedWholeSlot.SnapshotCount);
+        Assert.Equal(32.5, savedWholeSlot.AvgListedUnits);
+        Assert.Equal(100L, savedScreener.LowestHourlyP5UnitPrice);
+        Assert.Equal(112L, savedScreener.HighestHourlyP5UnitPrice);
+        Assert.Equal(screener.SpreadPercentage, savedScreener.SpreadPercentage);
+
+        var withoutSpread = await context.ScreenerSlotStatCaches.SingleAsync(row => row.Id == screenerWithoutSpread.Id);
+        Assert.Equal(0L, withoutSpread.LowestHourlyP5UnitPrice);
+        Assert.Equal(100L, withoutSpread.HighestHourlyP5UnitPrice);
+        Assert.Null(withoutSpread.SpreadPercentage);
+    }
+
+    [Fact]
+    public Task ItemTimeSlotStatCacheEnforcesFactionAndUniqueSlotKey() =>
+        AssertCacheConstraintsAsync<ItemTimeSlotStatCache>(CreateTimeSlotRow);
+
+    [Fact]
+    public Task ScreenerSlotStatCacheEnforcesFactionAndUniqueSlotKey() =>
+        AssertCacheConstraintsAsync<ScreenerSlotStatCache>(CreateScreenerRow);
+
+    private async Task AssertCacheConstraintsAsync<TCache>(Func<int, int, DateTime, DateTime, TCache> createRow)
+        where TCache : class
+    {
+        await using var context = await factory.CreateAsync();
+        var cache = context.Set<TCache>();
+        var alliance = new Faction { Name = "_Alliance" };
+        var horde = new Faction { Name = "_Horde" };
+        context.Factions.AddRange(alliance, horde);
+        await context.SaveChangesAsync();
+
+        const int linen = 2589;
+        const int wool = 2592;
+        var end = ScanTime;
+        var start = end.AddHours(-1);
+        cache.AddRange(
+            createRow(alliance.Id, linen, start, end),
+            createRow(alliance.Id, linen, end.AddDays(-7), end),
+            createRow(alliance.Id, linen, end.AddDays(-30), end),
+            createRow(alliance.Id, linen, start, end.AddHours(1)),
+            createRow(horde.Id, linen, start, end),
+            createRow(alliance.Id, wool, start, end));
+        await context.SaveChangesAsync();
+        Assert.Equal(6, await cache.CountAsync());
+
+        var duplicate = cache.Add(createRow(alliance.Id, linen, start, end));
+        var duplicateError = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        Assert.Equal(2067, Assert.IsType<SqliteException>(duplicateError.InnerException).SqliteExtendedErrorCode);
+        duplicate.State = EntityState.Detached;
+
+        cache.Add(createRow(int.MaxValue, linen, start, end));
+        var factionError = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        Assert.Equal(787, Assert.IsType<SqliteException>(factionError.InnerException).SqliteExtendedErrorCode);
+    }
+
+    private static ItemTimeSlotStatCache CreateTimeSlotRow(int factionId, int itemId, DateTime start, DateTime end) => new()
+    {
+        FactionId = factionId,
+        ItemId = itemId,
+        StartUtc = start,
+        EndUtc = end
+    };
+
+    private static ScreenerSlotStatCache CreateScreenerRow(int factionId, int itemId, DateTime start, DateTime end) => new()
+    {
+        FactionId = factionId,
+        ItemId = itemId,
+        StartUtc = start,
+        EndUtc = end
+    };
 
     private static async Task<(int FactionId, int FileId)> CreateParentsAsync(AppDbContext context)
     {

@@ -10,6 +10,7 @@
 - Completed [Step 2.5](STEP2-5.md) with database-backed dashboard KPIs and the latest scan badge.
 - Completed [Step 2.6](STEP2-6.md) with scoped parser and import service registrations and verification of the startup `CreateAuctionSchema` migration.
 - Completed [Step 3.1](STEP3-1.md) with pure snapshot and UTC slot statistics.
+- Completed [Step 3.2](STEP3-2.md) with separate SQLite caches for whole-slot statistics and screener summaries, plus startup verification.
 - The .NET 10 solution builds and the app starts in Development.
 - Routed pages use static server rendering by default. The dashboard, upload page, shared scan uploader, and latest scan badge use Interactive Server rendering.
 
@@ -21,12 +22,13 @@
 
 ## 3. Database
 
-- `AppDbContext` exposes `Faction`, `ImportedFile`, and `AuctionEntry` through the `Factions`, `ImportedFiles`, and `AuctionEntries` DbSets. The consolidated `CreateAuctionSchema` migration creates all three tables after `InitialBaseline`.
+- `AppDbContext` exposes `Factions`, `ImportedFiles`, `AuctionEntries`, `ItemTimeSlotStatCaches`, and `ScreenerSlotStatCaches`. `CreateAuctionSchema` creates the first three tables after `InitialBaseline`. `AddItemTimeSlotStatCache` creates the original combined cache table, and `SplitScreenerSlotStatCache` gives each cache its own table.
 - `Factions.Name` is unique and limited to `_Alliance`, `_Neutral`, and `_Horde`.
 - `ImportedFile.Succeeded` records the outcome of an import attempt. The uppercase hexadecimal SHA-256 hash is unique among successful imports. Failed attempts can share the hash of the bytes received and omit it when an interruption occurred before any bytes were read. The file version and scan timestamps can be null when unavailable.
 - `AuctionEntry` references a faction and an imported file. It stores the numeric WoW class and subclass IDs in `ItemType` and `ItemSubType`. Imported entries store the buyout value in both `Price` and `BuyoutPrice`.
 - `AuctionEntries` indexes cover `ImportedFileId`, `ItemType`, `Price`, `Quantity`, `ScannedTimestamp`, `LastScannedTimestamp`, and the composite `(FactionId, ItemId, LastScannedTimestamp)`.
 - Imported file and auction timestamps are stored as UTC. EF Core restores `DateTimeKind.Utc` when reading them from SQLite.
+- Both cache tables reference `Faction` and enforce one row per faction, item, and exact pair of UTC bounds, with the shared UTC converter on both bounds. `ItemTimeSlotStatCache` stores required whole-slot prices in integer copper, snapshot count, and average listed units. `ScreenerSlotStatCache` stores required hourly P5 extrema in integer copper and a nullable decimal spread percentage.
 - On startup, a pending migration replaces `{DataDirectory}/auctionstats.db` and applies the schema to the fresh database. Startup preserves the database when all migrations are applied. SQLite uses WAL mode and enforces foreign keys.
 
 ## 4. Services and Hosting
@@ -52,10 +54,10 @@
 ## 6. Key Files
 
 - `AuctioneerStats/Program.cs` configures hosting, services, middleware, and database initialization.
-- `AuctioneerStats/Data/Migrations/` contains `InitialBaseline`, `CreateAuctionSchema`, and the model snapshot.
+- `AuctioneerStats/Data/Migrations/` contains `InitialBaseline`, `CreateAuctionSchema`, `AddItemTimeSlotStatCache`, `SplitScreenerSlotStatCache`, and the model snapshot.
 - `AuctioneerStats/Data/DatabaseInitializer.cs` applies the startup database replacement policy.
-- `AutoTest/EntityTests.cs` covers migrated in-memory SQLite constraints, failed import retries, successful empty imports, queries, UTC timestamps, and bulk insertion.
-- `AutoTest/DatabaseInitializationTests.cs` checks database replacement for the baseline and retired migration chains and checks subsequent startup against a temporary SQLite file.
+- `AutoTest/EntityTests.cs` covers migrated in-memory SQLite constraints, failed import retries, successful empty imports, queries, UTC timestamps, and bulk insertion. Cache tests cover each table's unique composite key and faction foreign key, different UTC durations, fractional and null spreads, and independent results with identical keys.
+- `AutoTest/DatabaseInitializationTests.cs` checks database replacement for the baseline and retired migration chains. It also starts the app against a temporary SQLite file on the original cache migration, verifies the split is applied through database replacement, and checks that both caches survive a subsequent restart.
 - `AutoTest/AuctioneerParserTests.cs` covers the parser with fixtures from `AutoTest/TestData/` and checks version metadata, unsupported versions, and missing or malformed version fields.
 - `AutoTest/ScanImportServiceTests.cs` covers successful and duplicate imports, progress reporting, returned factions and scan timestamps, zero-buyout filtering and counts, retries after malformed, unsupported, and interrupted uploads, cancellation, and rollback after a batch insertion failure.
 - `AutoTest/AuctionStatisticsCalculatorTests.cs` covers quantity-weighted percentiles, decimal prices, listing eligibility, per-import snapshots, distinct imports at the same scan time, interval boundaries, average supply, and odd and even slot medians.
