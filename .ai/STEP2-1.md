@@ -17,6 +17,7 @@ Create EF Core entities for `Faction`, `ImportedFile`, and `AuctionEntry`, then 
    - Properties:
      - `public int Id { get; set; }` (PK)
      - `public string FileHash { get; set; } = "";` (required, unique index, uppercase hex SHA-256)
+     - `public string FileVersion { get; set; } = "";` (required, stores the validated version from `AucScanData["Version"]`)
      - `public string OriginalFileName { get; set; } = "";` (required)
      - `public long FileSizeBytes { get; set; }`
      - `public DateTime ImportedAt { get; set; }` (UTC)
@@ -47,6 +48,7 @@ Create EF Core entities for `Faction`, `ImportedFile`, and `AuctionEntry`, then 
    - Add `DbSet<ImportedFile> ImportedFiles { get; set; }`
    - Add `DbSet<AuctionEntry> AuctionEntries { get; set; }`
    - Configure entity relationships via Fluent API (foreign keys)
+   - Configure `ImportedFile.FileVersion` as required in `OnModelCreating`. Include the non-nullable SQLite `TEXT` column in this step's migration.
    - Add indexes:
      - `Factions`: UniqueIndex on `Name`
      - `ImportedFiles`: UniqueIndex on `FileHash`

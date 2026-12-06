@@ -21,7 +21,7 @@ Scaffold the .NET 10 Blazor Web App (`AuctioneerStats`), configure SQLite + Linu
 - At startup, ensure `Storage:DataDirectory` and `{DataDirectory}/keys` exist.
 - Configure Data Protection (`builder.Services.AddDataProtection().PersistKeysToFileSystem(...)`) to store keys in `{DataDirectory}/keys`.
 - Register `IDbContextFactory<AppDbContext>` using SQLite at `{DataDirectory}/auctionstats.db`.
-- On startup, create a scope/context, run `await db.Database.MigrateAsync()`, and execute `PRAGMA journal_mode=WAL;`.
+- On startup, apply migrations under the [database replacement policy](CONTEXT.md#database-replacement-policy) and enable WAL mode with `PRAGMA journal_mode=WAL;`.
 
 ### 3. Base UI Shell (`MainLayout.razor` & `Home.razor`)
 - **Theme:** Dark mode by default using inline CSS classes for styling (no external CSS framework).
