@@ -21,10 +21,18 @@ Create a pure C# streaming parser for `Auc-ScanData.lua` that extracts auction d
 
 2. **`Services/AuctioneerParser.cs`** (NEW)
 
+3. **`Data/Entities/ImportedFile.cs` and EF Core schema** (UPDATE)
+
+   Add a required `FileVersion` property and SQLite column for the version read from the scan file. Include an EF Core migration under the [database replacement policy](CONTEXT.md#database-replacement-policy).
+
 Reference the `.ai/ROPES_FORMAT.md` file regarding the structure of the scan data files.
 
 ### Parser Implementation Requirements
 
+- The first field in the top-level `AucScanData` table, `["Version"]`, holds the file version. Read and validate it before parsing the faction ropes. The only supported version is `1.4`.
+- Throw `UnsupportedScanVersionException` for a well-formed version other than `1.4`. Set its public, get-only `string DetectedVersion` property to the version parsed from `AucScanData["Version"]` so the importer can report the actual value.
+- Throw `InvalidDataException` when the version field is missing or malformed. Version validation applies even when the parser is configured to skip malformed records.
+- Return the validated version as file-level metadata alongside the parsed records so the importer can persist it on `ImportedFile`, including when the scan contains zero auction records.
 - Navigate: `AucScanData` -> `scans` -> `[faction]` -> `ropes`
 - Use **string manipulation approach** (regex/substring), not state machine
 - Unescape Lua strings: `\"`, `\\`, `\n`, `\t`, `\r`, `\uXXXX` Unicode escapes, and other full Lua escape sequences

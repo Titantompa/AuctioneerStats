@@ -38,13 +38,15 @@ Create the `ScanImportService` that handles file upload, duplicate detection via
    - Query `ImportedFiles` for existing `FileHash` duplicate
    - If duplicate exists, return immediate result with original import date and filename
    - If not duplicate, parse stream using `AuctioneerParser`:
+     - Read the validated file version from the parser result alongside the auction records.
      - Call `UnescapeLuaString()` on each rope
      - Parse each tuple into `ParsedAuctionRecord`
      - Extract all fields including computed `LastScannedTimestamp`
+   - Catch `UnsupportedScanVersionException` and return `ImportStatus.Error` with `RecordsImported = 0` before any database writes. Build the client-facing `ErrorMessage` from the caught exception's `DetectedVersion` property using `$"Scan file version {exception.DetectedVersion} is unsupported. Only version 1.4 is supported."`.
    - Compute `LastScannedTimestamp` as MAX(`ScannedTimestamp`) across all records, or default to `DateTime.UtcNow` if no valid timestamps
    - For each record:
      - Upsert `Faction` by `Name` (find existing or create new)
-   - Insert `ImportedFile` row with `ImportedAt = DateTime.UtcNow`, `RecordsImported` count
+   - Insert `ImportedFile` row with `ImportedAt = DateTime.UtcNow`, the `RecordsImported` count, and `FileVersion` set to the validated version returned by the parser.
    - Bulk-insert `AuctionEntry` records in batches of 2,000:
      - Use `ChangeTracker.AutoDetectChangesEnabled = false` for performance
      - Wrap batch inserts in transaction
