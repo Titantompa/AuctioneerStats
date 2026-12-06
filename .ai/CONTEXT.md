@@ -25,14 +25,14 @@
 ### Copper Amounts
 
 - Store monetary amounts as integer copper. When a calculation produces a whole-copper result, round any fractional amount away from zero. Use the ceiling for positive amounts and the floor for negative amounts. For example, `1.1` copper becomes `2` and `-1.1` becomes `-2`. Whole-copper amounts stay the same.
-- Keep fractional precision until each monetary result is ready to store or display. Compute derived results from the unrounded intermediate amounts.
+- Use `decimal` copper amounts for monetary calculations, including intermediate results. Round to whole copper at the storage or display boundary. Use the unrounded values for further calculations.
 - Display monetary amounts in the UI with `WowMoney` as gold (`g`), silver (`s`), and copper (`c`). One silver equals 100 copper, and one gold equals 100 silver (10,000 copper). For example, 12,345 copper displays as `1g 23s 45c`. Use a single leading minus sign for negative amounts. [WoW currency display](STEP3-5.md)
 
 ### Median Across Observations
 
 - Sort the observations by the value being aggregated. For an odd count, use the middle value.
 - For an even count, use the two middle values. When both observations have positive underlying quantities, use those quantities as weights. For middle values `a` and `b` with quantities `qa` and `qb`, calculate `(a × qa + b × qb) / (qa + qb)`. When either observation lacks a positive quantity, use the arithmetic mean `(a + b) / 2`.
-- Apply the whole-copper rounding rule to the final result when the median is a monetary amount. For price statistics across snapshots, use each snapshot's total listed units as its underlying quantity. [Snapshot and UTC slot statistics](STEP3-1.md)
+- Apply the whole-copper rounding rule when storing or displaying a monetary median.
 
 ### Integration Tests
 
@@ -56,6 +56,7 @@
 - Normalize incoming values to UTC before writing them. Persist `DateTime` values with `Kind == DateTimeKind.Utc` and `DateTimeOffset` values with `Offset == TimeSpan.Zero`.
 - Set `Kind` to `DateTimeKind.Utc` for every `DateTime` materialized from SQLite. Use an EF Core read converter with `DateTime.SpecifyKind(value, DateTimeKind.Utc)` to restore the UTC metadata without changing the stored value.
 - In Blazor, resolve the browser's timezone ID from `Intl.DateTimeFormat().resolvedOptions().timeZone`. Convert for display with `TimeZoneInfo.ConvertTimeFromUtc(utcValue, userTimeZone)` for a UTC `DateTime` or `TimeZoneInfo.ConvertTime(utcValue, userTimeZone)` for a `DateTimeOffset`. Use `TimeZoneInfo.Utc` until the browser timezone is available or if it cannot be resolved, and label the displayed fallback as UTC.
+- When a user selects a local calendar interval, convert its start and end separately to UTC in the presentation layer before requesting data. Use the timezone rules applicable to each boundary's date.
 
 ## 5. Database Access Patterns
 - **Blazor Data Access:** Inject `IDbContextFactory<AppDbContext>` (never scoped `DbContext` directly) inside Interactive Blazor components to avoid concurrency and circuit lifetime issues.

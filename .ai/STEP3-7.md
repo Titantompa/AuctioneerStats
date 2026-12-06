@@ -8,8 +8,8 @@ Show how many units are available at successive price levels and what it costs t
 
 ### `GetLiquidityDepthAsync`
 
-- Add `GetLiquidityDepthAsync` to `IArbitrageAnalyticsService` and implement it in `ArbitrageAnalyticsService`. Read the latest snapshot by `LastScannedTimestamp` for the selected `(FactionId, ItemId)` and apply the listing and unit-price rules from [Step 3.1](STEP3-1.md).
-- Group by normalized unit price through 25 distinct prices. Compact more than 25 prices into ascending price brackets, preserving counts and cost totals.
+- Add `GetLiquidityDepthAsync` to `IArbitrageAnalyticsService` and implement it in `ArbitrageAnalyticsService`. Read the latest snapshot by `ScannedTimestamp` for the selected `(FactionId, ItemId)` and apply the listing and unit-price rules from [Step 3.1](STEP3-1.md).
+- Group by unrounded decimal unit price through 25 distinct prices. Compact more than 25 prices into ascending price brackets, preserving counts and cost totals. Convert prices to whole copper for display.
 - Return `UnitPrice`, `AuctionCount`, `UnitsAtLevel`, `CumulativeUnits`, `CumulativeCostCopper`, and `PercentOfTotalSupply` for each level. The percentage is the cumulative units divided by the total listed units for the snapshot.
 
 ### `Components/Pages/ItemAnalytics.razor`
