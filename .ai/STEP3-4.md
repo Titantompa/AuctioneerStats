@@ -1,0 +1,30 @@
+# Step 3.4 — Item Lookup and Screener Analytics
+
+## Goal
+
+Let the dashboard find items by name or WoW category, then retrieve current supply and P5 spread for the matching item IDs. [Step 3](STEP3.md)
+
+## Deliverables
+
+### Item Lookup
+
+- Define `IItemLookupService` and implement it in `Services/ItemLookupService.cs`. Inject `IDbContextFactory<AppDbContext>` and register the interface as scoped in `Program.cs`.
+- Use the existing `AuctionEntry` data to look up items in the selected faction by optional partial `ItemName`, numeric WoW class (`ItemType`), and subclass (`ItemSubType`) within its parent class. The filters can be combined.
+- Return one match per item ID, with its name, class, and subclass for display.
+
+### Item Analytics
+
+- Add two `GetItemStatsAsync` overloads to `IArbitrageAnalyticsService` and implement them in `ArbitrageAnalyticsService`. One accepts a faction ID and one item ID. The other accepts a faction ID and a list of item IDs. Both support cancellation.
+- For each requested item in the faction, return its ID, latest snapshot minimum unit price, and `TotalUnitsAvailable`. Use the eligibility and unit-price rules from Step 3.1. [Snapshot statistics](STEP3-1.md)
+- Use the cached price grid to return the lowest and highest observed `P5UnitPrice` for the screener's lookback. Calculate spread as `(high - low) / low × 100`, retaining fractional percentages. Represent unavailable prices or spread explicitly when observations are missing or the trough is zero. [UTC cache](STEP3-3.md)
+
+## SQLite Integration Tests
+
+- Resolve the item lookup service through its interface. Seed items in two factions and reuse a subclass ID in different classes. Verify partial names, class filters, subclass filters within the selected class, combined filters, distinct item IDs, and empty results.
+- Resolve the analytics service through its interface. Verify that single-item and batch calls agree for the same faction and item, that the batch returns only requested items in the selected faction, and that an empty list returns no results.
+- Verify that supply sums units in the selected latest snapshot and that the minimum is a unit price. Exercise an item missing from the faction's latest scan according to the agreed snapshot rule.
+- Use known P5 slots of 100 and 120 copper to verify both extremes and a 20% spread. Test a single positive slot, an empty grid, and a 1-copper trough from a stack with a fractional unit price.
+
+## Review Decisions
+
+- Choose the screener's default lookback and whether current price and supply come from the latest scan for each item or from the faction's latest scan. Specify how the latter choice displays items absent from that scan.

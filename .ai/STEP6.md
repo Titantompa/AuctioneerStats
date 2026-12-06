@@ -5,15 +5,16 @@ Build a collapsible WoW Auction House-style category browser (`/browse`) organiz
 
 ## Requirements
 
-### 1. Category Tree Query Methods (`Services/ArbitrageAnalyticsService.cs`)
-Extend `ArbitrageAnalyticsService` (reusing `IDbContextFactory<AppDbContext>` and `ItemHourlyStatCache`) with two focused query methods—no database schema changes required:
+### 1. Category Discovery and Item Analytics
+
+Extend `IItemLookupService` and `ItemLookupService` for the category tree. Reuse the class and subclass lookup from Step 3.4 for the selected category. [Item lookup and screener analytics](STEP3-4.md)
+
 - **`GetCategoryTreeAsync(int factionId, bool onlyActiveSupply)`:**
   - Queries `ItemCatalogs` joined with latest snapshot supply metrics for `(factionId)`.
   - Groups items into a hierarchical DTO (`CategoryNodeDto` -> `SubCategoryNodeDto`):
     - Parent: `ItemType` (sorted alphabetically, with total distinct item count and active listing count).
     - Child: `ItemSubType` (sorted alphabetically, with distinct item count).
-- **`GetItemsByCategoryAsync(int factionId, string itemType, string? itemSubType, bool onlyActiveSupply)`:**
-  - Returns all matching items enriched with `IconName` and `Quality` from `ItemCatalogs`, latest snapshot `MinUnitPrice`, `TotalUnitsAvailable`, and **Intra-Day Spread %** (from `ItemHourlyStatCache` / `ArbitrageAnalyticsService`).
+- Use the item lookup service for matching item IDs and display metadata, including `IconName` and `Quality` from `ItemCatalogs`. Fetch `MinUnitPrice`, `TotalUnitsAvailable`, and **Intra-Day Spread %** from `IArbitrageAnalyticsService` in one batch using the faction ID and matching item IDs. Apply **In Stock Only** to the resulting table rows.
 
 ### 2. Category Browser Page (`Components/Pages/BrowseCategories.razor` at `/browse`)
 Use `@rendermode InteractiveServer` with a responsive two-column layout using vanilla CSS utility classes:
@@ -44,6 +45,6 @@ Use `@rendermode InteractiveServer` with a responsive two-column layout using va
 - **No Drag-and-Drop or Custom Folder Tagging:** Keep the tree strictly driven by WoW's native item type/subtype metadata.
 
 ## Output Instructions
-- Provide complete code for `Components/Pages/BrowseCategories.razor` and updated sections of `Services/ArbitrageAnalyticsService.cs` and `Components/Layout/MainLayout.razor`.
+- Provide complete code for `Components/Pages/BrowseCategories.razor` and updated sections of `Services/ItemLookupService.cs` and `Components/Layout/MainLayout.razor`.
 - Output the updated `STATE.md` at the end.
 

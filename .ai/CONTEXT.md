@@ -22,6 +22,18 @@
 - **Async & Cancellation:** Use `async`/`await` for all I/O and database calls, passing `CancellationToken` where applicable.
 - **Error Messages:** Write technically descriptive exception messages that identify what failed and provide relevant context for debugging. Translate exceptions into appropriate user-facing messages in the presentation layer.
 
+### Copper Amounts
+
+- Store monetary amounts as integer copper. When a calculation produces a whole-copper result, round any fractional amount away from zero. Use the ceiling for positive amounts and the floor for negative amounts. For example, `1.1` copper becomes `2` and `-1.1` becomes `-2`. Whole-copper amounts stay the same.
+- Keep fractional precision until each monetary result is ready to store or display. Compute derived results from the unrounded intermediate amounts.
+- Display monetary amounts in the UI with `WowMoney` as gold (`g`), silver (`s`), and copper (`c`). One silver equals 100 copper, and one gold equals 100 silver (10,000 copper). For example, 12,345 copper displays as `1g 23s 45c`. Use a single leading minus sign for negative amounts. [WoW currency display](STEP3-5.md)
+
+### Median Across Observations
+
+- Sort the observations by the value being aggregated. For an odd count, use the middle value.
+- For an even count, use the two middle values. When both observations have positive underlying quantities, use those quantities as weights. For middle values `a` and `b` with quantities `qa` and `qb`, calculate `(a × qa + b × qb) / (qa + qb)`. When either observation lacks a positive quantity, use the arithmetic mean `(a + b) / 2`.
+- Apply the whole-copper rounding rule to the final result when the median is a monetary amount. For price statistics across snapshots, use each snapshot's total listed units as its underlying quantity. [Snapshot and UTC slot statistics](STEP3-1.md)
+
 ### Integration Tests
 
 - Add or update automated integration tests in `AutoTest` whenever a step adds or changes behavior that spans HTTP and the database. Start the real app with `WebApplicationFactory<Program>` and send requests through its in-process `TestServer` client. Assert observable responses and persisted outcomes relevant to the change.

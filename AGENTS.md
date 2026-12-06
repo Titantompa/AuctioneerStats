@@ -86,7 +86,8 @@ dotnet ef migrations add <Name> --project AuctioneerStats/AuctioneerStats.csproj
 ### Timezone Handling
 
 - **Application and storage:** Keep all dates and times in UTC (`DateTime.UtcNow`, `DateTimeOffset.UtcNow`).
-- **Presentation:** Convert to user's browser timezone only in Blazor UI layer
+- **Presentation:** Convert to the user's browser timezone only in the Blazor UI layer.
+- **Clock format.** Use the 24-hour clock for all times shown in Markdown and in the user interface. Use `HH:mm`, or `HH:mm:ss` when seconds are needed.
 
 ### Component Design
 
