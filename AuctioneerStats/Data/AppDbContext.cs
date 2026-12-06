@@ -29,14 +29,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         modelBuilder.Entity<ImportedFile>(entity =>
         {
             entity.ToTable(table => table.HasCheckConstraint(
-                "CK_ImportedFiles_FileHash", "length(\"FileHash\") = 64 AND \"FileHash\" NOT GLOB '*[^0-9A-F]*'"));
-            entity.Property(file => file.FileHash).IsRequired().HasMaxLength(64);
-            entity.Property(file => file.FileVersion).IsRequired();
+                "CK_ImportedFiles_FileHash", "\"FileHash\" IS NULL AND \"Succeeded\" = 0 OR " +
+                "\"FileHash\" IS NOT NULL AND length(\"FileHash\") = 64 AND \"FileHash\" NOT GLOB '*[^0-9A-F]*'"));
+            entity.Property(file => file.FileHash).HasMaxLength(64);
             entity.Property(file => file.OriginalFileName).IsRequired();
             entity.Property(file => file.ImportedAt).HasConversion(UtcDateTime);
             entity.Property(file => file.EarliestScannedAt).HasConversion(UtcDateTime);
             entity.Property(file => file.LatestScannedAt).HasConversion(UtcDateTime);
-            entity.HasIndex(file => file.FileHash).IsUnique();
+            entity.HasIndex(file => file.FileHash).IsUnique().HasFilter("\"Succeeded\" = 1");
         });
 
         modelBuilder.Entity<AuctionEntry>(entity =>

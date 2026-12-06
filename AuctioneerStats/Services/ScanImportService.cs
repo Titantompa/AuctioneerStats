@@ -1,0 +1,178 @@
+using System.Security.Cryptography;
+using AuctioneerStats.Data;
+using AuctioneerStats.Data.Entities;
+using AuctioneerStats.Models;
+using AuctioneerStats.Services.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace AuctioneerStats.Services;
+
+public interface IScanImportService
+{
+    Task<ImportResult> ImportFileAsync(Stream fileStream, string fileName, CancellationToken cancellationToken = default);
+}
+
+public sealed class ScanImportService(
+    IDbContextFactory<AppDbContext> contextFactory,
+    AuctioneerParser parser,
+    ILogger<ScanImportService> logger) : IScanImportService
+{
+    private const int BatchSize = 2_000;
+    private const int UploadBufferSize = 80 * 1024;
+
+    public async Task<ImportResult> ImportFileAsync(Stream fileStream, string fileName,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(fileStream);
+        ArgumentNullException.ThrowIfNull(fileName);
+
+        var file = new ImportedFile { OriginalFileName = fileName, ImportedAt = DateTime.UtcNow };
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+        try
+        {
+            await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+            ParsedScan scan;
+            await using (var upload = OpenUploadBuffer())
+            {
+                var buffer = new byte[UploadBufferSize];
+                int bytesRead;
+                while ((bytesRead = await fileStream.ReadAsync(buffer.AsMemory(), cancellationToken)) > 0)
+                {
+                    hash.AppendData(buffer, 0, bytesRead);
+                    file.FileSizeBytes += bytesRead;
+                    await upload.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
+                }
+
+                file.FileHash = Convert.ToHexString(hash.GetHashAndReset());
+                var duplicate = await FindDuplicateAsync(context, file.FileHash, cancellationToken);
+                if (duplicate is not null)
+                {
+                    return new ImportResult(ImportStatus.Duplicate, 0, duplicate);
+                }
+
+                upload.Position = 0;
+                scan = await parser.ParseAsync(upload, cancellationToken);
+                file.FileVersion = scan.FileVersion;
+            }
+
+            return await SaveImportAsync(context, file, scan.Records, cancellationToken);
+        }
+        catch (Exception)
+        {
+            if (file.FileHash is null && file.FileSizeBytes > 0)
+            {
+                file.FileHash = Convert.ToHexString(hash.GetHashAndReset());
+            }
+
+            await RecordFailedAttemptAsync(file);
+            throw;
+        }
+    }
+
+    private static FileStream OpenUploadBuffer()
+    {
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.None,
+            Options = FileOptions.Asynchronous | FileOptions.DeleteOnClose
+        };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        return new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()), options);
+    }
+
+    private static Task<DuplicateFileDetails?> FindDuplicateAsync(AppDbContext context, string fileHash,
+        CancellationToken cancellationToken) => context.ImportedFiles
+        .Where(file => file.Succeeded && file.FileHash == fileHash)
+        .Select(file => new DuplicateFileDetails(file.ImportedAt, file.OriginalFileName))
+        .SingleOrDefaultAsync(cancellationToken);
+
+    private static async Task<ImportResult> SaveImportAsync(AppDbContext context, ImportedFile file,
+        IReadOnlyList<ParsedAuctionRecord> records, CancellationToken cancellationToken)
+    {
+        // SQLite serializes writers. Recheck after taking the write transaction in case another import finished.
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        var duplicate = await FindDuplicateAsync(context, file.FileHash!, cancellationToken);
+        if (duplicate is not null)
+        {
+            return new ImportResult(ImportStatus.Duplicate, 0, duplicate);
+        }
+
+        var factions = await context.Factions.ToDictionaryAsync(faction => faction.Name, StringComparer.Ordinal,
+            cancellationToken);
+        foreach (var factionName in records.Select(record => record.FactionName).Distinct(StringComparer.Ordinal))
+        {
+            if (!factions.ContainsKey(factionName))
+            {
+                var faction = new Faction { Name = factionName };
+                factions.Add(factionName, faction);
+                context.Factions.Add(faction);
+            }
+        }
+
+        var lastScanned = records.Select(record => (DateTime?)record.ScannedTimestamp).Max();
+        file.EarliestScannedAt = lastScanned;
+        file.LatestScannedAt = lastScanned;
+        file.RecordsImported = records.Count;
+        file.Succeeded = true;
+        context.ImportedFiles.Add(file);
+        context.ChangeTracker.AutoDetectChangesEnabled = false;
+        await context.SaveChangesAsync(cancellationToken);
+
+        foreach (var batch in records.Chunk(BatchSize))
+        {
+            context.AuctionEntries.AddRange(batch.Select(record => new AuctionEntry
+            {
+                FactionId = factions[record.FactionName].Id,
+                ImportedFileId = file.Id,
+                ItemId = record.ItemId,
+                ItemLevel = record.ItemLevel,
+                ItemType = record.ItemType,
+                ItemSubType = record.ItemSubType,
+                ItemName = record.ItemName,
+                Quantity = record.Quantity,
+                Price = record.BuyoutPrice > 0 ? record.BuyoutPrice : record.MinBid,
+                MinBid = record.MinBid,
+                BuyoutPrice = record.BuyoutPrice,
+                ScannedTimestamp = record.ScannedTimestamp,
+                LastScannedTimestamp = lastScanned ?? file.ImportedAt,
+                SellerName = record.SellerName
+            }));
+            await context.SaveChangesAsync(cancellationToken);
+            context.ChangeTracker.Clear();
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return new ImportResult(ImportStatus.Success, records.Count);
+    }
+
+    private async Task RecordFailedAttemptAsync(ImportedFile file)
+    {
+        // The upload token may already be cancelled after a disconnect.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            await using var context = await contextFactory.CreateDbContextAsync(timeout.Token);
+            context.Database.SetCommandTimeout(5);
+            context.ImportedFiles.Add(new ImportedFile
+            {
+                OriginalFileName = file.OriginalFileName,
+                ImportedAt = file.ImportedAt,
+                FileHash = file.FileHash,
+                FileSizeBytes = file.FileSizeBytes,
+                FileVersion = file.FileVersion
+            });
+            await context.SaveChangesAsync(timeout.Token);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Could not record the failed import of {FileName}.", file.OriginalFileName);
+        }
+    }
+}

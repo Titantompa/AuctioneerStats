@@ -48,7 +48,7 @@ public sealed class EntityTests(TestDbContextFactory factory)
     }
 
     [Fact]
-    public async Task ImportedFileRejectsDuplicateHash()
+    public async Task ImportedFileRejectsDuplicateSuccessfulHash()
     {
         await using var context = await factory.CreateAsync();
         context.ImportedFiles.Add(CreateImportedFile());
@@ -59,15 +59,63 @@ public sealed class EntityTests(TestDbContextFactory factory)
         Assert.Equal(1, await context.ImportedFiles.CountAsync());
     }
 
+    [Fact]
+    public async Task ImportedFileRecordsFailedRetriesAndSuccessfulEmptyImport()
+    {
+        await using var context = await factory.CreateAsync();
+        var unreadableFile = new ImportedFile
+        {
+            OriginalFileName = "Auc-ScanData.lua",
+            ImportedAt = ScanTime
+        };
+        var failedFile = new ImportedFile
+        {
+            FileHash = SampleHash,
+            OriginalFileName = unreadableFile.OriginalFileName,
+            ImportedAt = ScanTime.AddMinutes(1)
+        };
+        var failedRetry = new ImportedFile
+        {
+            FileHash = SampleHash,
+            OriginalFileName = unreadableFile.OriginalFileName,
+            ImportedAt = ScanTime.AddMinutes(2)
+        };
+        var emptyImport = new ImportedFile
+        {
+            FileHash = SampleHash,
+            FileVersion = "1.4",
+            OriginalFileName = unreadableFile.OriginalFileName,
+            ImportedAt = ScanTime.AddMinutes(3),
+            Succeeded = true
+        };
+        context.ImportedFiles.AddRange(unreadableFile, failedFile, failedRetry, emptyImport);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var savedFiles = await context.ImportedFiles.OrderBy(file => file.ImportedAt).ToArrayAsync();
+        Assert.Equal(new[] { false, false, false, true }, savedFiles.Select(file => file.Succeeded));
+        Assert.Equal(new[] { null, SampleHash, SampleHash, SampleHash }, savedFiles.Select(file => file.FileHash));
+        Assert.Equal(new[] { null, null, null, "1.4" }, savedFiles.Select(file => file.FileVersion));
+        Assert.All(savedFiles, file =>
+        {
+            Assert.Equal(0, file.RecordsImported);
+            Assert.Null(file.EarliestScannedAt);
+            Assert.Null(file.LatestScannedAt);
+        });
+    }
+
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")]
-    public async Task ImportedFileRejectsMissingOrMalformedHash(string? hash)
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("", false)]
+    [InlineData("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", true)]
+    [InlineData("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", false)]
+    public async Task ImportedFileRejectsInvalidHash(string? hash, bool succeeded)
     {
         await using var context = await factory.CreateAsync();
         var file = CreateImportedFile();
-        file.FileHash = hash!;
+        file.FileHash = hash;
+        file.Succeeded = succeeded;
         context.ImportedFiles.Add(file);
 
         await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
@@ -148,8 +196,8 @@ public sealed class EntityTests(TestDbContextFactory factory)
         var savedFile = await context.ImportedFiles.SingleAsync();
         var savedEntry = await context.AuctionEntries.SingleAsync();
         AssertUtc(localImportTime.ToUniversalTime(), savedFile.ImportedAt);
-        AssertUtc(file.EarliestScannedAt, savedFile.EarliestScannedAt);
-        AssertUtc(file.LatestScannedAt, savedFile.LatestScannedAt);
+        AssertUtc(ScanTime, Assert.IsType<DateTime>(savedFile.EarliestScannedAt));
+        AssertUtc(ScanTime.AddMinutes(1), Assert.IsType<DateTime>(savedFile.LatestScannedAt));
         AssertUtc(ScanTime, savedEntry.ScannedTimestamp);
         AssertUtc(entry.LastScannedTimestamp, savedEntry.LastScannedTimestamp);
     }
@@ -166,10 +214,12 @@ public sealed class EntityTests(TestDbContextFactory factory)
     private static ImportedFile CreateImportedFile() => new()
     {
         FileHash = SampleHash,
+        FileVersion = "1.4",
         OriginalFileName = "Auc-ScanData.lua",
         ImportedAt = ScanTime.AddHours(1),
         EarliestScannedAt = ScanTime,
-        LatestScannedAt = ScanTime.AddMinutes(1)
+        LatestScannedAt = ScanTime.AddMinutes(1),
+        Succeeded = true
     };
 
     private static AuctionEntry CreateEntry(int factionId, int fileId, long price = 10_000) => new()

@@ -29,6 +29,7 @@ builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(keysDirectory);
 builder.Services.AddDbContextFactory<AppDbContext>(options => options.UseSqlite(connectionString));
 builder.Services.AddScoped<AuctioneerParser>();
+builder.Services.AddScoped<IScanImportService, ScanImportService>();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 

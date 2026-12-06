@@ -1,0 +1,217 @@
+using System.Security.Cryptography;
+using System.Text;
+using AuctioneerStats.Data;
+using AuctioneerStats.Data.Entities;
+using AuctioneerStats.Services;
+using AuctioneerStats.Services.Models;
+using AutoTest.Utils;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace AutoTest;
+
+[Collection("DatabaseTests")]
+public sealed class ScanImportServiceTests(TestDbContextFactory databaseFactory)
+{
+    [Fact]
+    public async Task ImportsRecordsAndReturnsOriginalDetailsForDuplicate()
+    {
+        await using var database = await databaseFactory.CreateAsync();
+        var alliance = new Faction { Name = "_Alliance" };
+        database.Factions.Add(alliance);
+        await database.SaveChangesAsync();
+
+        var service = CreateService(database);
+        const long firstTimestamp = 1795924718;
+        const long lastTimestamp = firstTimestamp + 60;
+        var data = Encoding.UTF8.GetBytes(Scan(
+            FactionScan("_Alliance", [Tuple(100, firstTimestamp, minBid: 50, buyout: 200)]),
+            FactionScan("_Horde", [Tuple(101, lastTimestamp, minBid: 100, buyout: 0)])));
+        using var original = new MemoryStream(data);
+        using var retry = new MemoryStream(data);
+        var imported = await service.ImportFileAsync(original, "Original.lua");
+        var duplicate = await service.ImportFileAsync(retry, "Renamed.lua");
+
+        var file = await database.ImportedFiles.SingleAsync();
+        var entries = await database.AuctionEntries.Include(entry => entry.Faction).OrderBy(entry => entry.ItemId)
+            .ToArrayAsync();
+        var lastScannedAt = DateTimeOffset.FromUnixTimeSeconds(lastTimestamp).UtcDateTime;
+        Assert.Equal(ImportStatus.Success, imported.ImportStatus);
+        Assert.Equal(2, imported.RecordsImported);
+        Assert.True(original.CanRead);
+        Assert.True(duplicate.IsDuplicate);
+        Assert.Equal(0, duplicate.RecordsImported);
+        Assert.Equal(new DuplicateFileDetails(file.ImportedAt, "Original.lua"), duplicate.DuplicateInfo);
+        Assert.True(file.Succeeded);
+        Assert.Equal("1.4", file.FileVersion);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(data)), file.FileHash);
+        Assert.Equal(data.Length, file.FileSizeBytes);
+        Assert.Equal(2, file.RecordsImported);
+        Assert.Equal(lastScannedAt, file.EarliestScannedAt);
+        Assert.Equal(lastScannedAt, file.LatestScannedAt);
+        Assert.Equal(2, entries.Length);
+        Assert.Equal(alliance.Id, entries[0].FactionId);
+        Assert.Equal("_Horde", entries[1].Faction.Name);
+        Assert.Equal(50, entries[0].MinBid);
+        Assert.Equal(200, entries[0].BuyoutPrice);
+        Assert.Equal(200, entries[0].Price);
+        Assert.Equal(100, entries[1].Price);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(firstTimestamp).UtcDateTime, entries[0].ScannedTimestamp);
+        Assert.All(entries, entry => Assert.Equal(lastScannedAt, entry.LastScannedTimestamp));
+    }
+
+    [Fact]
+    public async Task EmptyScanSucceedsAfterInterruptedAttemptWithSameHash()
+    {
+        await using var database = await databaseFactory.CreateAsync();
+        var service = CreateService(database);
+        var data = Encoding.UTF8.GetBytes(Scan());
+        using var interrupted = new InterruptedUploadStream(data, () => new IOException("Test upload connection closed."));
+        await Assert.ThrowsAsync<IOException>(() => service.ImportFileAsync(interrupted, "Interrupted.lua"));
+        using var stream = new MemoryStream(data);
+        var result = await service.ImportFileAsync(stream, "Empty.lua");
+
+        var failed = await database.ImportedFiles.SingleAsync(file => !file.Succeeded);
+        var file = await database.ImportedFiles.SingleAsync(file => file.Succeeded);
+        Assert.Equal(ImportStatus.Success, result.ImportStatus);
+        Assert.Equal(0, result.RecordsImported);
+        Assert.Equal(failed.FileHash, file.FileHash);
+        Assert.Equal("1.4", file.FileVersion);
+        Assert.Null(file.EarliestScannedAt);
+        Assert.Null(file.LatestScannedAt);
+        Assert.Empty(await database.AuctionEntries.ToArrayAsync());
+    }
+
+    [Theory]
+    [InlineData("", typeof(InvalidDataException))]
+    [InlineData("not Lua", typeof(InvalidDataException))]
+    [InlineData("AucScanData = { Version = 2.5, scans = {} }", typeof(UnsupportedScanVersionException))]
+    public async Task InvalidFilesKeepTheirFullHashOnEachAttempt(string lua, Type exceptionType)
+    {
+        await using var database = await databaseFactory.CreateAsync();
+        var service = CreateService(database);
+        var data = Encoding.UTF8.GetBytes(lua);
+        foreach (var fileName in new[] { "Original.lua", "Retry.lua" })
+        {
+            using var stream = new MemoryStream(data);
+            await Assert.ThrowsAsync(exceptionType, () => service.ImportFileAsync(stream, fileName));
+        }
+
+        var files = await database.ImportedFiles.OrderBy(file => file.Id).ToArrayAsync();
+        Assert.Equal(new[] { "Original.lua", "Retry.lua" }, files.Select(file => file.OriginalFileName));
+        Assert.All(files, file =>
+        {
+            Assert.False(file.Succeeded);
+            Assert.Null(file.FileVersion);
+            Assert.Equal(0, file.RecordsImported);
+            Assert.Equal(data.Length, file.FileSizeBytes);
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(data)), file.FileHash);
+        });
+        Assert.Empty(await database.AuctionEntries.ToArrayAsync());
+    }
+
+    [Theory]
+    [InlineData(7, false)]
+    [InlineData(7, true)]
+    [InlineData(0, false)]
+    public async Task InterruptedRetriesKeepTheHashOfReceivedBytes(int byteCount, bool cancelUpload)
+    {
+        await using var database = await databaseFactory.CreateAsync();
+        var service = CreateService(database);
+        var prefix = "AucScanData"u8[..byteCount].ToArray();
+        foreach (var fileName in new[] { "Original.lua", "Retry.lua" })
+        {
+            using var cancellation = new CancellationTokenSource();
+            Exception interruption = cancelUpload
+                ? new OperationCanceledException(cancellation.Token)
+                : new IOException("Test upload connection closed.");
+            using var stream = new InterruptedUploadStream(prefix, () =>
+            {
+                if (cancelUpload)
+                {
+                    cancellation.Cancel();
+                }
+
+                return interruption;
+            });
+            var error = await Assert.ThrowsAsync(interruption.GetType(),
+                () => service.ImportFileAsync(stream, fileName, cancellation.Token));
+            Assert.Same(interruption, error);
+        }
+
+        var expectedHash = byteCount == 0 ? null : Convert.ToHexString(SHA256.HashData(prefix));
+        var files = await database.ImportedFiles.OrderBy(file => file.Id).ToArrayAsync();
+        Assert.Equal(new[] { "Original.lua", "Retry.lua" }, files.Select(file => file.OriginalFileName));
+        Assert.All(files, file =>
+        {
+            Assert.False(file.Succeeded);
+            Assert.Equal(0, file.RecordsImported);
+            Assert.Equal(byteCount, file.FileSizeBytes);
+            Assert.Equal(expectedHash, file.FileHash);
+        });
+        Assert.Empty(await database.AuctionEntries.ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task FailureAfterFirstBatchRollsBackEntriesAndRecordsFailedAttempt()
+    {
+        await using var database = await databaseFactory.CreateAsync();
+        await database.Database.ExecuteSqlRawAsync("""
+            CREATE TRIGGER RejectLastAuction BEFORE INSERT ON AuctionEntries WHEN NEW.ItemId = 999
+            BEGIN
+                SELECT RAISE(ABORT, 'Test auction insert failed');
+            END;
+            """);
+
+        var tuples = Enumerable.Repeat(Tuple(100), 2_000).Append(Tuple(999));
+        var data = Encoding.UTF8.GetBytes(Scan(FactionScan("_Alliance", tuples)));
+        using var stream = new MemoryStream(data);
+        var error = await Assert.ThrowsAsync<DbUpdateException>(
+            () => CreateService(database).ImportFileAsync(stream, "Batch.lua"));
+
+        Assert.Contains("Test auction insert failed", error.InnerException!.Message);
+        Assert.Empty(await database.AuctionEntries.ToArrayAsync());
+        Assert.Empty(await database.Factions.ToArrayAsync());
+        var file = await database.ImportedFiles.SingleAsync();
+        Assert.False(file.Succeeded);
+        Assert.Equal(0, file.RecordsImported);
+        Assert.Equal("1.4", file.FileVersion);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(data)), file.FileHash);
+        Assert.Null(file.EarliestScannedAt);
+        Assert.Null(file.LatestScannedAt);
+    }
+
+    private static ScanImportService CreateService(AppDbContext database)
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(database.Database.GetDbConnection()).Options;
+        return new ScanImportService(new SharedConnectionFactory(options),
+            new AuctioneerParser(NullLogger<AuctioneerParser>.Instance), NullLogger<ScanImportService>.Instance);
+    }
+
+    private static string Scan(params string[] factions) =>
+        $$"""AucScanData = { ["Version"] = 1.4, ["scans"] = { {{string.Join(",", factions)}} } }""";
+
+    private static string FactionScan(string faction, IEnumerable<string> tuples)
+    {
+        var rope = ("return {" + string.Join(",", tuples) + "}").Replace("\"", "\\\"");
+        return $$"""["{{faction}}"] = { ["ropes"] = { "{{rope}}" } }""";
+    }
+
+    private static string Tuple(int itemId, long timestamp = 1795924718, long minBid = 0, long buyout = 9449) =>
+        $$"""{"|Hitem:{{itemId}}:|h[Wool]|h",15,1,11,nil,1,4,{{timestamp}},"Wool",nil,1,1,true,0,{{minBid}},0,{{buyout}},0,false,nil,0,"",{{itemId}},0,0,0,0,}""";
+
+    private sealed class SharedConnectionFactory(DbContextOptions<AppDbContext> options) : IDbContextFactory<AppDbContext>
+    {
+        public AppDbContext CreateDbContext() => new(options);
+    }
+
+    private sealed class InterruptedUploadStream(byte[] prefix, Func<Exception> interrupt) : MemoryStream(prefix)
+    {
+        public override bool CanSeek => false;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            Position < Length
+                ? base.ReadAsync(buffer[..Math.Min(3, buffer.Length)], cancellationToken)
+                : ValueTask.FromException<int>(interrupt());
+    }
+}
