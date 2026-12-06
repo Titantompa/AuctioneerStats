@@ -1,0 +1,85 @@
+@page "/upload"
+@rendermode InteractiveServer
+@using AuctioneerStats.Data
+@using AuctioneerStats.Data.Entities
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject ILogger<Upload> Logger
+
+<PageTitle>Upload | AuctioneerStats</PageTitle>
+
+<h1>Upload scans</h1>
+
+<ScanUpload OnBatchCompleted="LoadHistoryAsync" OnBrowserTimeZoneResolved="SetBrowserTimeZone" />
+
+@if (historyUnavailable)
+{
+    <p role="status">Could not load recent uploads.</p>
+}
+
+@if (recentFiles.Count > 0)
+{
+    <section aria-labelledby="upload-history-heading">
+        <h2 id="upload-history-heading">Recent uploads</h2>
+        <div class="card upload-history">
+            <table aria-labelledby="upload-history-heading">
+                <thead>
+                    <tr>
+                        <th scope="col">Filename</th>
+                        <th scope="col">Hash prefix</th>
+                        <th scope="col">Imported At</th>
+                        <th scope="col">Records Count</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var file in recentFiles)
+                    {
+                        <tr @key="file.Id">
+                            <td>@file.OriginalFileName</td>
+                            <td>@if (file.FileHash is { } hash)
+                                {
+                                    <code>@hash[..8]</code>
+                                }
+                                else
+                                {
+                                    <span>—</span>
+                                }
+                            </td>
+                            <td><BrowserTimestamp Value="file.ImportedAt" TimeZone="browserTimeZone" /></td>
+                            <td>@file.RecordsImported.ToString("N0")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+@code {
+    private IReadOnlyList<ImportedFile> recentFiles = [];
+    private TimeZoneInfo? browserTimeZone;
+    private bool historyUnavailable;
+
+    protected override Task OnInitializedAsync() => LoadHistoryAsync(CancellationToken.None);
+
+    private void SetBrowserTimeZone(TimeZoneInfo? timeZone) => browserTimeZone = timeZone;
+
+    private async Task LoadHistoryAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync(cancellationToken);
+            recentFiles = await db.ImportedFiles.AsNoTracking()
+                .OrderByDescending(file => file.ImportedAt)
+                .ThenByDescending(file => file.Id)
+                .Take(10)
+                .ToListAsync(cancellationToken);
+            historyUnavailable = false;
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            Logger.LogError(exception, "Could not load recent uploads.");
+            historyUnavailable = true;
+        }
+    }
+}

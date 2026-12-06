@@ -30,7 +30,12 @@ public sealed class ScanImportServiceTests(TestDbContextFactory databaseFactory)
             FactionScan("_Neutral", [Tuple(102, lastTimestamp, buyout: 0)])));
         using var original = new MemoryStream(data);
         using var retry = new MemoryStream(data);
-        var imported = await service.ImportFileAsync(original, "Original.lua");
+        var progress = new List<ScanImportProgress>();
+        var imported = await service.ImportFileAsync(original, "Original.lua", reportProgress: update =>
+        {
+            progress.Add(update);
+            return Task.CompletedTask;
+        });
         var duplicate = await service.ImportFileAsync(retry, "Renamed.lua");
 
         var file = await database.ImportedFiles.SingleAsync();
@@ -40,6 +45,15 @@ public sealed class ScanImportServiceTests(TestDbContextFactory databaseFactory)
         Assert.Equal(ImportStatus.Success, imported.ImportStatus);
         Assert.Equal(2, imported.RecordsImported);
         Assert.Equal(1, imported.RecordsDropped);
+        Assert.Equal(new[] { "_Alliance", "_Horde" }, imported.ImportedFactions);
+        Assert.Equal(lastScannedAt, imported.LatestScannedAt);
+        Assert.Equal(new ScanImportProgress[]
+        {
+            new(ScanImportPhase.Uploading, data.Length),
+            new(ScanImportPhase.Parsing),
+            new(ScanImportPhase.Importing, Total: 2),
+            new(ScanImportPhase.Importing, Completed: 2, Total: 2)
+        }, progress);
         Assert.True(original.CanRead);
         Assert.True(duplicate.IsDuplicate);
         Assert.Equal(0, duplicate.RecordsImported);
@@ -76,6 +90,8 @@ public sealed class ScanImportServiceTests(TestDbContextFactory databaseFactory)
         Assert.Equal(ImportStatus.Success, result.ImportStatus);
         Assert.Equal(0, result.RecordsImported);
         Assert.Equal(1, result.RecordsDropped);
+        Assert.Empty(result.ImportedFactions);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(timestamp).UtcDateTime, result.LatestScannedAt);
         var file = await database.ImportedFiles.SingleAsync();
         Assert.True(file.Succeeded);
         Assert.Equal(0, file.RecordsImported);

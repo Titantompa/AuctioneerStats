@@ -1,0 +1,63 @@
+@using AuctioneerStats.Services.Models
+@rendermode InteractiveServer
+
+<section class="scan-upload" aria-labelledby="scan-upload-heading">
+    <div class="card drop-zone" @ref="dropZone">
+        <h2 id="scan-upload-heading">Import auction scans</h2>
+        <p id="scan-upload-hint">Drop .lua files here or choose files. Up to 100 MiB per file.</p>
+        <label class="button-primary file-picker">
+            <span>Choose files</span>
+            <InputFile OnChange="ImportFilesAsync" multiple accept=".lua" disabled="@(!isReady || isImporting)"
+                       aria-describedby="scan-upload-hint" />
+        </label>
+    </div>
+
+    <div role="status">
+        @if (currentFile is not null)
+        {
+            <div class="card import-progress">
+                <p><strong>@currentFile.Name</strong> <span>File @currentPosition of @batchSize</span></p>
+                <p id="scan-import-stage">@PhaseLabel</p>
+                @if (progress.Total is > 0)
+                {
+                    <progress aria-labelledby="scan-import-stage" value="@progress.Completed" max="@progress.Total"></progress>
+                }
+                else
+                {
+                    <progress aria-labelledby="scan-import-stage"></progress>
+                }
+            </div>
+        }
+    </div>
+
+    <ol class="import-results" aria-label="Import results" aria-live="polite">
+        @foreach (var file in results)
+        {
+            <li class="card result @file.CssClass">
+                <strong>@file.FileName</strong>
+                @if (file.Error is { } error)
+                {
+                    <p>@error</p>
+                }
+                else if (file.Result?.DuplicateInfo is { } duplicate)
+                {
+                    <p>Duplicate of <strong>@duplicate.OriginalFileName</strong>.
+                        Imported <BrowserTimestamp Value="duplicate.OriginalImportedAt" TimeZone="browserTimeZone" />.</p>
+                }
+                else if (file.Result is { } imported)
+                {
+                    <dl class="import-details">
+                        <div><dt>Factions</dt><dd>@FormatFactions(imported.ImportedFactions)</dd></div>
+                        <div><dt>Records imported</dt><dd>@imported.RecordsImported.ToString("N0")</dd></div>
+                        <div><dt>Dropped (no buyout)</dt><dd>@imported.RecordsDropped.ToString("N0")</dd></div>
+                        @if (imported.LatestScannedAt is { } latest)
+                        {
+                            <div><dt>Latest scan</dt><dd><BrowserTimestamp Value="latest" TimeZone="browserTimeZone" /></dd></div>
+                        }
+                        <div><dt>Elapsed</dt><dd>@file.Elapsed.TotalSeconds.ToString("N2") s</dd></div>
+                    </dl>
+                }
+            </li>
+        }
+    </ol>
+</section>

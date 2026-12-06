@@ -9,7 +9,8 @@ namespace AuctioneerStats.Services;
 
 public interface IScanImportService
 {
-    Task<ImportResult> ImportFileAsync(Stream fileStream, string fileName, CancellationToken cancellationToken = default);
+    Task<ImportResult> ImportFileAsync(Stream fileStream, string fileName, CancellationToken cancellationToken = default,
+        Func<ScanImportProgress, Task>? reportProgress = null);
 }
 
 public sealed class ScanImportService(
@@ -21,7 +22,7 @@ public sealed class ScanImportService(
     private const int UploadBufferSize = 80 * 1024;
 
     public async Task<ImportResult> ImportFileAsync(Stream fileStream, string fileName,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Func<ScanImportProgress, Task>? reportProgress = null)
     {
         ArgumentNullException.ThrowIfNull(fileStream);
         ArgumentNullException.ThrowIfNull(fileName);
@@ -42,6 +43,10 @@ public sealed class ScanImportService(
                     hash.AppendData(buffer, 0, bytesRead);
                     file.FileSizeBytes += bytesRead;
                     await upload.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
+                    if (reportProgress is not null)
+                    {
+                        await reportProgress(new(ScanImportPhase.Uploading, file.FileSizeBytes));
+                    }
                 }
 
                 file.FileHash = Convert.ToHexString(hash.GetHashAndReset());
@@ -52,11 +57,16 @@ public sealed class ScanImportService(
                 }
 
                 upload.Position = 0;
+                if (reportProgress is not null)
+                {
+                    await reportProgress(new(ScanImportPhase.Parsing));
+                }
+
                 scan = await parser.ParseAsync(upload, cancellationToken);
                 file.FileVersion = scan.FileVersion;
             }
 
-            return await SaveImportAsync(context, file, scan.Records, cancellationToken);
+            return await SaveImportAsync(context, file, scan.Records, cancellationToken, reportProgress);
         }
         catch (Exception)
         {
@@ -94,7 +104,8 @@ public sealed class ScanImportService(
         .SingleOrDefaultAsync(cancellationToken);
 
     private static async Task<ImportResult> SaveImportAsync(AppDbContext context, ImportedFile file,
-        IReadOnlyList<ParsedAuctionRecord> records, CancellationToken cancellationToken)
+        IReadOnlyList<ParsedAuctionRecord> records, CancellationToken cancellationToken,
+        Func<ScanImportProgress, Task>? reportProgress)
     {
         // SQLite serializes writers. Recheck after taking the write transaction in case another import finished.
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
@@ -105,9 +116,16 @@ public sealed class ScanImportService(
         }
 
         var auctionsToImport = records.Where(record => record.BuyoutPrice != 0).ToArray();
+        if (reportProgress is not null)
+        {
+            await reportProgress(new(ScanImportPhase.Importing, Total: auctionsToImport.Length));
+        }
+
+        var importedFactions = auctionsToImport.Select(record => record.FactionName)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         var factions = await context.Factions.ToDictionaryAsync(faction => faction.Name, StringComparer.Ordinal,
             cancellationToken);
-        foreach (var factionName in auctionsToImport.Select(record => record.FactionName).Distinct(StringComparer.Ordinal))
+        foreach (var factionName in importedFactions)
         {
             if (!factions.ContainsKey(factionName))
             {
@@ -126,6 +144,7 @@ public sealed class ScanImportService(
         context.ChangeTracker.AutoDetectChangesEnabled = false;
         await context.SaveChangesAsync(cancellationToken);
 
+        var imported = 0;
         foreach (var batch in auctionsToImport.Chunk(BatchSize))
         {
             context.AuctionEntries.AddRange(batch.Select(record => new AuctionEntry
@@ -146,12 +165,19 @@ public sealed class ScanImportService(
             }));
             await context.SaveChangesAsync(cancellationToken);
             context.ChangeTracker.Clear();
+            imported += batch.Length;
+            if (reportProgress is not null)
+            {
+                await reportProgress(new(ScanImportPhase.Importing, imported, auctionsToImport.Length));
+            }
         }
 
         await transaction.CommitAsync(cancellationToken);
         return new ImportResult(ImportStatus.Success, file.RecordsImported)
         {
-            RecordsDropped = records.Count - file.RecordsImported
+            RecordsDropped = records.Count - file.RecordsImported,
+            ImportedFactions = importedFactions,
+            LatestScannedAt = file.LatestScannedAt
         };
     }
 

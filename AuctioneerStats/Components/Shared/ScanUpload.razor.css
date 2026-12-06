@@ -1,0 +1,111 @@
+.scan-upload {
+    margin-block: 1.5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.drop-zone {
+    padding: clamp(1.25rem, 5vw, 2.5rem);
+    border-style: dashed;
+    text-align: center;
+}
+
+.drop-zone.drag-over {
+    border-color: var(--accent-gold);
+    outline: 1px solid var(--accent-gold);
+}
+
+.drop-zone h2 {
+    margin: 0;
+    font-size: 1.25rem;
+}
+
+.drop-zone p {
+    margin: 0.5rem 0 1rem;
+    color: var(--text-muted);
+}
+
+.file-picker {
+    position: relative;
+    cursor: pointer;
+}
+
+.file-picker ::deep input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: inherit;
+}
+
+.file-picker:focus-within {
+    outline: 2px solid var(--accent-gold);
+    outline-offset: 4px;
+}
+
+.file-picker:has(input:disabled) {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.import-progress,
+.result {
+    padding: 1rem;
+    overflow-wrap: anywhere;
+}
+
+.import-progress {
+    margin-block-start: 0.75rem;
+}
+
+.import-progress span,
+.import-details dt {
+    color: var(--text-muted);
+}
+
+.import-progress span {
+    margin-inline-start: 0.5rem;
+}
+
+.import-progress p,
+.result p {
+    margin: 0;
+}
+
+.import-progress progress {
+    width: 100%;
+    accent-color: var(--accent-gold);
+}
+
+.import-results {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0.75rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.import-results:empty {
+    display: none;
+}
+
+.result-duplicate {
+    border-inline-start: 3px solid var(--accent-gold);
+    color: var(--accent-hover);
+}
+
+.result-error {
+    border-inline-start: 3px solid #fca5a5;
+    color: #fecaca;
+}
+
+.import-details {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    margin: 0.5rem 0 0;
+}
+
+.import-details dd {
+    margin: 0;
+}

@@ -6,8 +6,9 @@
 - Completed [Step 2.1](STEP2-1.md) with the SQLite schema, migration, and database tests.
 - Implemented the WoW Forever Lua parser described in [Step 2.2](STEP2-2.md).
 - Completed [Step 2.3](STEP2-3.md) with the scan import service and SQLite integration tests.
+- Implemented [Step 2.4](STEP2-4.md) with batch uploads on the dashboard and the upload history page.
 - The .NET 10 solution builds and the app starts in Development.
-- Routed pages use static server rendering. The host supports Interactive Server components.
+- Routed pages use static server rendering by default. The scan uploader and `/upload` use Interactive Server rendering.
 
 ## 2. Configuration
 
@@ -30,14 +31,17 @@
 - `IDbContextFactory<AppDbContext>` (singleton) creates SQLite contexts.
 - `AuctioneerParser` (scoped) requires numeric `AucScanData["Version"]` equal to `1.4` before reading faction ropes. It reports unsupported versions through `UnsupportedScanVersionException.DetectedVersion` and returns the validated version with the records in `ParsedScan`. It requires 27 tuple positions, ignores the value at position 15, returns UTC scan timestamps, and extracts `BuyoutPrice` from position 17.
 - `IScanImportService` resolves to `ScanImportService` (scoped). It hashes upload bytes as they arrive, checks successful imports for duplicates, and saves new auctions in batches of 2,000 within a transaction. It silently drops zero-buyout records and returns separate `RecordsImported` and `RecordsDropped` counts. Only imported entries contribute to the persisted count, and all parsed records contribute to scan timestamps. On failure it records a separate attempt with the received byte count and hash when available, then propagates the original exception.
+- The import service optionally reports bytes uploaded, the parsing stage, and records saved. Successful results include the factions with saved entries and the latest scan timestamp.
 - Data Protection stores its keys in `{DataDirectory}/keys`.
 - The host integrates with systemd and processes `X-Forwarded-For` and `X-Forwarded-Proto` from trusted proxies.
 
 ## 5. UI Routes
 
-- `/` (`Home.razor`) shows three placeholder metrics and a link to upload the first scan.
+- `/` (`Home.razor`) shows the shared interactive scan uploader above three placeholder metrics.
+- `/upload` (`Upload.razor`) shows the same uploader and refreshes the ten most recent import attempts after each batch. The history shows filename, the first eight hash characters when available, import time, and record count.
+- The shared uploader processes dropped or selected `.lua` files sequentially, enforces a 100 MiB per-file limit, shows progress for the active file, and retains outcomes across batches for the current page visit. Upload timestamps use the browser timezone with a labeled UTC fallback.
 - `/Error` (`Error.razor`) handles production exceptions.
-- `/not-found` (`NotFound.razor`) supplies the fallback UI. Requests to `/upload` return HTTP 404.
+- `/not-found` (`NotFound.razor`) supplies the fallback UI.
 
 ## 6. Key Files
 
@@ -47,6 +51,6 @@
 - `AutoTest/EntityTests.cs` covers migrated in-memory SQLite constraints, failed import retries, successful empty imports, queries, UTC timestamps, and bulk insertion.
 - `AutoTest/DatabaseInitializationTests.cs` checks database replacement for the baseline and retired migration chains and checks subsequent startup against a temporary SQLite file.
 - `AutoTest/AuctioneerParserTests.cs` covers the parser with fixtures from `AutoTest/TestData/` and checks version metadata, unsupported versions, and missing or malformed version fields.
-- `AutoTest/ScanImportServiceTests.cs` covers successful and duplicate imports, zero-buyout filtering and counts, retries after malformed, unsupported, and interrupted uploads, cancellation, and rollback after a batch insertion failure.
+- `AutoTest/ScanImportServiceTests.cs` covers successful and duplicate imports, progress reporting, returned factions and scan timestamps, zero-buyout filtering and counts, retries after malformed, unsupported, and interrupted uploads, cancellation, and rollback after a batch insertion failure.
 - `AuctioneerStats/Components/Layout/MainLayout.razor` provides the shared dashboard shell.
 - `AuctioneerStats/wwwroot/css/app.css` defines the dark theme and dashboard styles.

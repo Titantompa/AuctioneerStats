@@ -1,0 +1,12 @@
+@using System.Globalization
+
+<time datetime="@Value.ToString("O", CultureInfo.InvariantCulture)">@DisplayTime</time>
+
+@code {
+    [Parameter, EditorRequired] public DateTime Value { get; set; }
+    [Parameter] public TimeZoneInfo? TimeZone { get; set; }
+
+    private string DisplayTime => TimeZone is null
+        ? Value.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)
+        : TimeZoneInfo.ConvertTimeFromUtc(Value, TimeZone).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+}

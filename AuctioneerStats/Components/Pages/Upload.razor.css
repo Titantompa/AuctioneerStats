@@ -1,0 +1,33 @@
+.upload-history {
+    overflow-x: auto;
+}
+
+.upload-history table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+}
+
+.upload-history th,
+.upload-history td {
+    padding: 0.75rem 1rem;
+    text-align: start;
+}
+
+.upload-history th {
+    color: var(--text-muted);
+}
+
+.upload-history td {
+    border-top: 1px solid var(--border);
+}
+
+.upload-history td:first-child {
+    min-width: 10rem;
+    overflow-wrap: anywhere;
+}
+
+.upload-history th:last-child,
+.upload-history td:last-child {
+    text-align: end;
+}
