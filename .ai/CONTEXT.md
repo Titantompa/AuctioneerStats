@@ -22,6 +22,13 @@
 - **Async & Cancellation:** Use `async`/`await` for all I/O and database calls, passing `CancellationToken` where applicable.
 - **Error Messages:** Write technically descriptive exception messages that identify what failed and provide relevant context for debugging. Translate exceptions into appropriate user-facing messages in the presentation layer.
 
+### Integration Tests
+
+- Add or update automated integration tests in `AutoTest` whenever a step adds or changes behavior that spans HTTP and the database. Start the real app with `WebApplicationFactory<Program>` and send requests through its in-process `TestServer` client. Assert observable responses and persisted outcomes relevant to the change.
+- Use the real SQLite provider with foreign keys enabled and apply the application's EF Core migrations. Give each test a uniquely named, shared in-memory database and keep one connection open for the test's lifetime so the app can create its own `DbContext` instances.
+- Keep Data Protection keys in memory. Use small synthetic inputs and the app's registered services to prepare data when the workflow has no HTTP endpoint. Reuse the test host setup from [AuctionPageHttpTests.cs](../AutoTest/AuctionPageHttpTests.cs) as the suite grows.
+- Use file-backed integration tests for database replacement and WAL. Use browser tests for behavior that depends on Blazor interactivity or JavaScript.
+
 ### Database Replacement Policy
 
 - Include an EF Core migration in every step that changes the SQLite schema. Apply the migrations through app startup.
@@ -52,7 +59,7 @@ Organize into two projects, and by feature to keep files discoverable and minimi
   - `/Data` – `AppDbContext.cs`, entity models, and `/Migrations`
   - `/Services` – Business logic, background workers (`BackgroundService`), and data access services
   - `/wwwroot` – Static assets (CSS, JS, favicons)
-- `/AuctioneerStats.Test` - Project with automated tests, references `AuctioneerStats`
+- `/AutoTest` - Project with automated tests, references `AuctioneerStats`
 
 ## 7. Layout Architecture
 
