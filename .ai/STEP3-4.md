@@ -16,14 +16,14 @@ Let the dashboard find items by name or WoW category, then retrieve current supp
 
 - Add two `GetItemStatsAsync` overloads to `IArbitrageAnalyticsService` and implement them in `ArbitrageAnalyticsService`. One accepts a faction ID and one item ID. The other accepts a faction ID and a list of item IDs. Both support cancellation.
 - For each requested item in the faction, return its ID, latest snapshot minimum unit price, and `TotalUnitsAvailable`. Use the eligibility and unit-price rules from Step 3.1. [Snapshot statistics](STEP3-1.md)
-- Use the requested slot statistics to return the lowest and highest observed `P5UnitPrice` for the screener's lookback. Calculate spread as `(high - low) / low × 100` using unrounded decimal prices and retain fractional percentages. Represent unavailable prices or spread explicitly when observations are missing or the trough is zero. [UTC cache](STEP3-3.md)
+- Read the screener fields from the timeslot cache row for the requested UTC lookback bounds. When populating these fields, find the lowest and highest hourly `P5UnitPrice` using unrounded decimal prices and calculate spread as `(high - low) / low × 100`. Save the extrema as whole copper and the spread as a decimal percentage. Represent unavailable prices or spread explicitly when observations are missing or the trough is zero. [UTC cache](STEP3-3.md)
 
 ## SQLite Integration Tests
 
 - Resolve the item lookup service through its interface. Seed items in two factions and reuse a subclass ID in different classes. Verify partial names, class filters, subclass filters within the selected class, combined filters, distinct item IDs, and empty results.
 - Resolve the analytics service through its interface. Verify that single-item and batch calls agree for the same faction and item, that the batch returns only requested items in the selected faction, and that an empty list returns no results.
 - Verify that supply sums units in the selected latest snapshot and that the minimum is a unit price. Exercise an item missing from the faction's latest scan according to the agreed snapshot rule.
-- Use known P5 slots of 100 and 120 copper to verify both extremes and a 20% spread. Test a single positive slot, an empty result, and fractional P5 values of 0.25 and 0.50 copper that both display as 1 copper but produce a 100% spread.
+- Use known P5 slots of 100 and 120 copper to verify both extremes and a 20% spread. Test a single positive slot, an empty result, and fractional P5 values of 0.25 and 0.50 copper. Verify that both the first request and a cache hit return extrema of 1 copper and a spread of 100% for the fractional case.
 
 ## Review Decisions
 

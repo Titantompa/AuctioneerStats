@@ -15,7 +15,7 @@ Finish the item page with the local price series from [Step 3.8](STEP3-8.md) and
 ### Buy and Sell Callouts
 
 - Show the best local buy hour and sell hour based on the lowest and highest available hourly P5 in the applicable series. Display the price at each hour with `WowMoney`.
-- Show estimated net profit per unit as `sell P5 × 0.95 − buy P5`, deducting the 5% auction-house cut from sale proceeds. Use the unrounded decimal hourly P5 values and apply the whole-copper rule to the final result for display. [Copper amounts](CONTEXT.md#copper-amounts)
+- Show estimated net profit per unit as `sell P5 × 0.95 − buy P5`, deducting the 5% auction-house cut from sale proceeds. Calculate the applicable local series from scan history so the callouts use unrounded decimal P5 values. Apply the whole-copper rule to the final result for display. [Copper amounts](CONTEXT.md#copper-amounts) · [UTC cache schema](STEP3-2.md)
 
 ## Acceptance Checks
 
