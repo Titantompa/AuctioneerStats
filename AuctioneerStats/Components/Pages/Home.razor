@@ -1,4 +1,11 @@
 @page "/"
+@rendermode InteractiveServer
+@using AuctioneerStats.Data
+@using Microsoft.EntityFrameworkCore
+@implements IDisposable
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject ScanUploadUpdates UploadUpdates
+@inject ILogger<Home> Logger
 
 <PageTitle>Dashboard | AuctioneerStats</PageTitle>
 
@@ -6,17 +13,67 @@
 
 <ScanUpload />
 
+@if (summaryUnavailable)
+{
+    <p role="status">Could not load the auction summary.</p>
+}
+
 <dl class="stat-grid" aria-label="Auction summary">
     <div class="card stat">
         <dt>Tracked Items</dt>
-        <dd>0</dd>
+        <dd>@trackedItems.ToString("N0")</dd>
     </div>
     <div class="card stat">
         <dt>Imported Scans</dt>
-        <dd>0</dd>
+        <dd>@importedScans.ToString("N0")</dd>
     </div>
     <div class="card stat">
-        <dt>Faction</dt>
-        <dd>None</dd>
+        <dt>Factions</dt>
+        <dd>@(factions.Count == 0 ? "None" : string.Join(", ", factions))</dd>
     </div>
 </dl>
+
+@code {
+    private int trackedItems;
+    private int importedScans;
+    private IReadOnlyList<string> factions = [];
+    private bool summaryUnavailable;
+
+    protected override Task OnInitializedAsync()
+    {
+        UploadUpdates.FileCompleted += RefreshSummaryAsync;
+        return LoadSummaryAsync(CancellationToken.None);
+    }
+
+    private Task RefreshSummaryAsync(CancellationToken cancellationToken) => InvokeAsync(async () =>
+    {
+        await LoadSummaryAsync(cancellationToken);
+        StateHasChanged();
+    });
+
+    private async Task LoadSummaryAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync(cancellationToken);
+            var itemCount = await db.AuctionEntries.Select(entry => entry.ItemId).Distinct().CountAsync(cancellationToken);
+            var fileCount = await db.ImportedFiles.CountAsync(cancellationToken);
+            var factionNames = await db.AuctionEntries.Select(entry => entry.FactionId).Distinct()
+                .Join(db.Factions, id => id, faction => faction.Id, (_, faction) => faction.Name)
+                .OrderBy(name => name)
+                .ToListAsync(cancellationToken);
+
+            trackedItems = itemCount;
+            importedScans = fileCount;
+            factions = factionNames.Select(name => name.TrimStart('_')).ToArray();
+            summaryUnavailable = false;
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            Logger.LogError(exception, "Could not load the auction summary.");
+            summaryUnavailable = true;
+        }
+    }
+
+    public void Dispose() => UploadUpdates.FileCompleted -= RefreshSummaryAsync;
+}

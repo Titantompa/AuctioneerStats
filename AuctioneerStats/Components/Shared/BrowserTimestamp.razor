@@ -5,8 +5,9 @@
 @code {
     [Parameter, EditorRequired] public DateTime Value { get; set; }
     [Parameter] public TimeZoneInfo? TimeZone { get; set; }
+    [Parameter] public string Format { get; set; } = "yyyy-MM-dd HH:mm:ss";
 
     private string DisplayTime => TimeZone is null
-        ? Value.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)
-        : TimeZoneInfo.ConvertTimeFromUtc(Value, TimeZone).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+        ? Value.ToString($"{Format} 'UTC'", CultureInfo.InvariantCulture)
+        : TimeZoneInfo.ConvertTimeFromUtc(Value, TimeZone).ToString(Format, CultureInfo.InvariantCulture);
 }

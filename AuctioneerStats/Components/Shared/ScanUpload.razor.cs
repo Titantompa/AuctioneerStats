@@ -23,6 +23,7 @@ public partial class ScanUpload : IAsyncDisposable
     private ScanImportProgress progress;
 
     [Inject] private IScanImportService ImportService { get; set; } = default!;
+    [Inject] private ScanUploadUpdates UploadUpdates { get; set; } = default!;
     [Inject] private IJSRuntime JS { get; set; } = default!;
     [Inject] private ILogger<ScanUpload> Logger { get; set; } = default!;
     [Parameter] public EventCallback<CancellationToken> OnBatchCompleted { get; set; }
@@ -78,6 +79,7 @@ public partial class ScanUpload : IAsyncDisposable
                 currentFile = null;
                 StateHasChanged();
                 await Task.Yield();
+                await UploadUpdates.NotifyFileCompletedAsync(cancellationToken);
             }
 
             await OnBatchCompleted.InvokeAsync(cancellationToken);

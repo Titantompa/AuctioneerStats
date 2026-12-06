@@ -1,4 +1,5 @@
 using AuctioneerStats.Components;
+using AuctioneerStats.Components.Shared;
 using AuctioneerStats.Data;
 using AuctioneerStats.Services;
 using Microsoft.AspNetCore.DataProtection;
@@ -30,6 +31,7 @@ builder.Services.AddDataProtection()
 builder.Services.AddDbContextFactory<AppDbContext>(options => options.UseSqlite(connectionString));
 builder.Services.AddScoped<AuctioneerParser>();
 builder.Services.AddScoped<IScanImportService, ScanImportService>();
+builder.Services.AddScoped<ScanUploadUpdates>();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 

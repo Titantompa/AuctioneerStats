@@ -1,0 +1,82 @@
+@rendermode InteractiveServer
+@using AuctioneerStats.Data
+@using Microsoft.EntityFrameworkCore
+@implements IDisposable
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject ScanUploadUpdates UploadUpdates
+@inject IJSRuntime JS
+@inject ILogger<LatestScanStatus> Logger
+
+@if (statusUnavailable)
+{
+    <text>Unavailable</text>
+}
+else if (latestScanUtc is { } timestamp)
+{
+    <BrowserTimestamp Value="timestamp" TimeZone="browserTimeZone" Format="yyyy-MM-dd HH:mm" />
+}
+else
+{
+    <text>Never</text>
+}
+
+@code {
+    private DateTime? latestScanUtc;
+    private TimeZoneInfo? browserTimeZone;
+    private bool statusUnavailable;
+
+    protected override Task OnInitializedAsync()
+    {
+        UploadUpdates.FileCompleted += RefreshLatestScanAsync;
+        return LoadLatestScanAsync(CancellationToken.None);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/browserTimeZone.js");
+            var timeZoneId = await module.InvokeAsync<string?>("getBrowserTimeZone");
+            if (timeZoneId is not null && TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId, out var resolved))
+            {
+                browserTimeZone = resolved;
+                StateHasChanged();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (JSException exception)
+        {
+            Logger.LogWarning(exception, "Could not resolve the browser timezone for the latest scan.");
+        }
+    }
+
+    private Task RefreshLatestScanAsync(CancellationToken cancellationToken) => InvokeAsync(async () =>
+    {
+        await LoadLatestScanAsync(cancellationToken);
+        StateHasChanged();
+    });
+
+    private async Task LoadLatestScanAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync(cancellationToken);
+            latestScanUtc = await db.AuctionEntries.MaxAsync(entry => (DateTime?)entry.ScannedTimestamp, cancellationToken);
+            statusUnavailable = false;
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            Logger.LogError(exception, "Could not load the latest scan.");
+            statusUnavailable = true;
+        }
+    }
+
+    public void Dispose() => UploadUpdates.FileCompleted -= RefreshLatestScanAsync;
+}

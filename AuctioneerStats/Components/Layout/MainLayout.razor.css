@@ -50,6 +50,7 @@
     border-radius: 999px;
     color: var(--text-muted);
     font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
 
@@ -88,5 +89,10 @@
     .site-nav {
         grid-column: 1 / -1;
         grid-row: 2;
+    }
+
+    .scan-status {
+        text-align: end;
+        white-space: normal;
     }
 }

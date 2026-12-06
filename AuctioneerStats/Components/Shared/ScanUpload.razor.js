@@ -1,3 +1,5 @@
+import { getBrowserTimeZone } from "../../js/browserTimeZone.js";
+
 export function initialize(dropZone) {
     const input = dropZone.querySelector('input[type="file"]');
     let batchPending = false;
@@ -53,9 +55,5 @@ export function initialize(dropZone) {
         }
     });
 
-    try {
-        return globalThis.Intl?.DateTimeFormat().resolvedOptions().timeZone ?? null;
-    } catch {
-        return null;
-    }
+    return getBrowserTimeZone();
 }

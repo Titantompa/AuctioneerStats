@@ -7,8 +7,9 @@
 - Implemented the WoW Forever Lua parser described in [Step 2.2](STEP2-2.md).
 - Completed [Step 2.3](STEP2-3.md) with the scan import service and SQLite integration tests.
 - Implemented [Step 2.4](STEP2-4.md) with batch uploads on the dashboard and the upload history page.
+- Completed [Step 2.5](STEP2-5.md) with database-backed dashboard KPIs and the latest scan badge.
 - The .NET 10 solution builds and the app starts in Development.
-- Routed pages use static server rendering by default. The scan uploader and `/upload` use Interactive Server rendering.
+- Routed pages use static server rendering by default. The dashboard, upload page, shared scan uploader, and latest scan badge use Interactive Server rendering.
 
 ## 2. Configuration
 
@@ -32,12 +33,14 @@
 - `AuctioneerParser` (scoped) requires numeric `AucScanData["Version"]` equal to `1.4` before reading faction ropes. It reports unsupported versions through `UnsupportedScanVersionException.DetectedVersion` and returns the validated version with the records in `ParsedScan`. It requires 27 tuple positions, ignores the value at position 15, returns UTC scan timestamps, and extracts `BuyoutPrice` from position 17.
 - `IScanImportService` resolves to `ScanImportService` (scoped). It hashes upload bytes as they arrive, checks successful imports for duplicates, and saves new auctions in batches of 2,000 within a transaction. It silently drops zero-buyout records and returns separate `RecordsImported` and `RecordsDropped` counts. Only imported entries contribute to the persisted count, and all parsed records contribute to scan timestamps. On failure it records a separate attempt with the received byte count and hash when available, then propagates the original exception.
 - The import service optionally reports bytes uploaded, the parsing stage, and records saved. Successful results include the factions with saved entries and the latest scan timestamp.
+- The scoped `ScanUploadUpdates` service notifies the dashboard and shared header after each file finishes. The upload history still refreshes after the batch.
 - Data Protection stores its keys in `{DataDirectory}/keys`.
 - The host integrates with systemd and processes `X-Forwarded-For` and `X-Forwarded-Proto` from trusted proxies.
 
 ## 5. UI Routes
 
-- `/` (`Home.razor`) shows the shared interactive scan uploader above three placeholder metrics.
+- `/` (`Home.razor`) keeps the shared scan uploader visible and displays the distinct tracked item count, the count of all import attempts recorded in `ImportedFiles`, and the factions represented in saved auction entries.
+- The shared header displays the maximum `AuctionEntries.ScannedTimestamp` in the browser timezone, with a labeled UTC fallback and `Never` for an empty database.
 - `/upload` (`Upload.razor`) shows the same uploader and refreshes the ten most recent import attempts after each batch. The history shows filename, the first eight hash characters when available, import time, and record count.
 - The shared uploader processes dropped or selected `.lua` files sequentially, enforces a 100 MiB per-file limit, shows progress for the active file, and retains outcomes across batches for the current page visit. Upload timestamps use the browser timezone with a labeled UTC fallback.
 - `/Error` (`Error.razor`) handles production exceptions.
