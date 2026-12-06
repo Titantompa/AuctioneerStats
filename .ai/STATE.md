@@ -8,6 +8,7 @@
 - Completed [Step 2.3](STEP2-3.md) with the scan import service and SQLite integration tests.
 - Implemented [Step 2.4](STEP2-4.md) with batch uploads on the dashboard and the upload history page.
 - Completed [Step 2.5](STEP2-5.md) with database-backed dashboard KPIs and the latest scan badge.
+- Completed [Step 2.6](STEP2-6.md) with scoped parser and import service registrations and verification of the startup `CreateAuctionSchema` migration.
 - The .NET 10 solution builds and the app starts in Development.
 - Routed pages use static server rendering by default. The dashboard, upload page, shared scan uploader, and latest scan badge use Interactive Server rendering.
 
@@ -19,7 +20,7 @@
 
 ## 3. Database
 
-- `AppDbContext` exposes `Factions`, `ImportedFiles`, and `AuctionEntries`. The consolidated `CreateAuctionSchema` migration creates all three tables after `InitialBaseline`.
+- `AppDbContext` exposes `Faction`, `ImportedFile`, and `AuctionEntry` through the `Factions`, `ImportedFiles`, and `AuctionEntries` DbSets. The consolidated `CreateAuctionSchema` migration creates all three tables after `InitialBaseline`.
 - `Factions.Name` is unique and limited to `_Alliance`, `_Neutral`, and `_Horde`.
 - `ImportedFile.Succeeded` records the outcome of an import attempt. The uppercase hexadecimal SHA-256 hash is unique among successful imports. Failed attempts can share the hash of the bytes received and omit it when an interruption occurred before any bytes were read. The file version and scan timestamps can be null when unavailable.
 - `AuctionEntry` references a faction and an imported file. It stores the numeric WoW class and subclass IDs in `ItemType` and `ItemSubType`. Imported entries store the buyout value in both `Price` and `BuyoutPrice`.
@@ -30,8 +31,8 @@
 ## 4. Services and Hosting
 
 - `IDbContextFactory<AppDbContext>` (singleton) creates SQLite contexts.
-- `AuctioneerParser` (scoped) requires numeric `AucScanData["Version"]` equal to `1.4` before reading faction ropes. It reports unsupported versions through `UnsupportedScanVersionException.DetectedVersion` and returns the validated version with the records in `ParsedScan`. It requires 27 tuple positions, ignores the value at position 15, returns UTC scan timestamps, and extracts `BuyoutPrice` from position 17.
-- `IScanImportService` resolves to `ScanImportService` (scoped). It hashes upload bytes as they arrive, checks successful imports for duplicates, and saves new auctions in batches of 2,000 within a transaction. It silently drops zero-buyout records and returns separate `RecordsImported` and `RecordsDropped` counts. Only imported entries contribute to the persisted count, and all parsed records contribute to scan timestamps. On failure it records a separate attempt with the received byte count and hash when available, then propagates the original exception.
+- `IAuctioneerParser` resolves to `AuctioneerParser` (scoped). The parser requires numeric `AucScanData["Version"]` equal to `1.4` before reading faction ropes. It reports unsupported versions through `UnsupportedScanVersionException.DetectedVersion` and returns the validated version with the records in `ParsedScan`. It requires 27 tuple positions, ignores the value at position 15, returns UTC scan timestamps, and extracts `BuyoutPrice` from position 17.
+- `IScanImportService` resolves to `ScanImportService` (scoped), which uses `IAuctioneerParser`. It hashes upload bytes as they arrive, checks successful imports for duplicates, and saves new auctions in batches of 2,000 within a transaction. It silently drops zero-buyout records and returns separate `RecordsImported` and `RecordsDropped` counts. Only imported entries contribute to the persisted count, and all parsed records contribute to scan timestamps. On failure it records a separate attempt with the received byte count and hash when available, then propagates the original exception.
 - The import service optionally reports bytes uploaded, the parsing stage, and records saved. Successful results include the factions with saved entries and the latest scan timestamp.
 - The scoped `ScanUploadUpdates` service notifies the dashboard and shared header after each file finishes. The upload history still refreshes after the batch.
 - Data Protection stores its keys in `{DataDirectory}/keys`.

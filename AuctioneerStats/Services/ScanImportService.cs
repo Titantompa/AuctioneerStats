@@ -15,7 +15,7 @@ public interface IScanImportService
 
 public sealed class ScanImportService(
     IDbContextFactory<AppDbContext> contextFactory,
-    AuctioneerParser parser,
+    IAuctioneerParser parser,
     ILogger<ScanImportService> logger) : IScanImportService
 {
     private const int BatchSize = 2_000;

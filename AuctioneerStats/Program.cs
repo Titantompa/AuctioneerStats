@@ -33,7 +33,7 @@ builder.Services.AddDbContextFactory<AppDbContext>(options =>
     Directory.CreateDirectory(dataDirectory);
     options.UseSqlite(connectionString);
 });
-builder.Services.AddScoped<AuctioneerParser>();
+builder.Services.AddScoped<IAuctioneerParser, AuctioneerParser>();
 builder.Services.AddScoped<IScanImportService, ScanImportService>();
 builder.Services.AddScoped<ScanUploadUpdates>();
 builder.Services.AddRazorComponents()

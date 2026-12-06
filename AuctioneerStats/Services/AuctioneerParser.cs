@@ -5,7 +5,19 @@ using AuctioneerStats.Models;
 
 namespace AuctioneerStats.Services;
 
-public sealed class AuctioneerParser(ILogger<AuctioneerParser> logger)
+public interface IAuctioneerParser
+{
+    Task<ParsedScan> ParseAsync(
+        Stream stream,
+        CancellationToken cancellationToken = default);
+
+    ParsedScan Parse(
+        string lua,
+        bool throwOnMalformed = true,
+        CancellationToken cancellationToken = default);
+}
+
+public sealed class AuctioneerParser(ILogger<AuctioneerParser> logger) : IAuctioneerParser
 {
     private const decimal SupportedFileVersion = 1.4m;
     private const int FieldCount = 27;
