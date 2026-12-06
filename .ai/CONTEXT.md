@@ -28,6 +28,12 @@
 - Use `decimal` copper amounts for monetary calculations, including intermediate results. Round to whole copper at the storage or display boundary. Use the unrounded values for further calculations.
 - Display monetary amounts in the UI with `WowMoney` as gold (`g`), silver (`s`), and copper (`c`). One silver equals 100 copper, and one gold equals 100 silver (10,000 copper). For example, 12,345 copper displays as `1g 23s 45c`. Use a single leading minus sign for negative amounts. [WoW currency display](STEP3-5.md)
 
+### Auction Scan History
+
+- Each imported file represents a view of the auction house at its UTC scan time. `ImportedFile.LatestScannedAt` stores that time, and `AuctionEntry.LastScannedTimestamp` copies it onto each listing in the file. `AuctionEntry.ScannedTimestamp` records when the individual listing was scanned.
+- For price and supply statistics, each import contributes one snapshot per faction and item with eligible listings. Use `ImportedFileId` to identify the snapshot and the file's scan time to place it in the time series. A WoW auction that appears in multiple imports contributes to each import's snapshot. Distinct imports at the same scan time count separately.
+- UTC slots include their start and exclude their end. A scan on a shared boundary belongs to the slot that starts at that time. [Snapshot and UTC slot statistics](STEP3-1.md)
+
 ### Median Across Observations
 
 - Sort the observations by the value being aggregated. For an odd count, use the middle value.
