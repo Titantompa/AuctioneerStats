@@ -31,6 +31,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.ToTable(table => table.HasCheckConstraint(
                 "CK_ImportedFiles_FileHash", "length(\"FileHash\") = 64 AND \"FileHash\" NOT GLOB '*[^0-9A-F]*'"));
             entity.Property(file => file.FileHash).IsRequired().HasMaxLength(64);
+            entity.Property(file => file.FileVersion).IsRequired();
             entity.Property(file => file.OriginalFileName).IsRequired();
             entity.Property(file => file.ImportedAt).HasConversion(UtcDateTime);
             entity.Property(file => file.EarliestScannedAt).HasConversion(UtcDateTime);

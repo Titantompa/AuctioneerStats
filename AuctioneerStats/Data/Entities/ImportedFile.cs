@@ -4,6 +4,7 @@ public sealed class ImportedFile
 {
     public int Id { get; set; }
     public string FileHash { get; set; } = "";
+    public string FileVersion { get; set; } = "";
     public string OriginalFileName { get; set; } = "";
     public long FileSizeBytes { get; set; }
     public DateTime ImportedAt { get; set; }
