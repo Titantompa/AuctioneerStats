@@ -16,7 +16,7 @@ Let the dashboard find items by name or WoW category, then retrieve current supp
 
 - Add two `GetItemStatsAsync` overloads to `IArbitrageAnalyticsService` and implement them in `ArbitrageAnalyticsService`. One accepts a faction ID and one item ID. The other accepts a faction ID and a list of item IDs. Both support cancellation.
 - For each requested item in the faction, return its ID, latest snapshot minimum unit price, and `TotalUnitsAvailable`. Use the eligibility and unit-price rules from Step 3.1. [Snapshot statistics](STEP3-1.md)
-- Read the screener fields from the timeslot cache row for the requested UTC lookback bounds. When populating these fields, find the lowest and highest hourly `P5UnitPrice` using unrounded decimal prices and calculate spread as `(high - low) / low × 100`. Save the extrema as whole copper and the spread as a decimal percentage. Represent unavailable prices or spread explicitly when observations are missing or the trough is zero. [UTC cache](STEP3-3.md)
+- Read the screener summary from `ScreenerSlotStatCache` for the requested faction, item, and UTC lookback bounds. To calculate a missing summary, find the lowest and highest hourly `P5UnitPrice` using unrounded decimal prices and calculate spread as `(high - low) / low × 100`. Save the extrema as whole copper and the spread as a decimal percentage. A window without observations has no cache entry. A zero trough leaves the stored percentage null. [UTC cache](STEP3-3.md)
 
 ## SQLite Integration Tests
 
