@@ -15,6 +15,7 @@ Create a pure C# streaming parser for `Auc-ScanData.lua` that extracts auction d
    - `ScannedTimestamp` (UTC `DateTime` parsed from the Unix epoch seconds at index 8)
    - `ItemName` (index 9)
    - `Quantity` (stack size, index 11)
+   - `MinBid` (index 15)
    - `BuyoutPrice` (index 17)
    - `SellerName` (if string/non-nil, otherwise null)
    - `RawJsonTuple` (the original tuple string, stored for debugging)
@@ -23,7 +24,7 @@ Create a pure C# streaming parser for `Auc-ScanData.lua` that extracts auction d
 
 3. **`Data/Entities/ImportedFile.cs` and EF Core schema** (UPDATE)
 
-   Add a required `FileVersion` property and SQLite column for the version read from the scan file. Include an EF Core migration under the [database replacement policy](CONTEXT.md#database-replacement-policy).
+   Add a `FileVersion` property and SQLite column for the validated version read from the scan file. Store the version for every successful import and leave it null when validation was unavailable for a failed attempt. Include an EF Core migration under the [database replacement policy](CONTEXT.md#database-replacement-policy).
 
 Reference the `.ai/ROPES_FORMAT.md` file regarding the structure of the scan data files.
 
@@ -46,7 +47,7 @@ Reference the `.ai/ROPES_FORMAT.md` file regarding the structure of the scan dat
   - `ScannedTimestamp` (UTC `DateTime` from `DateTimeOffset.FromUnixTimeSeconds(unixTimestamp).UtcDateTime`)
   - `ItemName` (string)
   - `Quantity` (stack size)
-  - `BuyoutPrice` (copper)
+  - `MinBid` and `BuyoutPrice` (copper)
   - `SellerName` (if string/non-nil, otherwise null)
 - Handle Lua values safely:
   - `nil` → null/zero defaults

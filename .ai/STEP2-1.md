@@ -16,14 +16,16 @@ Create EF Core entities for `Faction`, `ImportedFile`, and `AuctionEntry`, then 
 2. **`Data/Entities/ImportedFile.cs`** (NEW)
    - Properties:
      - `public int Id { get; set; }` (PK)
-     - `public string FileHash { get; set; } = "";` (required, unique index, uppercase hex SHA-256)
-     - `public string FileVersion { get; set; } = "";` (required, stores the validated version from `AucScanData["Version"]`)
+     - `public string? FileHash { get; set; }` (uppercase hex SHA-256 of the bytes received, including partial uploads, or null when the attempt fails before any bytes are read)
+     - `public string? FileVersion { get; set; }` (validated version from `AucScanData["Version"]` when available)
      - `public string OriginalFileName { get; set; } = "";` (required)
-     - `public long FileSizeBytes { get; set; }`
+     - `public long FileSizeBytes { get; set; }` (number of bytes received)
      - `public DateTime ImportedAt { get; set; }` (UTC)
-     - `public DateTime EarliestScannedAt { get; set; }` (UTC, the earliest AuctionEntry.LastScannedTimestamp)
-     - `public DateTime LatestScannedAt { get; set; }` (UTC, the latest AuctionEntry.LastScannedTimestamp)
+     - `public DateTime? EarliestScannedAt { get; set; }` (earliest `AuctionEntry.LastScannedTimestamp` in UTC, null when there are no entries)
+     - `public DateTime? LatestScannedAt { get; set; }` (latest `AuctionEntry.LastScannedTimestamp` in UTC, null when there are no entries)
      - `public int RecordsImported { get; set; }`
+     - `public bool Succeeded { get; set; }` (true for a completed import, including one with zero entries)
+   - Store failed attempts with `Succeeded = false` and `RecordsImported = 0`. Each retry gets its own row.
 
 3. **`Data/Entities/AuctionEntry.cs`** (NEW)
    - Properties:
@@ -48,10 +50,10 @@ Create EF Core entities for `Faction`, `ImportedFile`, and `AuctionEntry`, then 
    - Add `DbSet<ImportedFile> ImportedFiles { get; set; }`
    - Add `DbSet<AuctionEntry> AuctionEntries { get; set; }`
    - Configure entity relationships via Fluent API (foreign keys)
-   - Configure `ImportedFile.FileVersion` as required in `OnModelCreating`. Include the non-nullable SQLite `TEXT` column in this step's migration.
+   - Persist `Succeeded` as a non-nullable SQLite boolean. Require a valid hash for successful imports and validate the format of every stored hash.
    - Add indexes:
      - `Factions`: UniqueIndex on `Name`
-     - `ImportedFiles`: UniqueIndex on `FileHash`
+     - `ImportedFiles`: Unique index on `FileHash` for rows where `Succeeded` is true
      - `AuctionEntries`: 
        - Index on `ItemType`
        - Index on `Price`
@@ -75,8 +77,9 @@ Add `AutoTest/EntityTests.cs` to the existing test project with these repeatable
 - **Faction_ValidNamesAccepted**: Test insertion of all three valid faction names: `"_Alliance"`, `"_Neutral"`, `"_Horde"`
 
 ### 2. ImportedFile Entity Tests
-- **ImportedFile_UniqueHashConstraint**: Attempt to insert two files with identical SHA-256 hash, verify second insert fails or overwrites (depending on design)
-- **ImportedFile_NullHashRejects**: Attempt to insert with empty/null FileHash, verify validation error
+- Verify that two successful imports with the same hash violate the unique index.
+- Verify that repeated failed attempts and a later successful import can share a hash.
+- Verify that a successful import requires a hash, a failed attempt can omit the hash, and a malformed hash is rejected for both outcomes.
 
 ### 3. AuctionEntry Entity Tests
 - **AuctionEntry_FkValidation**: Create AuctionEntry with invalid FactionId or ImportedFileId that don't exist, verify database constraint catches it

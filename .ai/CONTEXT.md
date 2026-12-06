@@ -20,6 +20,7 @@
 - **Entry Point:** Modern top-level statements in `Program.cs` (no `Startup.cs`).
 - **Dependency Injection:** Use C# primary constructors for services, components, and endpoints.
 - **Async & Cancellation:** Use `async`/`await` for all I/O and database calls, passing `CancellationToken` where applicable.
+- **Error Messages:** Write technically descriptive exception messages that identify what failed and provide relevant context for debugging. Translate exceptions into appropriate user-facing messages in the presentation layer.
 
 ### Database Replacement Policy
 

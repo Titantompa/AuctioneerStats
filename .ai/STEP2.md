@@ -52,19 +52,13 @@ Write a streaming, zero-external-dependency C# parser (do **not** use NLua, Moon
   - Index 8: `ScannedAt` (DateTimeOffset UTC, extracted and converted from Unix epoch seconds)
   - Index 9: `ItemName`
   - Index 11: `Quantity` (stack size)
-  - Index 14: `MinBid` (copper)
-  - Index 16: `BuyoutPrice` (copper)
+  - Index 15: `MinBid` (copper)
+  - Index 17: `BuyoutPrice` (copper)
   - Index 20: `SellerName` (if string/non-nil)
 - Handle `nil`, `true`, `false`, numbers, and escaped strings safely without crashing on malformed or trailing commas.
 
 ### 3. Import Service (`Services/ScanImportService.cs`)
-Register as a scoped/transient service using `IDbContextFactory<AppDbContext>`:
-1. Compute the **SHA-256 hash** of the uploaded stream first.
-2. Query `ImportedFiles` to check if `FileHash` already exists. If it exists, return an immediate `ImportResult` indicating a duplicate file (include original `ImportedAt` date and filename).
-3. Parse the stream using `AuctioneerParser`.
-4. For each record, compute `ScannedAt` from the Unix epoch timestamp using `DateTimeOffset.FromUnixTimeSeconds(unixTimestamp)` and store it on the entry.
-5. Upsert `Faction` row (find existing by `Name` or create new).
-6. Insert `ImportedFile` (with `ImportedAt = DateTimeOffset.UtcNow`) and bulk-save `AuctionEntry` records in batches (e.g., 2,000 rows per batch with `ChangeTracker.AutoDetectChangesEnabled = false` for fast SQLite throughput) inside a transaction.
+Follow [Step 2.3](STEP2-3.md) for streaming SHA-256 hashing, recording failed attempts, duplicate detection, and transactional insertion.
 
 ### 4. Upload UI (`Components/Pages/Upload.razor` at `/upload`)
 - Use `@rendermode InteractiveServer`.
