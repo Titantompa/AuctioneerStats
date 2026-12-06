@@ -33,7 +33,7 @@ public static class AuctionStatisticsCalculator
             results.Add(new AuctionSlotStatistics(
                 slot,
                 CalculateMedian(slotSnapshots, snapshot => snapshot.MinUnitPrice),
-                CalculateMedian(slotSnapshots, snapshot => snapshot.P5UnitPrice),
+                CalculateP5Median(slotSnapshots),
                 CalculateMedian(slotSnapshots, snapshot => snapshot.P25UnitPrice),
                 CalculateMedian(slotSnapshots, snapshot => snapshot.MedianUnitPrice),
                 slotSnapshots.Length,
@@ -42,6 +42,9 @@ public static class AuctionStatisticsCalculator
 
         return results;
     }
+
+    internal static decimal CalculateP5Median(IEnumerable<AuctionSnapshotStatistics> snapshots) =>
+        CalculateMedian(snapshots, snapshot => snapshot.P5UnitPrice);
 
     private static AuctionSnapshotStatistics CalculateSnapshot(IGrouping<int, AuctionEntry> fileListings)
     {
@@ -97,7 +100,7 @@ public static class AuctionStatisticsCalculator
         return first;
     }
 
-    private static decimal CalculateMedian(AuctionSnapshotStatistics[] snapshots,
+    private static decimal CalculateMedian(IEnumerable<AuctionSnapshotStatistics> snapshots,
         Func<AuctionSnapshotStatistics, decimal> selectPrice)
     {
         var sorted = snapshots.OrderBy(selectPrice)

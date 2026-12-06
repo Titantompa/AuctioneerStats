@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -95,7 +96,7 @@ public sealed class AuctionPageHttpTests
         return Regex.Replace(html, "<!--.*?-->", "", RegexOptions.Singleline);
     }
 
-    private sealed class InMemoryAuctionApp : WebApplicationFactory<Program>
+    internal sealed class InMemoryAuctionApp(IInterceptor? interceptor = null) : WebApplicationFactory<Program>
     {
         // Keep the shared database alive while startup, imports, and requests use their own connections.
         private readonly SqliteConnection keeper = new(new SqliteConnectionStringBuilder
@@ -123,7 +124,14 @@ public sealed class AuctionPageHttpTests
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
-                services.AddDbContextFactory<AppDbContext>(options => options.UseSqlite(keeper.ConnectionString));
+                services.AddDbContextFactory<AppDbContext>(options =>
+                {
+                    options.UseSqlite(keeper.ConnectionString);
+                    if (interceptor is not null)
+                    {
+                        options.AddInterceptors(interceptor);
+                    }
+                });
                 services.PostConfigure<KeyManagementOptions>(options => options.XmlRepository = new InMemoryKeyRepository());
             });
         }

@@ -172,6 +172,11 @@ public sealed class ScanImportService(
             }
         }
 
+        if (lastScanned is { } scanTime && imported > 0)
+        {
+            await PurgeAffectedStatisticsAsync(context, file.Id, scanTime, cancellationToken);
+        }
+
         await transaction.CommitAsync(cancellationToken);
         return new ImportResult(ImportStatus.Success, file.RecordsImported)
         {
@@ -179,6 +184,28 @@ public sealed class ScanImportService(
             ImportedFactions = importedFactions,
             LatestScannedAt = file.LatestScannedAt
         };
+    }
+
+    private static async Task PurgeAffectedStatisticsAsync(AppDbContext context, int fileId, DateTime scanTime,
+        CancellationToken cancellationToken)
+    {
+        var items = context.AuctionEntries.Where(entry => entry.ImportedFileId == fileId &&
+                entry.BuyoutPrice > 0 && entry.Quantity > 0)
+            .Select(entry => new { entry.FactionId, entry.ItemId }).Distinct();
+
+        var affectedSlots = from item in items
+                            join slot in context.ItemTimeSlotStatCaches on item equals new { slot.FactionId, slot.ItemId }
+                            where slot.StartUtc <= scanTime && scanTime < slot.EndUtc
+                            select slot.Id;
+        await context.ItemTimeSlotStatCaches.Where(slot => affectedSlots.Contains(slot.Id))
+            .ExecuteDeleteAsync(cancellationToken);
+
+        var affectedLookbacks = from item in items
+                                join window in context.ScreenerSlotStatCaches on item equals new { window.FactionId, window.ItemId }
+                                where window.StartUtc <= scanTime && scanTime <= window.EndUtc
+                                select window.Id;
+        await context.ScreenerSlotStatCaches.Where(window => affectedLookbacks.Contains(window.Id))
+            .ExecuteDeleteAsync(cancellationToken);
     }
 
     private async Task RecordFailedAttemptAsync(ImportedFile file)
