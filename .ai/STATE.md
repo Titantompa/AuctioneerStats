@@ -9,6 +9,7 @@
 - Implemented [Step 2.4](STEP2-4.md) with batch uploads on the dashboard and the upload history page.
 - Completed [Step 2.5](STEP2-5.md) with database-backed dashboard KPIs and the latest scan badge.
 - Completed [Step 2.6](STEP2-6.md) with scoped parser and import service registrations and verification of the startup `CreateAuctionSchema` migration.
+- Completed [Step 3.1](STEP3-1.md) with pure snapshot and UTC slot statistics.
 - The .NET 10 solution builds and the app starts in Development.
 - Routed pages use static server rendering by default. The dashboard, upload page, shared scan uploader, and latest scan badge use Interactive Server rendering.
 
@@ -34,6 +35,7 @@
 - `IAuctioneerParser` resolves to `AuctioneerParser` (scoped). The parser requires numeric `AucScanData["Version"]` equal to `1.4` before reading faction ropes. It reports unsupported versions through `UnsupportedScanVersionException.DetectedVersion` and returns the validated version with the records in `ParsedScan`. It requires 27 tuple positions, ignores the value at position 15, returns UTC scan timestamps, and extracts `BuyoutPrice` from position 17.
 - `IScanImportService` resolves to `ScanImportService` (scoped), which uses `IAuctioneerParser`. It hashes upload bytes as they arrive, checks successful imports for duplicates, and saves new auctions in batches of 2,000 within a transaction. It silently drops zero-buyout records and returns separate `RecordsImported` and `RecordsDropped` counts. Only imported entries contribute to the persisted count, and all parsed records contribute to scan timestamps. On failure it records a separate attempt with the received byte count and hash when available, then propagates the original exception.
 - The import service optionally reports bytes uploaded, the parsing stage, and records saved. Successful results include the factions with saved entries and the latest scan timestamp.
+- `AuctionStatisticsCalculator` computes minimum, P5, P25, median, and total listed units from eligible listings for a selected faction and item. It builds one snapshot per imported file using `AuctionEntry.LastScannedTimestamp`, the copy of `ImportedFile.LatestScannedAt`. For each nonempty UTC slot it returns the median of each snapshot price metric, the snapshot count, and average supply. Slots include the start and exclude the end. Distinct imports at the same scan time count separately.
 - The scoped `ScanUploadUpdates` service notifies the dashboard and shared header after each file finishes. The upload history still refreshes after the batch.
 - Data Protection stores its keys in `{DataDirectory}/keys`.
 - The host integrates with systemd and processes `X-Forwarded-For` and `X-Forwarded-Proto` from trusted proxies.
@@ -56,6 +58,7 @@
 - `AutoTest/DatabaseInitializationTests.cs` checks database replacement for the baseline and retired migration chains and checks subsequent startup against a temporary SQLite file.
 - `AutoTest/AuctioneerParserTests.cs` covers the parser with fixtures from `AutoTest/TestData/` and checks version metadata, unsupported versions, and missing or malformed version fields.
 - `AutoTest/ScanImportServiceTests.cs` covers successful and duplicate imports, progress reporting, returned factions and scan timestamps, zero-buyout filtering and counts, retries after malformed, unsupported, and interrupted uploads, cancellation, and rollback after a batch insertion failure.
+- `AutoTest/AuctionStatisticsCalculatorTests.cs` covers quantity-weighted percentiles, decimal prices, listing eligibility, per-import snapshots, distinct imports at the same scan time, interval boundaries, average supply, and odd and even slot medians.
 - `AutoTest/AuctionPageHttpTests.cs` starts the app with `WebApplicationFactory`, migrated SQLite in memory, and an in-memory Data Protection key repository. It verifies the server-rendered dashboard and upload page with an empty database and after importing synthetic Lua streams through the registered import service.
 - `AuctioneerStats/Components/Layout/MainLayout.razor` provides the shared dashboard shell.
 - `AuctioneerStats/wwwroot/css/app.css` defines the dark theme and dashboard styles.
