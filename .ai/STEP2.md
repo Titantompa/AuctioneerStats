@@ -1,7 +1,7 @@
 # Step 2: Database Schema, Lua `ropes` Parser & Scan Upload
 
 ## Goal
-Implement the SQLite database schema (`Faction`, `ImportedFile`, `AuctionEntry`), build a pure C# parser for WoW 3.3.5a Auctioneer `Auc-ScanData.lua` (`ropes` format), and create the `/upload` Blazor page with SHA-256 duplicate-file detection and bulk import.
+Implement the SQLite database schema (`Faction`, `ImportedFile`, `AuctionEntry`) and build a pure C# parser for WoW 3.3.5a Auctioneer `Auc-ScanData.lua` (`ropes` format). Add drag-and-drop scan uploads to the dashboard and `/upload`, with SHA-256 duplicate-file detection and bulk import. Show recent upload history on `/upload`.
 
 ## Requirements
 
@@ -57,14 +57,9 @@ Write a streaming, zero-external-dependency C# parser (do **not** use NLua, Moon
 ### 3. Import Service (`Services/ScanImportService.cs`)
 Follow [Step 2.3](STEP2-3.md) for streaming SHA-256 hashing, recording failed attempts, duplicate detection, and transactional insertion. Drop zero-buyout entries without logging them and report the imported and dropped counts separately.
 
-### 4. Upload UI (`Components/Pages/Upload.razor` at `/upload`)
-- Use `@rendermode InteractiveServer`.
-- Allow selecting an `Auc-ScanData.lua` file via Blazor `<InputFile>` (set `maxAllowedSize` to at least `100 * 1024 * 1024` / 100 MB, as SavedVariables files can be large).
-- Show clear UI states using the vanilla dark-mode theme (`bg-card`, `border-secondary`, `accent-primary`):
-  - **Uploading / Parsing / Importing** progress indicator.
-  - **Duplicate File Warning** banner (amber/yellow) if the SHA-256 hash already exists in `ImportedFiles`.
-  - **Success Summary** card showing Faction(s), scan timestamp (converted from UTC to the user's local timezone for display), imported and dropped entry counts, and elapsed time.
-  - **Recent Uploads** table listing the last 10 `ImportedFiles` (Filename, Hash prefix, Imported At, Records Count).
+### 4. Dashboard and Upload Page UI
+
+Follow [Step 2.4](STEP2-4.md) for the shared Interactive Server upload component on `/` and `/upload`. Accept multiple `.lua` files by drop or file picker, up to 100 MiB per file. Start immediately and process the files in order, showing progress and an outcome for each file. Show the 10 most recent imports on `/upload`.
 
 ### 5. Wire Up Base UI Shell KPIs (`Home.razor` & `MainLayout.razor`)
 Update the placeholder numbers from Step 1 to query real data via `IDbContextFactory<AppDbContext>`:
@@ -74,7 +69,7 @@ Update the placeholder numbers from Step 1 to query real data via `IDbContextFac
   1. **Tracked Items:** Count of distinct `ItemId` values in `AuctionEntries` (`0` if empty).
   2. **Imported Scans:** Total count of rows in `ImportedFiles` (`0` if empty).
   3. **Faction:** Distinct `Faction` values present in `AuctionEntries` (e.g., `"_Alliance"`, `"_Neutral"`, `"_Horde"`, or list multiple factions).
-- Keep the empty-state upload prompt card visible when `ImportedFiles` is empty, or replace it with a subtle `"Upload Another Scan"` button once at least one scan exists.
+- Keep the dashboard drop zone visible before and after the first import, as specified in [Step 2.5](STEP2-5.md).
 
 ## Out of Scope (Do NOT Implement Yet)
 - **No Analytics/Charts/Search Pages:** Do not build item search, price history charts, or flip calculators yet.
@@ -82,7 +77,7 @@ Update the placeholder numbers from Step 1 to query real data via `IDbContextFac
 
 ## Output Instructions
 - Provide the `dotnet ef migrations add` CLI command for the new schema.
-- Provide complete code for all new entities, `AppDbContext.cs`, `AuctioneerParser.cs`, `ScanImportService.cs`, and `Components/Pages/Upload.razor`.
+- Provide complete code for all new entities, `AppDbContext.cs`, `AuctioneerParser.cs`, `ScanImportService.cs`, `Components/Pages/Upload.razor`, and the shared upload component.
 - Update `Program.cs` only to register the new services.
 - Output the updated `STATE.md` at the end.
 

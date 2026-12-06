@@ -20,9 +20,8 @@ Replace placeholder numbers in the UI shell (`MainLayout.razor`) and home page (
    - **Imported Scans**: `context.ImportedFiles.Count()`, default 0
    - **Factions**: Distinct faction values from `AuctionEntries.FactionId` joined to `Factions.Name`
    
-3. **Empty vs Data State Logic**
-   - When `ImportedFiles` is empty: Show upload prompt card
-   - When data exists: Replace prompt with single "Upload Another Scan" button
+3. **Dashboard Upload Area**
+   - Keep the [Step 2.4 drop zone](STEP2-4.md) visible on the dashboard whether or not `ImportedFiles` has rows.
 
 ### Query Implementation Pattern
 
