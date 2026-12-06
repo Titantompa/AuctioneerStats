@@ -232,10 +232,7 @@ public sealed class AuctioneerParser(ILogger<AuctioneerParser> logger)
             ReadInt32(fields[10], "quantity"),
             ReadInt64(fields[16], "buyout price"),
             IsQuoted(fields[19].ValueSpan) ? ReadString(fields[19], "seller name") : null,
-            tuple.Value)
-        {
-            MinBid = ReadInt64(fields[14], "minimum bid")
-        };
+            tuple.Value);
     }
 
     private static Match ReadRequiredTable(string text, int start, string name)

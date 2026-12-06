@@ -51,9 +51,6 @@ namespace AuctioneerStats.Data.Migrations
                     b.Property<DateTime>("LastScannedTimestamp")
                         .HasColumnType("TEXT");
 
-                    b.Property<long>("MinBid")
-                        .HasColumnType("INTEGER");
-
                     b.Property<long>("Price")
                         .HasColumnType("INTEGER");
 

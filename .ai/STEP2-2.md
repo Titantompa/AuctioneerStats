@@ -15,7 +15,6 @@ Create a pure C# streaming parser for `Auc-ScanData.lua` that extracts auction d
    - `ScannedTimestamp` (UTC `DateTime` parsed from the Unix epoch seconds at index 8)
    - `ItemName` (index 9)
    - `Quantity` (stack size, index 11)
-   - `MinBid` (index 15)
    - `BuyoutPrice` (index 17)
    - `SellerName` (if string/non-nil, otherwise null)
    - `RawJsonTuple` (the original tuple string, stored for debugging)
@@ -38,6 +37,7 @@ Reference the `.ai/ROPES_FORMAT.md` file regarding the structure of the scan dat
 - Use **string manipulation approach** (regex/substring), not state machine
 - Unescape Lua strings: `\"`, `\\`, `\n`, `\t`, `\r`, `\uXXXX` Unicode escapes, and other full Lua escape sequences
 - Parse each scan data record `{ ... },` into `ParsedAuctionRecord`
+- Require all 27 tuple positions and ignore the value at position 15.
 - Extract fields to C# native types
   - `ItemId` (int)
   - `ItemLink` (string)
@@ -47,7 +47,7 @@ Reference the `.ai/ROPES_FORMAT.md` file regarding the structure of the scan dat
   - `ScannedTimestamp` (UTC `DateTime` from `DateTimeOffset.FromUnixTimeSeconds(unixTimestamp).UtcDateTime`)
   - `ItemName` (string)
   - `Quantity` (stack size)
-  - `MinBid` and `BuyoutPrice` (copper)
+  - `BuyoutPrice` (copper)
   - `SellerName` (if string/non-nil, otherwise null)
 - Handle Lua values safely:
   - `nil` → null/zero defaults

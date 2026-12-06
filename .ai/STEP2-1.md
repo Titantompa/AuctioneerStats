@@ -38,8 +38,7 @@ Create EF Core entities for `Faction`, `ImportedFile`, and `AuctionEntry`, then 
      - `public int ItemSubType { get; set; }` (WoW subclass ID within the class; resolve labels in the UI when a translation table is available)
      - `public int ItemLevel { get; set; }`
      - `public int Quantity { get; set; }` (stack count)
-     - `public long Price { get; set; }` (copper value)
-     - `public long MinBid { get; set; }` (copper)
+     - `public long Price { get; set; }` (buyout price in copper)
      - `public long BuyoutPrice { get; set; }` (copper)
      - `public DateTime ScannedTimestamp { get; set; }` (UTC)
      - `public DateTime LastScannedTimestamp { get; set; }` (UTC, computed max ScannedTimestamp per file)

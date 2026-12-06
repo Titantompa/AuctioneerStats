@@ -29,7 +29,7 @@ Create the `/upload` Blazor page with file selection, progress indicators, dupli
    - Success Summary Card:
      - Faction(s): e.g., `"_Alliance"`, `"_Neutral"`
      - Scan timestamp: Display `LatestScannedAt` in the user's local timezone.
-     - Total auction entries imported
+     - Auction entries imported and entries dropped for having no buyout, from `RecordsImported` and `RecordsDropped`
      - Elapsed time
    
    - Recent Uploads Table (last 10 files):

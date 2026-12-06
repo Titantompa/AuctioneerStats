@@ -14,7 +14,6 @@ public sealed class AuctionEntry
     public int ItemLevel { get; set; }
     public int Quantity { get; set; }
     public long Price { get; set; }
-    public long MinBid { get; set; }
     public long BuyoutPrice { get; set; }
     public DateTime ScannedTimestamp { get; set; }
     public DateTime LastScannedTimestamp { get; set; }

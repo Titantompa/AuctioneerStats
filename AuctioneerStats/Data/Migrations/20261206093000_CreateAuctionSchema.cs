@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace AuctioneerStats.Data.Migrations
 {
     /// <inheritdoc />
-    public partial class AddFactionImportedFileAuctionEntry : Migration
+    public partial class CreateAuctionSchema : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -31,18 +31,22 @@ namespace AuctioneerStats.Data.Migrations
                 {
                     Id = table.Column<int>(type: "INTEGER", nullable: false)
                         .Annotation("Sqlite:Autoincrement", true),
-                    FileHash = table.Column<string>(type: "TEXT", maxLength: 64, nullable: false),
+                    FileHash = table.Column<string>(type: "TEXT", maxLength: 64, nullable: true),
                     OriginalFileName = table.Column<string>(type: "TEXT", nullable: false),
                     FileSizeBytes = table.Column<long>(type: "INTEGER", nullable: false),
                     ImportedAt = table.Column<DateTime>(type: "TEXT", nullable: false),
-                    EarliestScannedAt = table.Column<DateTime>(type: "TEXT", nullable: false),
-                    LatestScannedAt = table.Column<DateTime>(type: "TEXT", nullable: false),
-                    RecordsImported = table.Column<int>(type: "INTEGER", nullable: false)
+                    EarliestScannedAt = table.Column<DateTime>(type: "TEXT", nullable: true),
+                    LatestScannedAt = table.Column<DateTime>(type: "TEXT", nullable: true),
+                    RecordsImported = table.Column<int>(type: "INTEGER", nullable: false),
+                    FileVersion = table.Column<string>(type: "TEXT", nullable: true),
+                    Succeeded = table.Column<bool>(type: "INTEGER", nullable: false)
                 },
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_ImportedFiles", x => x.Id);
-                    table.CheckConstraint("CK_ImportedFiles_FileHash", "length(\"FileHash\") = 64 AND \"FileHash\" NOT GLOB '*[^0-9A-F]*'");
+                    table.CheckConstraint("CK_ImportedFiles_FileHash",
+                        "\"FileHash\" IS NULL AND \"Succeeded\" = 0 OR " +
+                        "\"FileHash\" IS NOT NULL AND length(\"FileHash\") = 64 AND \"FileHash\" NOT GLOB '*[^0-9A-F]*'");
                 });
 
             migrationBuilder.CreateTable(
@@ -60,7 +64,6 @@ namespace AuctioneerStats.Data.Migrations
                     ItemLevel = table.Column<int>(type: "INTEGER", nullable: false),
                     Quantity = table.Column<int>(type: "INTEGER", nullable: false),
                     Price = table.Column<long>(type: "INTEGER", nullable: false),
-                    MinBid = table.Column<long>(type: "INTEGER", nullable: false),
                     BuyoutPrice = table.Column<long>(type: "INTEGER", nullable: false),
                     ScannedTimestamp = table.Column<DateTime>(type: "TEXT", nullable: false),
                     LastScannedTimestamp = table.Column<DateTime>(type: "TEXT", nullable: false),
@@ -128,7 +131,8 @@ namespace AuctioneerStats.Data.Migrations
                 name: "IX_ImportedFiles_FileHash",
                 table: "ImportedFiles",
                 column: "FileHash",
-                unique: true);
+                unique: true,
+                filter: "\"Succeeded\" = 1");
         }
 
         /// <inheritdoc />

@@ -14,7 +14,7 @@ namespace AutoTest;
 public sealed class ScanImportServiceTests(TestDbContextFactory databaseFactory)
 {
     [Fact]
-    public async Task ImportsRecordsAndReturnsOriginalDetailsForDuplicate()
+    public async Task DropsZeroBuyoutsAndReturnsOriginalDetailsForDuplicate()
     {
         await using var database = await databaseFactory.CreateAsync();
         var alliance = new Faction { Name = "_Alliance" };
@@ -25,8 +25,9 @@ public sealed class ScanImportServiceTests(TestDbContextFactory databaseFactory)
         const long firstTimestamp = 1795924718;
         const long lastTimestamp = firstTimestamp + 60;
         var data = Encoding.UTF8.GetBytes(Scan(
-            FactionScan("_Alliance", [Tuple(100, firstTimestamp, minBid: 50, buyout: 200)]),
-            FactionScan("_Horde", [Tuple(101, lastTimestamp, minBid: 100, buyout: 0)])));
+            FactionScan("_Alliance", [Tuple(100, firstTimestamp, buyout: 200)]),
+            FactionScan("_Horde", [Tuple(101, firstTimestamp + 30, buyout: 300)]),
+            FactionScan("_Neutral", [Tuple(102, lastTimestamp, buyout: 0)])));
         using var original = new MemoryStream(data);
         using var retry = new MemoryStream(data);
         var imported = await service.ImportFileAsync(original, "Original.lua");
@@ -38,9 +39,11 @@ public sealed class ScanImportServiceTests(TestDbContextFactory databaseFactory)
         var lastScannedAt = DateTimeOffset.FromUnixTimeSeconds(lastTimestamp).UtcDateTime;
         Assert.Equal(ImportStatus.Success, imported.ImportStatus);
         Assert.Equal(2, imported.RecordsImported);
+        Assert.Equal(1, imported.RecordsDropped);
         Assert.True(original.CanRead);
         Assert.True(duplicate.IsDuplicate);
         Assert.Equal(0, duplicate.RecordsImported);
+        Assert.Equal(0, duplicate.RecordsDropped);
         Assert.Equal(new DuplicateFileDetails(file.ImportedAt, "Original.lua"), duplicate.DuplicateInfo);
         Assert.True(file.Succeeded);
         Assert.Equal("1.4", file.FileVersion);
@@ -52,12 +55,33 @@ public sealed class ScanImportServiceTests(TestDbContextFactory databaseFactory)
         Assert.Equal(2, entries.Length);
         Assert.Equal(alliance.Id, entries[0].FactionId);
         Assert.Equal("_Horde", entries[1].Faction.Name);
-        Assert.Equal(50, entries[0].MinBid);
+        Assert.False(await database.Factions.AnyAsync(faction => faction.Name == "_Neutral"));
         Assert.Equal(200, entries[0].BuyoutPrice);
         Assert.Equal(200, entries[0].Price);
-        Assert.Equal(100, entries[1].Price);
+        Assert.Equal(300, entries[1].Price);
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(firstTimestamp).UtcDateTime, entries[0].ScannedTimestamp);
         Assert.All(entries, entry => Assert.Equal(lastScannedAt, entry.LastScannedTimestamp));
+    }
+
+    [Fact]
+    public async Task ScanWithOnlyZeroBuyoutsSucceedsWithoutCreatingAuctionsOrFactions()
+    {
+        await using var database = await databaseFactory.CreateAsync();
+        const long timestamp = 1795924718;
+        var data = Encoding.UTF8.GetBytes(Scan(FactionScan("_Alliance", [Tuple(100, timestamp, buyout: 0)])));
+        using var stream = new MemoryStream(data);
+
+        var result = await CreateService(database).ImportFileAsync(stream, "NoBuyouts.lua");
+
+        Assert.Equal(ImportStatus.Success, result.ImportStatus);
+        Assert.Equal(0, result.RecordsImported);
+        Assert.Equal(1, result.RecordsDropped);
+        var file = await database.ImportedFiles.SingleAsync();
+        Assert.True(file.Succeeded);
+        Assert.Equal(0, file.RecordsImported);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(timestamp).UtcDateTime, file.LatestScannedAt);
+        Assert.False(await database.AuctionEntries.AnyAsync());
+        Assert.False(await database.Factions.AnyAsync());
     }
 
     [Fact]
@@ -75,6 +99,7 @@ public sealed class ScanImportServiceTests(TestDbContextFactory databaseFactory)
         var file = await database.ImportedFiles.SingleAsync(file => file.Succeeded);
         Assert.Equal(ImportStatus.Success, result.ImportStatus);
         Assert.Equal(0, result.RecordsImported);
+        Assert.Equal(0, result.RecordsDropped);
         Assert.Equal(failed.FileHash, file.FileHash);
         Assert.Equal("1.4", file.FileVersion);
         Assert.Null(file.EarliestScannedAt);
@@ -197,8 +222,8 @@ public sealed class ScanImportServiceTests(TestDbContextFactory databaseFactory)
         return $$"""["{{faction}}"] = { ["ropes"] = { "{{rope}}" } }""";
     }
 
-    private static string Tuple(int itemId, long timestamp = 1795924718, long minBid = 0, long buyout = 9449) =>
-        $$"""{"|Hitem:{{itemId}}:|h[Wool]|h",15,1,11,nil,1,4,{{timestamp}},"Wool",nil,1,1,true,0,{{minBid}},0,{{buyout}},0,false,nil,0,"",{{itemId}},0,0,0,0,}""";
+    private static string Tuple(int itemId, long timestamp = 1795924718, long buyout = 9449) =>
+        $$"""{"|Hitem:{{itemId}}:|h[Wool]|h",15,1,11,nil,1,4,{{timestamp}},"Wool",nil,1,1,true,0,42,0,{{buyout}},0,false,nil,0,"",{{itemId}},0,0,0,0,}""";
 
     private sealed class SharedConnectionFactory(DbContextOptions<AppDbContext> options) : IDbContextFactory<AppDbContext>
     {

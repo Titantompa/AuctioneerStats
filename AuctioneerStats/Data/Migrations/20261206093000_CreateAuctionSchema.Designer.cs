@@ -11,8 +11,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace AuctioneerStats.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261205213140_AddFactionImportedFileAuctionEntry")]
-    partial class AddFactionImportedFileAuctionEntry
+    [Migration("20261206093000_CreateAuctionSchema")]
+    partial class CreateAuctionSchema
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -53,9 +53,6 @@ namespace AuctioneerStats.Data.Migrations
 
                     b.Property<DateTime>("LastScannedTimestamp")
                         .HasColumnType("TEXT");
-
-                    b.Property<long>("MinBid")
-                        .HasColumnType("INTEGER");
 
                     b.Property<long>("Price")
                         .HasColumnType("INTEGER");
@@ -115,21 +112,23 @@ namespace AuctioneerStats.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
-                    b.Property<DateTime>("EarliestScannedAt")
+                    b.Property<DateTime?>("EarliestScannedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("FileHash")
-                        .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.Property<long>("FileSizeBytes")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("FileVersion")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("ImportedAt")
                         .HasColumnType("TEXT");
 
-                    b.Property<DateTime>("LatestScannedAt")
+                    b.Property<DateTime?>("LatestScannedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("OriginalFileName")
@@ -139,14 +138,18 @@ namespace AuctioneerStats.Data.Migrations
                     b.Property<int>("RecordsImported")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("FileHash")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"Succeeded\" = 1");
 
                     b.ToTable("ImportedFiles", t =>
                         {
-                            t.HasCheckConstraint("CK_ImportedFiles_FileHash", "length(\"FileHash\") = 64 AND \"FileHash\" NOT GLOB '*[^0-9A-F]*'");
+                            t.HasCheckConstraint("CK_ImportedFiles_FileHash", "\"FileHash\" IS NULL AND \"Succeeded\" = 0 OR \"FileHash\" IS NOT NULL AND length(\"FileHash\") = 64 AND \"FileHash\" NOT GLOB '*[^0-9A-F]*'");
                         });
                 });
 

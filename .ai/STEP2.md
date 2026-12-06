@@ -27,8 +27,7 @@ Create the following entities and configure them in `AppDbContext.cs` using Flue
   - `ItemSubType` (`string`, required — e.g., `"Cloth"`, `"Herb"`, `"Flask"`)
   - `ItemLevel` (`int`)
   - `Quantity` (`int` — stack count)
-  - `Price` (`long` — copper value; use `BuyoutPrice` if `> 0`, otherwise `MinBid` / `Price` field)
-  - `MinBid` (`long` — copper)
+  - `Price` (`long` — buyout price in copper)
   - `BuyoutPrice` (`long` — copper)
   - `ScannedAt` (`DateTimeOffset` UTC — when this listing was seen during auction scanning)
   - `SellerName` (`string?`)
@@ -48,17 +47,15 @@ Write a streaming, zero-external-dependency C# parser (do **not** use NLua, Moon
   - Index 2: `ItemLevel`
   - Index 3: `ItemType`
   - Index 4: `ItemSubType`
-  - Index 6: `Price` (base/reference price in copper)
   - Index 8: `ScannedAt` (DateTimeOffset UTC, extracted and converted from Unix epoch seconds)
   - Index 9: `ItemName`
   - Index 11: `Quantity` (stack size)
-  - Index 15: `MinBid` (copper)
   - Index 17: `BuyoutPrice` (copper)
   - Index 20: `SellerName` (if string/non-nil)
 - Handle `nil`, `true`, `false`, numbers, and escaped strings safely without crashing on malformed or trailing commas.
 
 ### 3. Import Service (`Services/ScanImportService.cs`)
-Follow [Step 2.3](STEP2-3.md) for streaming SHA-256 hashing, recording failed attempts, duplicate detection, and transactional insertion.
+Follow [Step 2.3](STEP2-3.md) for streaming SHA-256 hashing, recording failed attempts, duplicate detection, and transactional insertion. Drop zero-buyout entries without logging them and report the imported and dropped counts separately.
 
 ### 4. Upload UI (`Components/Pages/Upload.razor` at `/upload`)
 - Use `@rendermode InteractiveServer`.
@@ -66,7 +63,7 @@ Follow [Step 2.3](STEP2-3.md) for streaming SHA-256 hashing, recording failed at
 - Show clear UI states using the vanilla dark-mode theme (`bg-card`, `border-secondary`, `accent-primary`):
   - **Uploading / Parsing / Importing** progress indicator.
   - **Duplicate File Warning** banner (amber/yellow) if the SHA-256 hash already exists in `ImportedFiles`.
-  - **Success Summary** card showing Faction(s), scan timestamp (converted from UTC to the user's local timezone for display), total auction entries imported, and elapsed time.
+  - **Success Summary** card showing Faction(s), scan timestamp (converted from UTC to the user's local timezone for display), imported and dropped entry counts, and elapsed time.
   - **Recent Uploads** table listing the last 10 `ImportedFiles` (Filename, Hash prefix, Imported At, Records Count).
 
 ### 5. Wire Up Base UI Shell KPIs (`Home.razor` & `MainLayout.razor`)

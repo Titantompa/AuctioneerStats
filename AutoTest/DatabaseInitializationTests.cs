@@ -8,8 +8,10 @@ namespace AutoTest;
 [Collection("DatabaseTests")]
 public sealed class DatabaseInitializationTests
 {
-    [Fact]
-    public async Task StartupReplacesAnOutdatedDatabaseAndPreservesTheCurrentDatabase()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartupReplacesAnOutdatedDatabaseAndPreservesTheCurrentDatabase(bool withRetiredMigrations)
     {
         var directory = Directory.CreateTempSubdirectory("auctioneer-stats-tests-");
         var connectionString = new SqliteConnectionStringBuilder
@@ -23,7 +25,22 @@ public sealed class DatabaseInitializationTests
         {
             await using (var outdated = new AppDbContext(options))
             {
-                await outdated.Database.MigrateAsync("20261205203452_InitialBaseline");
+                if (withRetiredMigrations)
+                {
+                    await outdated.Database.MigrateAsync("20261206093000_CreateAuctionSchema");
+                    await outdated.Database.ExecuteSqlRawAsync("""
+                        DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261206093000_CreateAuctionSchema';
+                        INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion") VALUES
+                            ('20261205213140_AddFactionImportedFileAuctionEntry', '10.0.12'),
+                            ('20261206072800_AddImportedFileVersion', '10.0.12'),
+                            ('20261206072900_TrackImportOutcomes', '10.0.12');
+                        """);
+                }
+                else
+                {
+                    await outdated.Database.MigrateAsync("20261205203452_InitialBaseline");
+                }
+
                 await outdated.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
                 await outdated.Database.ExecuteSqlRawAsync("CREATE TABLE LegacyData (Value TEXT NOT NULL);");
                 await outdated.Database.ExecuteSqlRawAsync("INSERT INTO LegacyData VALUES ('old data');");

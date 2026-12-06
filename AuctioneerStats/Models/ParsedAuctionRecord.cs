@@ -12,7 +12,4 @@ public sealed record ParsedAuctionRecord(
     int Quantity,
     long BuyoutPrice,
     string? SellerName,
-    string RawJsonTuple)
-{
-    public long MinBid { get; init; }
-}
+    string RawJsonTuple);

@@ -8,5 +8,6 @@ public enum ImportStatus
 
 public sealed record ImportResult(ImportStatus ImportStatus, int RecordsImported, DuplicateFileDetails? DuplicateInfo = null)
 {
+    public int RecordsDropped { get; init; }
     public bool IsDuplicate => ImportStatus == ImportStatus.Duplicate;
 }

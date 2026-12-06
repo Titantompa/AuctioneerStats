@@ -104,9 +104,10 @@ public sealed class ScanImportService(
             return new ImportResult(ImportStatus.Duplicate, 0, duplicate);
         }
 
+        var auctionsToImport = records.Where(record => record.BuyoutPrice != 0).ToArray();
         var factions = await context.Factions.ToDictionaryAsync(faction => faction.Name, StringComparer.Ordinal,
             cancellationToken);
-        foreach (var factionName in records.Select(record => record.FactionName).Distinct(StringComparer.Ordinal))
+        foreach (var factionName in auctionsToImport.Select(record => record.FactionName).Distinct(StringComparer.Ordinal))
         {
             if (!factions.ContainsKey(factionName))
             {
@@ -119,13 +120,13 @@ public sealed class ScanImportService(
         var lastScanned = records.Select(record => (DateTime?)record.ScannedTimestamp).Max();
         file.EarliestScannedAt = lastScanned;
         file.LatestScannedAt = lastScanned;
-        file.RecordsImported = records.Count;
+        file.RecordsImported = auctionsToImport.Length;
         file.Succeeded = true;
         context.ImportedFiles.Add(file);
         context.ChangeTracker.AutoDetectChangesEnabled = false;
         await context.SaveChangesAsync(cancellationToken);
 
-        foreach (var batch in records.Chunk(BatchSize))
+        foreach (var batch in auctionsToImport.Chunk(BatchSize))
         {
             context.AuctionEntries.AddRange(batch.Select(record => new AuctionEntry
             {
@@ -137,8 +138,7 @@ public sealed class ScanImportService(
                 ItemSubType = record.ItemSubType,
                 ItemName = record.ItemName,
                 Quantity = record.Quantity,
-                Price = record.BuyoutPrice > 0 ? record.BuyoutPrice : record.MinBid,
-                MinBid = record.MinBid,
+                Price = record.BuyoutPrice,
                 BuyoutPrice = record.BuyoutPrice,
                 ScannedTimestamp = record.ScannedTimestamp,
                 LastScannedTimestamp = lastScanned ?? file.ImportedAt,
@@ -149,7 +149,10 @@ public sealed class ScanImportService(
         }
 
         await transaction.CommitAsync(cancellationToken);
-        return new ImportResult(ImportStatus.Success, records.Count);
+        return new ImportResult(ImportStatus.Success, file.RecordsImported)
+        {
+            RecordsDropped = records.Count - file.RecordsImported
+        };
     }
 
     private async Task RecordFailedAttemptAsync(ImportedFile file)
