@@ -55,5 +55,6 @@
 - `AutoTest/DatabaseInitializationTests.cs` checks database replacement for the baseline and retired migration chains and checks subsequent startup against a temporary SQLite file.
 - `AutoTest/AuctioneerParserTests.cs` covers the parser with fixtures from `AutoTest/TestData/` and checks version metadata, unsupported versions, and missing or malformed version fields.
 - `AutoTest/ScanImportServiceTests.cs` covers successful and duplicate imports, progress reporting, returned factions and scan timestamps, zero-buyout filtering and counts, retries after malformed, unsupported, and interrupted uploads, cancellation, and rollback after a batch insertion failure.
+- `AutoTest/AuctionPageHttpTests.cs` starts the app with `WebApplicationFactory`, migrated SQLite in memory, and an in-memory Data Protection key repository. It verifies the server-rendered dashboard and upload page with an empty database and after importing synthetic Lua streams through the registered import service.
 - `AuctioneerStats/Components/Layout/MainLayout.razor` provides the shared dashboard shell.
 - `AuctioneerStats/wwwroot/css/app.css` defines the dark theme and dashboard styles.

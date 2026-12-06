@@ -28,7 +28,11 @@ var connectionString = new SqliteConnectionStringBuilder
 
 builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(keysDirectory);
-builder.Services.AddDbContextFactory<AppDbContext>(options => options.UseSqlite(connectionString));
+builder.Services.AddDbContextFactory<AppDbContext>(options =>
+{
+    Directory.CreateDirectory(dataDirectory);
+    options.UseSqlite(connectionString);
+});
 builder.Services.AddScoped<AuctioneerParser>();
 builder.Services.AddScoped<IScanImportService, ScanImportService>();
 builder.Services.AddScoped<ScanUploadUpdates>();
@@ -36,8 +40,6 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 var app = builder.Build();
-
-keysDirectory.Create();
 
 await using (var scope = app.Services.CreateAsyncScope())
 {
@@ -63,3 +65,5 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 await app.RunAsync();
+
+public partial class Program;
