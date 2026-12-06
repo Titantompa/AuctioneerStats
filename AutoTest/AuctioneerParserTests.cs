@@ -15,8 +15,10 @@ public class AuctioneerParserTests
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(lua));
 
-        var record = Assert.Single(await _parser.ParseAsync(stream));
+        var scan = await _parser.ParseAsync(stream);
+        var record = Assert.Single(scan.Records);
 
+        Assert.Equal("1.4", scan.FileVersion);
         Assert.True(stream.CanRead);
         Assert.Equal("_Alliance", record.FactionName);
         Assert.Equal("|cnIQ1:|Hitem:253667::::::::10:1490:::::::::|h[Woolen Reagent Bag]|h|r", record.ItemLink);
@@ -38,7 +40,7 @@ public class AuctioneerParserTests
     [FileData("TestData/Parse_WithMultipleFactions_ReturnsAllRecords.lua")]
     public void Parse_PreservesFactionPerRecord(string lua)
     {
-        var records = _parser.Parse(lua);
+        var records = _parser.Parse(lua).Records;
 
         Assert.Equal(new[] { "_Neutral", "_Neutral", "_Alliance", "_Alliance" },
             records.Select(record => record.FactionName));
@@ -49,7 +51,7 @@ public class AuctioneerParserTests
     [FileData("TestData/Parse_WithMultipleRopes_ReturnsAllRecords.lua")]
     public void Parse_ReadsAllRopesInOrder(string lua)
     {
-        var records = _parser.Parse(lua);
+        var records = _parser.Parse(lua).Records;
 
         Assert.Equal(new long[] { 1890, 25788, 9449, 9449 }, records.Select(record => record.BuyoutPrice));
         Assert.Equal(new[] { 1, 6, 1, 1 }, records.Select(record => record.Quantity));
@@ -57,17 +59,23 @@ public class AuctioneerParserTests
 
     [Theory]
     [FileData("TestData/Parse_EmptyRopes_ReturnsEmptyList.lua")]
-    public void Parse_AcceptsEmptyRopes(string lua) => Assert.Empty(_parser.Parse(lua));
+    public void Parse_ReturnsFileVersionForEmptyRopes(string lua)
+    {
+        var scan = _parser.Parse(lua);
+
+        Assert.Equal("1.4", scan.FileVersion);
+        Assert.Empty(scan.Records);
+    }
 
     [Theory]
     [FileData("TestData/Parse_HandlesEscapedStringsInItemName.lua")]
     public void Parse_DecodesTabs(string lua) =>
-        Assert.Equal("Woolen\tReagent Bag", Assert.Single(_parser.Parse(lua)).ItemName);
+        Assert.Equal("Woolen\tReagent Bag", Assert.Single(_parser.Parse(lua).Records).ItemName);
 
     [Theory]
     [FileData("TestData/Parse_NilSellerBecomesNull.lua")]
     public void Parse_PreservesNilSellerAsNull(string lua) =>
-        Assert.Null(Assert.Single(_parser.Parse(lua)).SellerName);
+        Assert.Null(Assert.Single(_parser.Parse(lua).Records).SellerName);
 
     [Theory]
     [FileData("TestData/Parse_InvalidStructure_NoRopes.lua")]
@@ -80,7 +88,31 @@ public class AuctioneerParserTests
     [Theory]
     [FileData("TestData/Parse_ThrowOnMalformedFalseSkipsMalformed.lua")]
     public void Parse_CanSkipMalformedRecordsWhenExplicitlyRequested(string lua) =>
-        Assert.Equal(253667, Assert.Single(_parser.Parse(lua, throwOnMalformed: false)).ItemId);
+        Assert.Equal(253667, Assert.Single(_parser.Parse(lua, throwOnMalformed: false).Records).ItemId);
+
+    [Theory]
+    [InlineData("1.5", true)]
+    [InlineData("2.12", false)]
+    public void Parse_ReportsUnsupportedVersionBeforeReadingScans(string version, bool throwOnMalformed)
+    {
+        var lua = $$"""AucScanData = { ["Version"] = {{version}}, ["scans"] = false }""";
+
+        var error = Assert.Throws<UnsupportedScanVersionException>(() => _parser.Parse(lua, throwOnMalformed));
+
+        Assert.Equal(version, error.DetectedVersion);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("""["Version"] = "1.4",""")]
+    [InlineData("""["Version"] = 1.5oops,""")]
+    [InlineData("""["Version"] = 1.4, ["Version"] = 1.4,""")]
+    public void Parse_RejectsMissingOrMalformedVersion(string versionField)
+    {
+        var lua = $$"""AucScanData = { {{versionField}} ["scans"] = {} }""";
+
+        Assert.Throws<InvalidDataException>(() => _parser.Parse(lua, throwOnMalformed: false));
+    }
 
     [Theory]
     [InlineData("0,0,0", 26)]
@@ -105,7 +137,7 @@ public class AuctioneerParserTests
     {
         var tuple = CreateTuple("""Wool, {\"Bag\"} \\ \u2603 \u{1F600} \195\169 \x21 \n\t\r""", "0,0,0,0");
 
-        var record = Assert.Single(_parser.Parse(CreateLua(tuple)));
+        var record = Assert.Single(_parser.Parse(CreateLua(tuple)).Records);
 
         Assert.Equal("Wool, {\"Bag\"} \\ ☃ 😀 é ! \n\t\r", record.ItemName);
         Assert.Equal(tuple, record.RawJsonTuple);
@@ -119,6 +151,6 @@ public class AuctioneerParserTests
         var rope = ("return {" + string.Join(",", tuples) + ",}")
             .Replace("\\", "\\\\")
             .Replace("\"", "\\\"");
-        return $$"""AucScanData = { ["scans"] = { ["_Alliance"] = { ["ropes"] = { "{{rope}}", }, }, }, }""";
+        return $$"""AucScanData = { ["Version"] = 1.4, ["scans"] = { ["_Alliance"] = { ["ropes"] = { "{{rope}}", }, }, }, }""";
     }
 }

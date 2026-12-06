@@ -26,7 +26,7 @@
 ## 4. Services and Hosting
 
 - `IDbContextFactory<AppDbContext>` (singleton) creates SQLite contexts.
-- `AuctioneerParser` (scoped) reads faction ropes from WoW Forever SavedVariables. It validates all 27 tuple positions, returns UTC scan timestamps, and exposes `BuyoutPrice` from position 17.
+- `AuctioneerParser` (scoped) requires numeric `AucScanData["Version"]` equal to `1.4` before reading faction ropes. It reports unsupported versions through `UnsupportedScanVersionException.DetectedVersion` and returns the validated version with the records in `ParsedScan`. It validates all 27 tuple positions, returns UTC scan timestamps, and exposes `BuyoutPrice` from position 17.
 - Data Protection stores its keys in `{DataDirectory}/keys`.
 - The host integrates with systemd and processes `X-Forwarded-For` and `X-Forwarded-Proto` from trusted proxies.
 
@@ -43,6 +43,6 @@
 - `AuctioneerStats/Data/DatabaseInitializer.cs` applies the startup database replacement policy.
 - `AutoTest/EntityTests.cs` covers migrated in-memory SQLite constraints, queries, UTC timestamps, and bulk insertion.
 - `AutoTest/DatabaseInitializationTests.cs` checks database replacement and subsequent startup against a temporary SQLite file.
-- `AutoTest/AuctioneerParserTests.cs` covers the parser with fixtures from `AutoTest/TestData/`.
+- `AutoTest/AuctioneerParserTests.cs` covers the parser with fixtures from `AutoTest/TestData/` and checks version metadata, unsupported versions, and missing or malformed version fields.
 - `AuctioneerStats/Components/Layout/MainLayout.razor` provides the shared dashboard shell.
 - `AuctioneerStats/wwwroot/css/app.css` defines the dark theme and dashboard styles.

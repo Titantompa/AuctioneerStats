@@ -7,6 +7,7 @@ namespace AuctioneerStats.Services;
 
 public sealed class AuctioneerParser(ILogger<AuctioneerParser> logger)
 {
+    private const decimal SupportedFileVersion = 1.4m;
     private const int FieldCount = 27;
     private const string QuotedString = """(?:"(?>[^"\\]+|\\[\s\S])*"|'(?>[^'\\]+|\\[\s\S])*')""";
     private const string LineOrBlockComment = """--(?:\[(?<commentLevel>=*)\[[\s\S]*?\]\k<commentLevel>\]|[^\r\n]*)""";
@@ -30,7 +31,7 @@ public sealed class AuctioneerParser(ILogger<AuctioneerParser> logger)
     private static readonly Regex ByteEscape = new(@"\\(x[0-9a-fA-F]{2}|[0-9]{1,3})", RegexOptions.Compiled);
     private static readonly Encoding Utf8 = new UTF8Encoding(false, throwOnInvalidBytes: true);
 
-    public async Task<IReadOnlyList<ParsedAuctionRecord>> ParseAsync(
+    public async Task<ParsedScan> ParseAsync(
         Stream stream,
         CancellationToken cancellationToken = default)
     {
@@ -39,7 +40,7 @@ public sealed class AuctioneerParser(ILogger<AuctioneerParser> logger)
         return Parse(lua, cancellationToken: cancellationToken);
     }
 
-    public IReadOnlyList<ParsedAuctionRecord> Parse(
+    public ParsedScan Parse(
         string lua,
         bool throwOnMalformed = true,
         CancellationToken cancellationToken = default)
@@ -52,7 +53,7 @@ public sealed class AuctioneerParser(ILogger<AuctioneerParser> logger)
             throw new InvalidDataException("The file must start with an AucScanData assignment.");
         }
 
-        var scans = ReadRequiredTable(lua, assignment.Index + assignment.Length, "scans");
+        var (fileVersion, scans) = ReadScanHeader(lua, assignment.Index + assignment.Length);
         var records = new List<ParsedAuctionRecord>();
         foreach (var faction in ReadTable(lua, scans.Index))
         {
@@ -88,7 +89,44 @@ public sealed class AuctioneerParser(ILogger<AuctioneerParser> logger)
             }
         }
 
-        return records;
+        return new ParsedScan(fileVersion, records);
+    }
+
+    private static (string FileVersion, Match Scans) ReadScanHeader(string text, int start)
+    {
+        string? fileVersion = null;
+        Match? scans = null;
+        foreach (var field in ReadTable(text, start))
+        {
+            switch (field.Name)
+            {
+                case "Version":
+                    if (fileVersion is not null || !decimal.TryParse(field.Value.ValueSpan, NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out var version))
+                    {
+                        throw new InvalidDataException("Expected a single numeric Version field.");
+                    }
+
+                    fileVersion = field.Value.Value;
+                    if (version != SupportedFileVersion)
+                    {
+                        throw new UnsupportedScanVersionException(fileVersion);
+                    }
+
+                    break;
+                case "scans":
+                    if (scans is not null || text[field.Value.Index] != '{')
+                    {
+                        throw new InvalidDataException("Expected a single scans table.");
+                    }
+
+                    scans = field.Value;
+                    break;
+            }
+        }
+
+        return (fileVersion ?? throw new InvalidDataException("Missing Version field."),
+            scans ?? throw new InvalidDataException("Missing scans table."));
     }
 
     private void ReadRope(
@@ -243,7 +281,6 @@ public sealed class AuctioneerParser(ILogger<AuctioneerParser> logger)
 
             var key = name.Groups["key"];
             var fieldName = key.Success ? UnescapeLuaString(key.Value[1..^1]) : name.Groups["name"].Value;
-            yield return (name.Success ? fieldName : null, value);
 
             position = SkipTrivia(text, position + value.Length);
             if (position < text.Length && text[position] is ',' or ';')
@@ -254,6 +291,8 @@ public sealed class AuctioneerParser(ILogger<AuctioneerParser> logger)
             {
                 throw new InvalidDataException("Expected a separator or the end of the Lua table.");
             }
+
+            yield return (name.Success ? fieldName : null, value);
         }
 
         if (position == text.Length)
