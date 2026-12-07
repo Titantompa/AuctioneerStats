@@ -13,6 +13,7 @@
 - Completed [Step 3.2](STEP3-2.md) with separate SQLite caches for whole-slot statistics and screener summaries, plus startup verification.
 - Completed [Step 3.3](STEP3-3.md) with on-demand UTC cache materialization and transactional invalidation on import.
 - Completed [Step 3.4](STEP3-4.md) with faction-scoped item lookup and single-item and batch screener statistics.
+- Completed [Step 3.5](STEP3-5.md) with the shared `WowMoney` component and dark-theme currency styles.
 - The .NET 10 solution builds and the app starts in Development.
 - Routed pages use static server rendering by default. The dashboard, upload page, shared scan uploader, and latest scan badge use Interactive Server rendering.
 
@@ -54,6 +55,7 @@
 - The shared header displays the maximum `AuctionEntries.ScannedTimestamp` in the browser timezone, with a labeled UTC fallback and `Never` for an empty database.
 - `/upload` (`Upload.razor`) shows the same uploader and refreshes the ten most recent import attempts after each batch. The history shows filename, the first eight hash characters when available, import time, and record count.
 - The shared uploader processes dropped or selected `.lua` files sequentially, enforces a 100 MiB per-file limit, shows progress for the active file, and retains outcomes across batches for the current page visit. Upload timestamps use the browser timezone with a labeled UTC fallback.
+- The shared `WowMoney` component displays signed `long` copper amounts as gold, silver, and copper with denomination colors and tabular figures. It omits zero denominations, uses unpadded digits, and displays zero as `0c`.
 - `/Error` (`Error.razor`) handles production exceptions.
 - `/not-found` (`NotFound.razor`) supplies the fallback UI.
 
@@ -70,5 +72,6 @@
 - `AutoTest/ArbitrageAnalyticsServiceTests.cs` verifies lookback alignment and inclusive membership, lazy materialization, whole-copper results and unrounded spread, invalidation and retention, rollback after a purge failure, and concurrent cache misses during an import through the registered services and migrated SQLite. It also verifies single-item and batch agreement, faction filtering, latest eligible snapshot selection, same-time imports, and fractional values on a screener cache hit.
 - `AutoTest/ItemLookupServiceTests.cs` verifies faction, class, and subclass filters, distinct items, and literal case-insensitive names through the registered lookup interface and migrated SQLite.
 - `AutoTest/AuctionPageHttpTests.cs` starts the app with `WebApplicationFactory`, migrated SQLite in memory, and an in-memory Data Protection key repository. It verifies the server-rendered dashboard and upload page with an empty database and after importing synthetic Lua streams through the registered import service.
+- `AutoTest/WowMoneyTests.cs` renders the Blazor component and checks zero, negative amounts, denomination transitions, both `long` endpoints, and the CSS classes on the amount and denomination spans.
 - `AuctioneerStats/Components/Layout/MainLayout.razor` provides the shared dashboard shell.
-- `AuctioneerStats/wwwroot/css/app.css` defines the dark theme and dashboard styles.
+- `AuctioneerStats/wwwroot/css/app.css` defines the dark theme and dashboard styles, including separate color tokens for gold (`#ffd700`), silver (`#cbd5e1`), and copper (`#c05000`).

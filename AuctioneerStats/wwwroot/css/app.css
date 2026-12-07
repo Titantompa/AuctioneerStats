@@ -7,6 +7,9 @@
     --text-muted: #cbd5e1;
     --accent-gold: #ffa500;
     --accent-hover: #ffc04d;
+    --currency-gold: #ffd700;
+    --currency-silver: #cbd5e1;
+    --currency-copper: #c05000;
 }
 
 * {
@@ -23,6 +26,23 @@ body {
 
 a {
     color: var(--accent-gold);
+}
+
+.tabular-nums,
+.stat dd {
+    font-variant-numeric: tabular-nums;
+}
+
+.currency-gold {
+    color: var(--currency-gold);
+}
+
+.currency-silver {
+    color: var(--currency-silver);
+}
+
+.currency-copper {
+    color: var(--currency-copper);
 }
 
 :focus-visible {
@@ -72,7 +92,6 @@ h1:focus {
 .stat dd {
     margin: 0.375rem 0 0;
     font-size: 2rem;
-    font-variant-numeric: tabular-nums;
     font-weight: 700;
     line-height: 1.25;
 }

@@ -1,0 +1,40 @@
+@using System.Globalization
+
+@{
+    // Split the signed amount before taking absolute values so long.MinValue is safe.
+    var gold = Math.Abs(Copper / 10_000);
+    var remainder = Math.Abs(Copper % 10_000);
+    var silver = remainder / 100;
+    var copper = remainder % 100;
+}
+
+<span class="tabular-nums">
+    @if (Copper < 0)
+    {
+        <text>-</text>
+    }
+    @if (gold > 0)
+    {
+        <span class="currency-gold">@(gold.ToString(CultureInfo.InvariantCulture))g</span>
+        if (remainder > 0)
+        {
+            @(" ")
+        }
+    }
+    @if (silver > 0)
+    {
+        <span class="currency-silver">@(silver.ToString(CultureInfo.InvariantCulture))s</span>
+        if (copper > 0)
+        {
+            @(" ")
+        }
+    }
+    @if (copper > 0 || Copper == 0)
+    {
+        <span class="currency-copper">@(copper.ToString(CultureInfo.InvariantCulture))c</span>
+    }
+</span>
+
+@code {
+    [Parameter, EditorRequired] public long Copper { get; set; }
+}
