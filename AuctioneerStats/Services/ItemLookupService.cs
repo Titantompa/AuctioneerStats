@@ -6,46 +6,38 @@ namespace AuctioneerStats.Services;
 
 public interface IItemLookupService
 {
-    Task<IReadOnlyList<ItemLookupMatch>> FindItemsAsync(int factionId, string? name = null, int? itemType = null,
-        int? itemSubType = null, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<ItemLookupMatch>> FindItemsAsync(string? name = null, string? itemClass = null, string? subClass = null,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class ItemLookupService(IDbContextFactory<AppDbContext> contextFactory) : IItemLookupService
 {
-    public async Task<IReadOnlyList<ItemLookupMatch>> FindItemsAsync(int factionId, string? name = null,
-        int? itemType = null, int? itemSubType = null, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ItemLookupMatch>> FindItemsAsync(string? name = null,
+        string? itemClass = null, string? subClass = null, CancellationToken cancellationToken = default)
     {
-        if (itemSubType.HasValue && !itemType.HasValue)
+        if (subClass is not null && string.IsNullOrWhiteSpace(itemClass))
         {
-            throw new ArgumentException("A subclass filter requires its parent class.", nameof(itemSubType));
+            throw new ArgumentException("A subclass filter requires its parent class.", nameof(subClass));
         }
 
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
-        var entries = context.AuctionEntries.AsNoTracking().Where(entry => entry.FactionId == factionId);
-        if (itemType is { } selectedType)
+        var items = context.ItemData.AsNoTracking();
+        if (itemClass is not null)
         {
-            entries = entries.Where(entry => entry.ItemType == selectedType);
+            items = items.Where(item => item.Class == itemClass);
         }
 
-        if (itemSubType is { } selectedSubType)
+        if (subClass is not null)
         {
-            entries = entries.Where(entry => entry.ItemSubType == selectedSubType);
+            items = items.Where(item => item.SubClass == subClass);
         }
 
-        var metadata = await entries.GroupBy(entry => new ItemLookupMatch(
-                entry.ItemId, entry.ItemName, entry.ItemType, entry.ItemSubType))
-            .Select(group => new { Match = group.Key, LastSeenUtc = group.Max(entry => entry.LastScannedTimestamp) })
+        var matches = await items.Select(item => new ItemLookupMatch(item.ItemId, item.Name, item.Class, item.SubClass))
             .ToArrayAsync(cancellationToken);
 
         // Match names in .NET so case-insensitive searches also work for non-ASCII item names.
-        return metadata.Where(item => string.IsNullOrEmpty(name) ||
-                item.Match.ItemName.Contains(name, StringComparison.OrdinalIgnoreCase))
-            .GroupBy(item => item.Match.ItemId)
-            .Select(item => item.OrderByDescending(variant => variant.LastSeenUtc)
-                .ThenBy(variant => variant.Match.ItemName, StringComparer.Ordinal)
-                .ThenBy(variant => variant.Match.ItemType)
-                .ThenBy(variant => variant.Match.ItemSubType)
-                .First().Match)
+        return matches.Where(item => string.IsNullOrEmpty(name) ||
+                item.ItemName.Contains(name, StringComparison.OrdinalIgnoreCase))
             .OrderBy(item => item.ItemName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(item => item.ItemId)
             .ToArray();

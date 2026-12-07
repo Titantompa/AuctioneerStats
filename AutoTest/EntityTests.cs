@@ -14,6 +14,32 @@ public sealed class EntityTests(TestDbContextFactory factory)
     private static readonly DateTime ScanTime = new(2026, 11, 30, 16, 30, 0, DateTimeKind.Utc);
 
     [Fact]
+    public async Task ItemCatalogEntitiesRoundTripAndRejectDuplicatePrimaryKeys()
+    {
+        await using var context = await factory.CreateAsync();
+        context.ItemData.Add(new ItemData { ItemId = 25, Name = "Worn Shortsword", Class = "Weapon", SubClass = "Sword" });
+        context.ImportedItemDatabases.Add(new ImportedItemDatabase
+        {
+            Fingerprint = SampleHash, Timestamp = ScanTime, Etag = "\"sample\"", NumItems = 1
+        });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var item = await context.ItemData.AsNoTracking().SingleAsync();
+        Assert.Equal((25, "Worn Shortsword", "Weapon", "Sword"), (item.ItemId, item.Name, item.Class, item.SubClass));
+        var import = await context.ImportedItemDatabases.AsNoTracking().SingleAsync();
+        Assert.Equal((SampleHash, ScanTime, "\"sample\"", 1),
+            (import.Fingerprint, import.Timestamp, import.Etag, import.NumItems));
+        Assert.Equal(DateTimeKind.Utc, import.Timestamp.Kind);
+
+        context.ItemData.Add(item);
+        await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        context.ChangeTracker.Clear();
+        context.ImportedItemDatabases.Add(import);
+        await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+    }
+
+    [Fact]
     public async Task FactionGeneratesIdAndRejectsDuplicateName()
     {
         await using var context = await factory.CreateAsync();

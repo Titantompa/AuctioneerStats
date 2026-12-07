@@ -147,11 +147,15 @@ public sealed class ScanImportService(
         var imported = 0;
         foreach (var batch in auctionsToImport.Chunk(BatchSize))
         {
+            var itemIds = batch.Select(record => record.ItemId).Distinct().ToArray();
+            var catalogIds = (await context.ItemData.Where(item => itemIds.Contains(item.ItemId))
+                .Select(item => item.ItemId).ToListAsync(cancellationToken)).ToHashSet();
             context.AuctionEntries.AddRange(batch.Select(record => new AuctionEntry
             {
                 FactionId = factions[record.FactionName].Id,
                 ImportedFileId = file.Id,
                 ItemId = record.ItemId,
+                ItemDataId = catalogIds.Contains(record.ItemId) ? record.ItemId : null,
                 ItemLevel = record.ItemLevel,
                 ItemType = record.ItemType,
                 ItemSubType = record.ItemSubType,

@@ -15,6 +15,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Faction> Factions => Set<Faction>();
     public DbSet<ImportedFile> ImportedFiles => Set<ImportedFile>();
     public DbSet<AuctionEntry> AuctionEntries => Set<AuctionEntry>();
+    public DbSet<ItemData> ItemData => Set<ItemData>();
+    public DbSet<ImportedItemDatabase> ImportedItemDatabases => Set<ImportedItemDatabase>();
     public DbSet<ItemTimeSlotStatCache> ItemTimeSlotStatCaches => Set<ItemTimeSlotStatCache>();
     public DbSet<ScreenerSlotStatCache> ScreenerSlotStatCaches => Set<ScreenerSlotStatCache>();
 
@@ -51,6 +53,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 .HasForeignKey(entry => entry.FactionId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(entry => entry.ImportedFile).WithMany()
                 .HasForeignKey(entry => entry.ImportedFileId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(entry => entry.ItemData).WithMany()
+                .HasForeignKey(entry => entry.ItemDataId).OnDelete(DeleteBehavior.SetNull);
 
             entity.HasIndex(entry => entry.ItemType);
             entity.HasIndex(entry => entry.Price);
@@ -58,6 +62,19 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasIndex(entry => entry.LastScannedTimestamp);
             entity.HasIndex(entry => entry.Quantity);
             entity.HasIndex(entry => new { entry.FactionId, entry.ItemId, entry.LastScannedTimestamp });
+        });
+
+        modelBuilder.Entity<ItemData>(entity =>
+        {
+            entity.HasKey(item => item.ItemId);
+            entity.Property(item => item.ItemId).ValueGeneratedNever();
+            entity.Property(item => item.Name).IsRequired();
+        });
+
+        modelBuilder.Entity<ImportedItemDatabase>(entity =>
+        {
+            entity.HasKey(import => import.Fingerprint);
+            entity.Property(import => import.Timestamp).HasConversion(UtcDateTime);
         });
 
         modelBuilder.Entity<ItemTimeSlotStatCache>(entity =>

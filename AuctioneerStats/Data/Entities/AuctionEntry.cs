@@ -8,6 +8,8 @@ public sealed class AuctionEntry
     public int ImportedFileId { get; set; }
     public ImportedFile ImportedFile { get; set; } = null!;
     public int ItemId { get; set; }
+    public int? ItemDataId { get; set; }
+    public ItemData? ItemData { get; set; }
     public string ItemName { get; set; } = "";
     public int ItemType { get; set; }
     public int ItemSubType { get; set; }

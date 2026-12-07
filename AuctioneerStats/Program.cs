@@ -1,4 +1,5 @@
 using AuctioneerStats.Components;
+using AuctioneerStats.Components.Pages;
 using AuctioneerStats.Components.Shared;
 using AuctioneerStats.Data;
 using AuctioneerStats.Services;
@@ -36,6 +37,8 @@ builder.Services.AddDbContextFactory<AppDbContext>(options =>
 builder.Services.AddScoped<IAuctioneerParser, AuctioneerParser>();
 builder.Services.AddScoped<IScanImportService, ScanImportService>();
 builder.Services.AddScoped<IItemLookupService, ItemLookupService>();
+builder.Services.AddHttpClient(nameof(ItemDatabaseImportService));
+builder.Services.AddSingleton<ItemDatabaseImportService>();
 builder.Services.AddScoped<IArbitrageAnalyticsService, ArbitrageAnalyticsService>();
 builder.Services.AddScoped<ScanUploadUpdates>();
 builder.Services.AddRazorComponents()
@@ -62,6 +65,7 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 app.UseHttpsRedirection();
 app.UseAntiforgery();
 
+ItemDatabaseImportPage.Map(app, app.Configuration["ItemDatabase:ImportPath"]);
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
