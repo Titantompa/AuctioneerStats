@@ -7,6 +7,12 @@ namespace AuctioneerStats.Services;
 
 public interface IArbitrageAnalyticsService
 {
+    Task<AuctionItemStatistics?> GetItemStatsAsync(int factionId, int itemId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<AuctionItemStatistics>> GetItemStatsAsync(int factionId, IReadOnlyList<int> itemIds,
+        CancellationToken cancellationToken = default);
+
     Task<AuctionSlotStatistics?> GetSlotStatisticsAsync(int factionId, int itemId, UtcStatisticsSlot slot,
         CancellationToken cancellationToken = default);
 
@@ -23,6 +29,55 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
     private static readonly TimeSpan OneDay = TimeSpan.FromDays(1);
     private static readonly TimeSpan SevenDays = TimeSpan.FromDays(7);
     private static readonly TimeSpan ThirtyDays = TimeSpan.FromDays(30);
+
+    public async Task<AuctionItemStatistics?> GetItemStatsAsync(int factionId, int itemId,
+        CancellationToken cancellationToken = default) =>
+        (await GetItemStatsAsync(factionId, [itemId], cancellationToken)).SingleOrDefault();
+
+    public async Task<IReadOnlyList<AuctionItemStatistics>> GetItemStatsAsync(int factionId, IReadOnlyList<int> itemIds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(itemIds);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (itemIds.Count == 0)
+        {
+            return [];
+        }
+
+        var requestedIds = itemIds.Distinct().ToArray();
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        // Keep current snapshots and summaries consistent with each other and with import invalidation.
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        var factionListings = EligibleListings(context, factionId);
+        var requestedListings = factionListings.Where(entry => requestedIds.Contains(entry.ItemId));
+        var latestTimes = requestedListings.GroupBy(entry => entry.ItemId).Select(group => new
+        {
+            ItemId = group.Key,
+            LastScannedTimestamp = group.Max(entry => entry.LastScannedTimestamp)
+        });
+        var latestListings = await (from entry in requestedListings
+            join latest in latestTimes on new { entry.ItemId, entry.LastScannedTimestamp } equals latest
+            select entry).ToArrayAsync(cancellationToken);
+
+        var latestSnapshots = latestListings.GroupBy(entry => entry.ItemId)
+            .Select(item => (ItemId: item.Key,
+                Snapshot: AuctionStatisticsCalculator.CalculateSnapshots(item, factionId, item.Key)[^1]));
+        var results = new Dictionary<int, AuctionItemStatistics>();
+        foreach (var items in latestSnapshots.GroupBy(item => ResolveDatedLookback(item.Snapshot.LastScannedTimestamp, SevenDays)))
+        {
+            var ids = items.Select(item => item.ItemId).ToArray();
+            var summaries = await LoadScreenerSummariesAsync(context, factionListings, factionId, ids, items.Key, cancellationToken);
+            foreach (var (itemId, snapshot) in items)
+            {
+                results.Add(itemId, new AuctionItemStatistics(itemId, snapshot.MinUnitPrice, snapshot.TotalListedUnits,
+                    ToScreenerSummary(summaries[itemId])));
+            }
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return requestedIds.Where(results.ContainsKey).Select(itemId => results[itemId]).ToArray();
+    }
 
     public async Task<AuctionSlotStatistics?> GetSlotStatisticsAsync(int factionId, int itemId, UtcStatisticsSlot slot,
         CancellationToken cancellationToken = default)
@@ -113,19 +168,53 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
             return ToScreenerSummary(cached);
         }
 
-        var observations = await listings.Where(entry => entry.LastScannedTimestamp >= lookback.StartUtc &&
-                entry.LastScannedTimestamp <= lookback.EndUtc).ToArrayAsync(cancellationToken);
+        var observations = await ListingsInLookback(listings, lookback).ToArrayAsync(cancellationToken);
         var snapshots = AuctionStatisticsCalculator.CalculateSnapshots(observations, factionId, itemId);
         if (snapshots.Count == 0)
         {
             return null;
         }
 
+        cached = CalculateScreenerCacheEntry(snapshots, factionId, itemId, lookback);
+        context.ScreenerSlotStatCaches.Add(cached);
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return ToScreenerSummary(cached);
+    }
+
+    private static async Task<Dictionary<int, ScreenerSlotStatCache>> LoadScreenerSummariesAsync(AppDbContext context,
+        IQueryable<AuctionEntry> listings, int factionId, int[] itemIds, UtcStatisticsSlot lookback,
+        CancellationToken cancellationToken)
+    {
+        var summaries = await ScreenerCacheRows(context, factionId, lookback)
+            .Where(row => itemIds.Contains(row.ItemId)).ToDictionaryAsync(row => row.ItemId, cancellationToken);
+        var missingIds = itemIds.Where(itemId => !summaries.ContainsKey(itemId)).ToArray();
+        if (missingIds.Length == 0)
+        {
+            return summaries;
+        }
+
+        var observations = await ListingsInLookback(listings, lookback)
+            .Where(entry => missingIds.Contains(entry.ItemId)).ToArrayAsync(cancellationToken);
+        foreach (var item in observations.GroupBy(entry => entry.ItemId))
+        {
+            var snapshots = AuctionStatisticsCalculator.CalculateSnapshots(item, factionId, item.Key);
+            var summary = CalculateScreenerCacheEntry(snapshots, factionId, item.Key, lookback);
+            summaries.Add(item.Key, summary);
+            context.ScreenerSlotStatCaches.Add(summary);
+        }
+
+        return summaries;
+    }
+
+    private static ScreenerSlotStatCache CalculateScreenerCacheEntry(IEnumerable<AuctionSnapshotStatistics> snapshots,
+        int factionId, int itemId, UtcStatisticsSlot lookback)
+    {
         var hourlyPrices = snapshots.GroupBy(snapshot => StartOfUtcHour(snapshot.LastScannedTimestamp))
             .Select(AuctionStatisticsCalculator.CalculateP5Median).ToArray();
         var low = hourlyPrices.Min();
         var high = hourlyPrices.Max();
-        cached = new ScreenerSlotStatCache
+        return new ScreenerSlotStatCache
         {
             FactionId = factionId,
             ItemId = itemId,
@@ -135,15 +224,17 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
             HighestHourlyP5UnitPrice = ToWholeCopper(high),
             SpreadPercentage = low == 0 ? null : (high - low) / low * 100m
         };
-        context.ScreenerSlotStatCaches.Add(cached);
-        await context.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return ToScreenerSummary(cached);
     }
 
-    private static IQueryable<AuctionEntry> EligibleListings(AppDbContext context, int factionId, int itemId) =>
-        context.AuctionEntries.AsNoTracking().Where(entry => entry.FactionId == factionId && entry.ItemId == itemId &&
+    private static IQueryable<AuctionEntry> EligibleListings(AppDbContext context, int factionId) =>
+        context.AuctionEntries.AsNoTracking().Where(entry => entry.FactionId == factionId &&
             entry.BuyoutPrice > 0 && entry.Quantity > 0);
+
+    private static IQueryable<AuctionEntry> EligibleListings(AppDbContext context, int factionId, int itemId) =>
+        EligibleListings(context, factionId).Where(entry => entry.ItemId == itemId);
+
+    private static IQueryable<AuctionEntry> ListingsInLookback(IQueryable<AuctionEntry> listings, UtcStatisticsSlot lookback) =>
+        listings.Where(entry => entry.LastScannedTimestamp >= lookback.StartUtc && entry.LastScannedTimestamp <= lookback.EndUtc);
 
     private static async Task<UtcStatisticsSlot?> ResolveLookbackAsync(IQueryable<AuctionEntry> listings,
         TimeSpan duration, CancellationToken cancellationToken)
@@ -162,6 +253,11 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
             return new UtcStatisticsSlot(earliest, anchor);
         }
 
+        return ResolveDatedLookback(anchor, duration);
+    }
+
+    private static UtcStatisticsSlot ResolveDatedLookback(DateTime anchor, TimeSpan duration)
+    {
         var end = anchor;
         if (duration == SevenDays || duration == ThirtyDays)
         {
@@ -177,8 +273,11 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
 
     private static Task<ScreenerSlotStatCache?> FindScreenerSummaryAsync(AppDbContext context, int factionId, int itemId,
         UtcStatisticsSlot lookback, CancellationToken cancellationToken) =>
-        context.ScreenerSlotStatCaches.AsNoTracking().SingleOrDefaultAsync(row => row.FactionId == factionId &&
-            row.ItemId == itemId && row.StartUtc == lookback.StartUtc && row.EndUtc == lookback.EndUtc, cancellationToken);
+        ScreenerCacheRows(context, factionId, lookback).SingleOrDefaultAsync(row => row.ItemId == itemId, cancellationToken);
+
+    private static IQueryable<ScreenerSlotStatCache> ScreenerCacheRows(AppDbContext context, int factionId,
+        UtcStatisticsSlot lookback) => context.ScreenerSlotStatCaches.AsNoTracking().Where(row =>
+            row.FactionId == factionId && row.StartUtc == lookback.StartUtc && row.EndUtc == lookback.EndUtc);
 
     private static void ValidateBounds(UtcStatisticsSlot bounds, string parameterName)
     {

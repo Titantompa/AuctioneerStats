@@ -18,6 +18,78 @@ public sealed class ArbitrageAnalyticsServiceTests
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(15);
 
     [Fact]
+    public async Task ItemStatsUseLatestEligibleItemSnapshotAndSevenDaySummary()
+    {
+        await using var app = new InMemoryAuctionApp();
+        await using var scope = app.Services.CreateAsyncScope();
+        var (analytics, importer, database) = ResolveServices(scope);
+        await using var db = database;
+        await ImportAsync(importer, Utc(2).AddSeconds(-1), buyout: 10);
+        await ImportAsync(importer, Utc(2), buyout: 100);
+        await ImportListingsAsync(importer, Utc(8, 12), "_Alliance",
+            [(ItemId, 480, 4), (ItemId, 450, 3), (ItemId, 1, 0)]);
+        await ImportAsync(importer, Utc(9), buyout: 1, quantity: 0);
+        await ImportAsync(importer, Utc(10), buyout: 200, itemId: ItemId + 2);
+        await ImportAsync(importer, Utc(10), buyout: 10, itemId: ItemId + 1, faction: "_Horde");
+        await ImportAsync(importer, Utc(10), buyout: 1, quantity: 0, itemId: ItemId + 3);
+        var faction = await AllianceIdAsync(db);
+
+        Assert.Empty(await analytics.GetItemStatsAsync(faction, []));
+        Assert.Null(await analytics.GetItemStatsAsync(faction, ItemId + 1));
+        await AssertCacheCountsAsync(db, slots: 0, summaries: 0);
+
+        var batch = await analytics.GetItemStatsAsync(faction, [ItemId + 1, ItemId, ItemId + 2, ItemId, ItemId + 3]);
+        var expected = new AuctionItemStatistics(ItemId, 120, 7,
+            new ScreenerSummary(new UtcStatisticsSlot(Utc(2), Utc(9)), 100, 120, 20));
+        Assert.Collection(batch,
+            item => Assert.Equal(expected, item),
+            item => Assert.Equal(new AuctionItemStatistics(ItemId + 2, 200, 1,
+                new ScreenerSummary(new UtcStatisticsSlot(Utc(4), Utc(11)), 200, 200, 0)), item));
+        Assert.Equal(expected, await analytics.GetItemStatsAsync(faction, ItemId));
+        Assert.Equal(expected.ScreenerSummary, await analytics.GetScreenerSummaryAsync(faction, ItemId, SevenDays));
+        await AssertCacheCountsAsync(db, slots: 0, summaries: 2);
+    }
+
+    [Fact]
+    public async Task ItemStatsKeepFractionalMinimumAndReuseRoundedExtremaWithUnroundedSpread()
+    {
+        await using var app = new InMemoryAuctionApp();
+        await using var scope = app.Services.CreateAsyncScope();
+        var (analytics, importer, database) = ResolveServices(scope);
+        await using var db = database;
+        await ImportAsync(importer, Utc(7, 12), buyout: 1, quantity: 4);
+        await ImportAsync(importer, Utc(8, 12), buyout: 2, quantity: 4);
+        var faction = await AllianceIdAsync(db);
+        var expected = new AuctionItemStatistics(ItemId, 0.50m, 4,
+            new ScreenerSummary(new UtcStatisticsSlot(Utc(2), Utc(9)), 1, 1, 100m));
+
+        Assert.Equal(expected, await analytics.GetItemStatsAsync(faction, ItemId));
+        var cached = await db.ScreenerSlotStatCaches.SingleAsync();
+        Assert.Equal(1, cached.LowestHourlyP5UnitPrice);
+        Assert.Equal(1, cached.HighestHourlyP5UnitPrice);
+        Assert.Equal(100m, cached.SpreadPercentage);
+        Assert.Equal(expected, Assert.Single(await analytics.GetItemStatsAsync(faction, [ItemId])));
+        await AssertCacheCountsAsync(db, slots: 0, summaries: 1);
+    }
+
+    [Fact]
+    public async Task ItemStatsSelectOneImportWhenScanTimesTie()
+    {
+        await using var app = new InMemoryAuctionApp();
+        await using var scope = app.Services.CreateAsyncScope();
+        var (analytics, importer, database) = ResolveServices(scope);
+        await using var db = database;
+        var scanTime = Utc(8, 12);
+        await ImportAsync(importer, scanTime, buyout: 30);
+        await ImportAsync(importer, scanTime, buyout: 15, quantity: 3);
+        var faction = await AllianceIdAsync(db);
+
+        Assert.Equal(new AuctionItemStatistics(ItemId, 5, 3,
+            new ScreenerSummary(new UtcStatisticsSlot(Utc(2), Utc(9)), 12, 12, 0)),
+            await analytics.GetItemStatsAsync(faction, ItemId));
+    }
+
+    [Fact]
     public async Task MaterializesOnlyRequestedNonemptySlotsAndLookbacks()
     {
         await using var app = new InMemoryAuctionApp();
@@ -233,14 +305,21 @@ public sealed class ArbitrageAnalyticsServiceTests
             scope.ServiceProvider.GetRequiredService<IScanImportService>(),
             scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext());
 
-    private static async Task ImportAsync(IScanImportService importer, DateTime scanTime, long buyout, int quantity = 1,
-        int itemId = ItemId, string faction = "_Alliance", Func<ScanImportProgress, Task>? reportProgress = null)
+    private static Task ImportAsync(IScanImportService importer, DateTime scanTime, long buyout, int quantity = 1,
+        int itemId = ItemId, string faction = "_Alliance", Func<ScanImportProgress, Task>? reportProgress = null) =>
+        ImportListingsAsync(importer, scanTime, faction, [(itemId, buyout, quantity)], reportProgress);
+
+    private static async Task ImportListingsAsync(IScanImportService importer, DateTime scanTime, string faction,
+        IReadOnlyList<(int ItemId, long Buyout, int Quantity)> listings, Func<ScanImportProgress, Task>? reportProgress = null)
     {
         var timestamp = new DateTimeOffset(scanTime).ToUnixTimeSeconds();
+        var tuples = string.Join(',', listings.Select(listing => $$"""
+            {"|Hitem:{{listing.ItemId}}:|h[Wool]|h",15,1,11,nil,1,4,{{timestamp}},"Wool",nil,{{listing.Quantity}},1,true,0,0,0,{{listing.Buyout}},0,false,nil,0,"",{{listing.ItemId}},0,0,0,0,}
+            """));
         var lua = $$$"""
             AucScanData = { ["Version"] = 1.4, ["scans"] = {
                 ["{{{faction}}}"] = { ["ropes"] = {
-                    'return {{"|Hitem:{{{itemId}}}:|h[Wool]|h",15,1,11,nil,1,4,{{{timestamp}}},"Wool",nil,{{{quantity}}},1,true,0,0,0,{{{buyout}}},0,false,nil,0,"",{{{itemId}}},0,0,0,0,},}'
+                    'return {{{{tuples}}},}'
                 } }
             } }
             """;

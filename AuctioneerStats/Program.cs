@@ -35,6 +35,7 @@ builder.Services.AddDbContextFactory<AppDbContext>(options =>
 });
 builder.Services.AddScoped<IAuctioneerParser, AuctioneerParser>();
 builder.Services.AddScoped<IScanImportService, ScanImportService>();
+builder.Services.AddScoped<IItemLookupService, ItemLookupService>();
 builder.Services.AddScoped<IArbitrageAnalyticsService, ArbitrageAnalyticsService>();
 builder.Services.AddScoped<ScanUploadUpdates>();
 builder.Services.AddRazorComponents()
