@@ -10,16 +10,16 @@ Make the screener from [Step 3.4](STEP3-4.md) usable on the dashboard and let us
 
 - Preserve the upload area and three KPI cards from [Step 2.5](STEP2-5.md). Show the Interactive Server screener when there are catalog items or saved auctions.
 - Start each dashboard visit with Alliance selected, including when the first upload makes the screener visible. Offer Alliance and any other factions with saved auctions. When Alliance has no saved auctions, show its empty state for auction data alongside any matching catalog rows and let the user switch to a faction with data.
-- Add partial name search using `ItemData.Name`, with observed auction names as a fallback for items outside the catalog. Add quick filters for `All`, `Trade Goods`, `Consumable`, and `Gem` using the class labels in `ItemData`. Use the catalog for subclass filters. [Catalog lookup](STEP3-6.md#deliverables)
-- Pass the faction and active filters to `IItemLookupService`. Request matching auction summaries from `IArbitrageAnalyticsService` in one batch for the selected faction when it has saved auctions. Join summaries to the lookup results by item ID and keep matching catalog rows with no auction data. Show unavailable values in their auction-statistics cells.
+- Add partial name search using `ItemData.Name`. Add quick filters for `All`, `Trade Goods`, `Consumable`, and `Gem` using the class labels in `ItemData`. Use the catalog for subclass filters. [Catalog lookup](STEP3-6.md#deliverables)
+- Pass the active filters to `IItemLookupService`. When the selected faction has saved auctions, request summaries from `IArbitrageAnalyticsService` in one batch using the faction and the matching catalog item IDs. Join summaries to the lookup results by item ID and keep matching catalog rows with no auction data. Show unavailable values in their auction-statistics cells.
 - Use a compact vanilla CSS table with tabular numbers. Show the item's name and subtype, current minimum unit price, current units available, P5 low and high, and spread percentage. Render copper amounts with `WowMoney` and style the spread badge green at `15%` and above.
-- Display the imported name and subclass label when available. For scan items outside the catalog, use the observed name and `Subclass {ID}`, with `Item {ItemId}` as the fallback when a name is unavailable.
+- Display the catalog name and the subclass label when available.
 - Let users sort by spread or available supply. Provide a no-results state when the active filters match zero items.
 - Make each row open `/item/{ItemId}` with the selected faction carried in the link. Provide a keyboard-accessible item link.
 
 ### `Components/Pages/ItemAnalytics.razor`
 
-- Add the Interactive Server route `/item/{ItemId:int}`. Resolve the item from catalog or scan data and show the selected faction. Show the catalog name, labels, and Wowhead link when available. Keep item details visible when the requested faction has no auction data and show an empty state for its analytics.
+- Add the Interactive Server route `/item/{ItemId:int}`. Resolve `ItemId` from the current catalog and return `404` if the ID is absent. Show the selected faction, catalog name, labels, and the generated `https://www.wowhead.com/forever/item={ItemId}` link. Keep item details visible when the requested faction has no auction data and show an empty state for its analytics.
 - Support direct links to the route. A sole available faction for the item can be selected automatically. When several are available and the link supplies none, let the user choose a faction.
 
 ### Per-file upload refresh
@@ -29,7 +29,7 @@ Make the screener from [Step 3.4](STEP3-4.md) usable on the dashboard and let us
 
 ## Acceptance Checks
 
-- Extend the existing HTTP tests with an empty dashboard, an auction item without catalog metadata, a catalog item with an auction in the selected faction, and a catalog-only item. Verify that name, class, and subclass filters include matching catalog rows even before the first scan. Verify that catalog-only items display their names on the dashboard and item page, that their links work, and that their item page shows an auction-data empty state. [Existing HTTP tests](../AutoTest/AuctionPageHttpTests.cs) · [HTTP and SQLite test setup](CONTEXT.md#integration-tests)
+- Extend the existing HTTP tests with an empty dashboard, an auction item whose ID is absent from the catalog, a catalog item with an auction in the selected faction, and a catalog-only item. Verify that name, class, and subclass filters include matching catalog rows even before the first scan. Verify that the uncatalogued item is absent from dashboard results and that opening its detail URL returns `404`. Verify that catalog-only items display their names on the dashboard and item page, that their links work, and that their item page shows an auction-data empty state and a Wowhead link generated from the item ID. [Existing HTTP tests](../AutoTest/AuctionPageHttpTests.cs) · [HTTP and SQLite test setup](CONTEXT.md#integration-tests)
 - In a browser, verify that the dashboard starts on Alliance even when only another faction has saved auctions. Verify switching factions, category and name filters, both sort options, and badge styling at 15% and just below it.
 - Open the same item from two different factions and confirm the correct faction reaches the detail page.
 - Upload a batch and verify that the dashboard's KPIs, faction choices, screener rows, and shared latest-scan badge reflect each completed import as applicable, with the uploader available and the user's selections preserved. On `/upload`, verify that recorded attempts appear in recent history as each file finishes.

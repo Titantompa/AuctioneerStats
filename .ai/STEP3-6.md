@@ -2,13 +2,13 @@
 
 ## Goal
 
-Import a WoW item database so users can find items by name, class, and subclass, see their labels, and follow the Wowhead link. Include catalog items that have no auction entries.
+Import the WoW item catalog so users can find current catalog items by name, class, and subclass, see their labels, and follow a Wowhead link generated from the item ID. Include catalog items that have no auction entries.
 
 ## Technical details
 
 The application downloads the 14 MB CSV from https://gblaku.github.io/wow-forever-kb/api/items.csv. AI agents must use the header documented below, the checked-in sample, and small synthetic test inputs.
 
-Import exactly five columns into `ItemData`.
+Import exactly four columns into `ItemData`.
 
 | CSV column | Property |
 | --- | --- |
@@ -16,17 +16,16 @@ Import exactly five columns into `ItemData`.
 | `name` | `Name` |
 | `item_class` | `Class` |
 | `subclass` | `SubClass` |
-| `wowhead` | `WowHeadLink` |
 
 ### The Item Database (csv)
 
 The CSV header contains the following columns.
 id,name,hidden,junk,quality,quality_name,item_level,required_level,item_class,subclass,slot,inventory_type,classes,class_mask,bonding,is_unique,speed,min_damage,max_damage,dps,dps_approx,armor,agility,strength,stamina,intellect,spirit,attack_power,ranged_attack_power,hit,crit,haste,spell_power,healing,spell_damage,mp5,defense,dodge,parry,block,block_value,bonus_armor,fire_res,frost_res,nature_res,shadow_res,arcane_res,expertise,other_stats,effects,item_set,required_reputation,sell_price_copper,buy_price_copper,rep_rank,starts_quest,description,wowhead,estimated,source_types,source_summary,level_hint
 
-Resolve the positions of all five required columns by name from the first line on every import. If any header is missing, report the missing names and fail the import.
+Resolve the positions of all four required columns by name from the first line on every import. If a required header is missing, report the missing names and fail the import. Ignore all other columns, including `wowhead`.
 
 - Fail the entire import if the CSV repeats an item ID or if zero rows pass verification. Preserve the current catalog and its import record on failure.
-- Skip other rows that fail verification, including rows with a blank item name. Accept blank class and subclass values and log them at error level with the item ID and column name. Accept a blank Wowhead value as an unavailable link. Count only saved items in `NumItems`.
+- Skip other rows that fail verification, including rows with a blank item name. Accept blank class and subclass values and log them at error level with the item ID and column name. Count only saved items in `NumItems`.
 
 ### Manual Activation
 
@@ -45,7 +44,7 @@ Resolve the positions of all five required columns by name from the first line o
 1. **`Data/Entities/ItemData.cs`**
     - Use the supplied `id` as `ItemId` (`int` primary key).
     - Store `Name` as a required string.
-    - Store the `Class`, `SubClass` and `WowHeadLink` as strings.
+    - Store `Class` and `SubClass` as strings.
 2. **`Data/Entities/ImportedItemDatabase.cs`**
     - Store the file hash as `Fingerprint` (`string` primary key).
     - Store the HTTP response ETag as `Etag` (`string?`).
@@ -60,9 +59,9 @@ Resolve the positions of all five required columns by name from the first line o
     - Apply the migration through `DatabaseInitializer` at app startup. Under the current policy, the first startup with this migration pending recreates `{DataDirectory}/auctionstats.db`. Existing auction scans, upload history, and cached statistics will be cleared, and the full migration chain will create the new schema. Once all migrations are applied, later startups preserve the database. [Database replacement policy](CONTEXT.md#database-replacement-policy)
     - Keep the CSV download and import in the application workflow after schema initialization. This lets the migration run in an offline environment and keeps the import trigger independent of the schema change.
 5. **Item lookup**
-    - Use `ItemData.Name` for display and case-insensitive literal substring matching. Use observed auction names for items without a catalog entry, with the item ID as the display fallback when no name is available.
-    - Use `ItemData.Class` and `ItemData.SubClass` to select item IDs for category searches. Require a parent class for a subclass filter.
-    - Include matching catalog items even when the selected faction has no eligible auctions or has yet to be recorded in the database. When no class or subclass is selected, also include items observed in the selected faction that lack catalog metadata. Keep auction statistics scoped to the selected faction. [Dashboard and item route](STEP3-7.md)
+    - Search the current `ItemData` snapshot and return one match per matching `ItemId` with its catalog name, class, and subclass. Use a case-insensitive literal substring match on `ItemData.Name`. Use `ItemData.Class` and `ItemData.SubClass` for category filters. Require a parent class for a subclass filter.
+    - Include matching catalog items regardless of auction history or selected faction. Use each returned `ItemId` to request auction statistics for the selected faction. Items absent from the current catalog are inaccessible through item search and detail pages, even when historical auctions exist.
+    - Generate the Wowhead URL as `https://www.wowhead.com/forever/item={ItemId}` when displaying the link. [Dashboard and item route](STEP3-7.md)
 
 Run from the repository root to generate the migration.
 
@@ -72,10 +71,10 @@ dotnet ef migrations add AddItemDatabase --project AuctioneerStats/AuctioneerSta
 
 ## xUnit Test Cases
 
-- Use [`AutoTest/TestData/item_database_sample.csv`](../AutoTest/TestData/item_database_sample.csv) as the mocked HTTP response body for a successful import. Follow the existing fixture convention in `AutoTest.csproj` to copy it to the test output directory. Verify that the five mapped fields and the saved item count match the fixture.
+- Use [`AutoTest/TestData/item_database_sample.csv`](../AutoTest/TestData/item_database_sample.csv) as the mocked HTTP response body for a successful import. Follow the existing fixture convention in `AutoTest.csproj` to copy it to the test output directory. Verify that the four mapped fields and the saved item count match the fixture.
 - Apply the migrations to a fresh SQLite database. Save synthetic rows in both new tables and verify that they round-trip, that the primary keys reject duplicates, and that `Timestamp` is read with `DateTimeKind.Utc`.
 - Seed an auction scan in a temporary SQLite file at `SplitScreenerSlotStatCache`. Verify that app startup applies `AddItemDatabase`, creates both tables, and clears the old scan under the database replacement policy. Save catalog rows and import metadata in the migrated database, restart with all migrations applied, and verify that both survive. [Existing startup tests](../AutoTest/DatabaseInitializationTests.cs)
-- Use synthetic CSV responses with reordered columns and invalid rows. Verify that names are saved, that rows with blank names are skipped, and that blank class and subclass values are saved and logged at error level. Verify that duplicate IDs, missing headers, zero valid rows, and request failures preserve the current catalog and its import record.
+- Use synthetic CSV responses with reordered columns and invalid rows. Verify that imports succeed without a `wowhead` column, that names are saved, that rows with blank names are skipped, and that blank class and subclass values are saved and logged at error level. Verify that duplicate IDs, missing required headers, zero valid rows, and request failures preserve the current catalog and its import record.
 - Verify that opening the configured activation URL displays the confirmation page without fetching the CSV, submitting the form starts the import, and an incorrect path returns `404`.
 - Test a first import, HTTP `304`, and HTTP `200` with a changed fingerprint or with identical bytes and a different, unchanged, or absent ETag. Verify the outgoing conditional header when available, that every successful import or record replacement leaves exactly one import record, and that a different ETag with identical bytes replaces only that record. Verify that HTTP `304` leaves both tables untouched.
-- Import auctions for catalogued and uncatalogued IDs. Verify that catalog replacement leaves auction entries intact and updates the optional links when a matching catalog ID is added or removed. Verify that name, class, and subclass lookup returns catalog IDs before the first auction scan.
+- Verify that name, class, and subclass lookup returns matching catalog IDs before the first auction scan. Import auctions for catalogued and uncatalogued IDs and verify that auction names cannot affect lookup results. Verify that catalog replacement leaves auction entries intact, updates the optional links when a matching catalog ID is added or removed, and excludes removed IDs from lookup even when their auctions remain stored.
