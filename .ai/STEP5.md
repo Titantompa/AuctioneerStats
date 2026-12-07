@@ -23,20 +23,20 @@ Allow users to save recurring material-to-product relationships in SQLite:
 - Create and apply an EF Core migration (`AddCraftingRecipes`).
 
 ### 2. Crafting Arbitrage Service (`Services/CraftingArbitrageService.cs`)
-Register as a scoped/transient service reusing `ArbitrageAnalyticsService` (and its UTC materialized cache `ItemHourlyStatCache`) plus `IDbContextFactory<AppDbContext>`:
+Register as a scoped or transient service. Inject `IArbitrageAnalyticsService` for UTC profiles backed by `ItemHourlyStatCache` and `IDbContextFactory<AppDbContext>` for recipe data.
 - **Recipe CRUD (`GetRecipesAsync`, `SaveRecipeAsync`, `DeleteRecipeAsync`):**
   - Enrich recipe inputs and outputs with `ItemName`, `IconName`, and `Quality` from `ItemCatalogs`.
 - **Intra-Day Dependency Analysis (`AnalyzeDependencyAsync`):**
-  - Accepts `FactionId`, `OutputItemId`, `OutputQuantity`, `VendorCostCopper`, a list of `(InputItemId, Quantity)`, `LookbackDays` (`7`, `30`, `0`), and the user's `TimeZoneInfo`.
-  - Fetches the local-timezone hourly profiles (for **All Days**, **Weekdays**, and **Weekends**) for the output item and every input ingredient using `ArbitrageAnalyticsService`.
-  - For each local hour (`0`–`23`), computes based on quantity-weighted **`P5UnitPrice`** (the realistic market-clearing buy/undercut price):
+  - Accepts `FactionId`, `OutputItemId`, `OutputQuantity`, `VendorCostCopper`, a list of `(InputItemId, Quantity)`, and `LookbackDays` (`7`, `30`, `0`).
+  - Fetches the UTC profiles for the output item and every input ingredient using `IArbitrageAnalyticsService`. The Blazor page projects the profiles into the user's **All Days**, **Weekdays**, or **Weekends** view before passing the aligned price values to the calculation.
+  - For each aligned set of price values, computes based on quantity-weighted **`P5UnitPrice`** (the realistic market-clearing buy/undercut price):
     - `TotalInputCostCopper`: $\sum (\text{InputP5UnitPrice}_h \times \text{IngredientQuantity}) + \text{VendorCostCopper}$
     - `GrossOutputRevenueCopper`: $\text{OutputP5UnitPrice}_h \times \text{OutputQuantity}$
-    - `NetOutputRevenueCopper`: `(long)Math.Round(GrossOutputRevenueCopper * 0.95)` (accounting for the 5% WoW AH cut).
-    - `SameHourNetProfitCopper`: `NetOutputRevenueCopper - TotalInputCostCopper`
+    - `NetOutputRevenueCopper` is `GrossOutputRevenueCopper × 0.95`, rounded away from zero to whole copper after the 5% auction-house cut.
+    - `SameHourNetProfitCopper` is `(GrossOutputRevenueCopper × 0.95) − TotalInputCostCopper`, rounded away from zero after subtraction. Use the same rule for the cross-hour profit estimate. [Copper amounts](CONTEXT.md#copper-amounts)
     - `MarginPercent`: profit divided by `TotalInputCostCopper` (`%`).
     - `BottleneckLiquidityUnits`: minimum available units in the latest snapshot across all required inputs (converted to max craftable output units) vs. current output supply.
-  - Also computes **Optimal Cross-Hour Strategy**: identifies the cheapest local hour to buy all inputs (`BestBuyMaterialsHour` using `P5UnitPrice`) and the highest-paying local hour to sell the crafted output (`BestSellProductHour` using `P5UnitPrice`), along with the resulting cross-hour net profit after the 5% AH cut.
+  - Also computes **Optimal Cross-Hour Strategy**: identifies the cheapest input price and highest output price using `P5UnitPrice`, along with the resulting cross-hour net profit after the 5% AH cut. The page displays the local hours corresponding to those price points.
 
 ### 3. Navigation & Crafting Arbitrage Page (`Components/Pages/Crafting.razor` at `/crafting`)
 - Add a **Crafting / Dependencies** link to the top navigation bar in `Components/Layout/MainLayout.razor`.

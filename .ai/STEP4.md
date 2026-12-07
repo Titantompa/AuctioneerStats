@@ -52,7 +52,8 @@ Create a reusable Blazor component accepting `int ItemId`, `string ItemName`, `s
 - When `LinkToAnalytics` is true, render as an interactive link to `/item/{ItemId}` with subtle hover styling.
 
 ### 5. Integrate `<WowItemBadge>` Across the UI
-Update `ArbitrageAnalyticsService` DTOs to left-join `ItemCatalogs` on `ItemId` for `IconName` and `Quality` (with safe fallback for items not yet in `ItemCatalogs`), and render `<WowItemBadge>` in:
+Update `ItemLookupService` to enrich its results from `ItemCatalogs` by `ItemId`, including `IconName`, `Quality`, and `ItemLevel`. Use fallback metadata for items without a catalog entry. Render `<WowItemBadge>` in these components.
+
 1. **`Components/Pages/Home.razor` (Arbitrage Screener table):** Replace plain text item names in each row with `<WowItemBadge Size="sm" />` paired with the `ItemType / ItemSubType` subtitle.
 2. **`Components/Pages/ItemAnalytics.razor` (Detail Page Header):** Display `<WowItemBadge Size="lg" LinkToAnalytics="false" />` prominently in the page header alongside `ItemLevel` and `ItemId`.
 
@@ -62,6 +63,6 @@ Update `ArbitrageAnalyticsService` DTOs to left-join `ItemCatalogs` on `ItemId` 
 
 ## Output Instructions
 - Provide the `dotnet ef migrations add AddItemCatalog` CLI command.
-- Provide complete code for `Data/ItemCatalog.cs`, `Services/IconCacheService.cs`, `Components/Shared/WowItemBadge.razor`, and updated sections of `Program.cs`, `AppDbContext.cs`, `AuctioneerParser.cs`, `ScanImportService.cs`, `ArbitrageAnalyticsService.cs`, `Home.razor`, and `ItemAnalytics.razor`.
+- Provide complete code for `Data/ItemCatalog.cs`, `Services/IconCacheService.cs`, `Components/Shared/WowItemBadge.razor`, and updated sections of `Program.cs`, `AppDbContext.cs`, `AuctioneerParser.cs`, `ScanImportService.cs`, `ItemLookupService.cs`, `Home.razor`, and `ItemAnalytics.razor`.
 - Output the updated `STATE.md` at the end.
 

@@ -7,10 +7,8 @@ Generate database migrations for the new entities and update `Program.cs` to reg
 
 ### Files to Create/Update
 
-1. **Migration Command** (EXECUTE)
-   ```bash
-   dotnet ef migrations add AddFactionImportedFileAuctionEntry --project Data --startup AuctioneerStats.csproj
-   ```
+1. **Database Schema Migration**
+   - Verify that app startup applies the existing `CreateAuctionSchema` migration under the [database replacement policy](CONTEXT.md#database-replacement-policy).
 
 2. **`Data/AppDbContext.cs`** (UPDATE)
    - Already exists from Step 1
@@ -37,4 +35,4 @@ After completion, output the updated `.ai/STATE.md` with:
 - List of all entities defined
 - List of all services registered
 - List of routes available
-- Migration name generated (e.g., "AddFactionImportedFileAuctionEntry")
+- Migration applied (`CreateAuctionSchema`)

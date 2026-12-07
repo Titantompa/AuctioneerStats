@@ -1,82 +1,44 @@
-# Step 3: Statistical Arbitrage Analytics — UTC Materialized Cache, Quantity-Weighted P5 & Liquidity Depth
+# Step 3 — Statistical Arbitrage Analytics
 
 ## Goal
-Build the core statistical arbitrage analytics feature: a lazy-materialized, UTC-normalized hourly statistics cache in SQLite using **quantity-weighted 5th percentile (`P5UnitPrice`)** as the primary market-clearing price, an arbitrage item screener (`/`), and an item analytics view (`/item/{ItemId}`) that renders **intra-day unit-price fluctuations (Weekday vs. Weekend in the user's local timezone)** and **liquidity depth at different price levels**.
 
-## Requirements
+Use imported auction scans to help users find items with price swings and see how much supply is available at each price. The dashboard at `/` gains a faction-aware screener alongside the existing uploader and KPI cards. The item page at `/item/{ItemId:int}` shows hourly clearing prices in the browser's timezone and liquidity from the latest scan for the selected faction and item.
 
-### 1. Materialized Cache Entity (`Data/ItemHourlyStatCache.cs` & `AppDbContext.cs`)
-Add a persistent cache table in SQLite so expensive percentile/median aggregations are computed **on-demand when first requested** and reused until a newer scan is imported:
-- **`ItemHourlyStatCache`**:
-  - `Id` (`long`, PK)
-  - `FactionId` (`int`, FK -> `Faction.Id`)
-  - `ItemId` (`int`)
-  - `LookbackDays` (`int` — `7`, `30`, or `0` for All-Time)
-  - `DayOfWeekUtc` (`int` — `0` = Sunday through `6` = Saturday, strictly UTC)
-  - `HourUtc` (`int` — `0` through `23`, strictly UTC)
-  - `SnapshotCount` (`int` — number of distinct scans observed in this UTC day/hour slot)
-  - `MinUnitPrice` (`long` — copper)
-  - `P5UnitPrice` (`long` — quantity-weighted 5th percentile unit price in copper; primary market clearing floor)
-  - `P25UnitPrice` (`long` — 25th percentile unit price in copper)
-  - `MedianUnitPrice` (`long` — 50th percentile unit price in copper)
-  - `AvgListedUnits` (`double` — average total supply per scan in this slot)
-  - `CacheVersionTimestamp` (`long` — equals `MAX(LastScannedTimestamp)` for `(FactionId)` when materialized)
-- **Indexes:**
-  - Unique composite index on `(FactionId, ItemId, LookbackDays, DayOfWeekUtc, HourUtc)`.
-- Create and apply a new EF Core migration (`AddItemHourlyStatCache`).
+## Milestones
 
-### 2. Shared WoW Currency Component (`Components/Shared/WowMoney.razor`)
-- Reusable component taking `long Copper` (supports positive and negative values) and rendering aligned (`tabular-nums`) Gold (`g`), Silver (`s`), and Copper (`c`) spans using vanilla CSS utility classes (`currency-gold`, `text-secondary`, `currency-copper`).
+Complete the milestones in order. Each file contains its implementation details and acceptance checks. Where a behavior is still open, the milestone records it under **Review Decisions**.
 
-### 3. Arbitrage Analytics Service (`Services/ArbitrageAnalyticsService.cs`)
-Register as a scoped/transient service using `IDbContextFactory<AppDbContext>`. All price calculations must normalize to **unit price** (`BuyoutPrice / Quantity`) for entries where `BuyoutPrice > 0` and `Quantity > 0`:
-- **Quantity-Weighted P5 Snapshot Calculation:**
-  - Within each scan snapshot (`LastScannedTimestamp`), sort active listings ascending by `UnitPrice` and sum `Quantity` to obtain `totalUnits`.
-  - If `totalUnits < 10`, set `P5UnitPrice = MinUnitPrice` (prevents low-stock distortion).
-  - Otherwise, accumulate `Quantity` across the sorted listings until cumulative units reach `(long)Math.Ceiling(totalUnits * 0.05)`, and record that listing's `UnitPrice` as `P5UnitPrice` (similarly compute quantity-weighted `P25UnitPrice` and `MedianUnitPrice`).
-- **Lazy UTC Materialization (`GetOrMaterializeUtcGridAsync`):**
-  - Accepts `(int factionId, int itemId, int lookbackDays)`.
-  - Checks `MAX(LastScannedTimestamp)` in `AuctionEntries` for `(factionId)` (`currentDataVersion`).
-  - Queries `ItemHourlyStatCache` for matching `(factionId, itemId, lookbackDays)`.
-  - If rows exist and `CacheVersionTimestamp == currentDataVersion`, return them immediately without touching `AuctionEntries`.
-  - Otherwise, query `AuctionEntries` in the lookback window, group by scan snapshot (`LastScannedTimestamp`), compute each snapshot's `MinUnitPrice`, `P5UnitPrice`, `P25UnitPrice`, `MedianUnitPrice`, and total units, aggregate across snapshots per `(DayOfWeekUtc, HourUtc)` slot (taking the median across snapshots in each slot, up to `7 × 24 = 168` slots), replace stale rows in `ItemHourlyStatCache` with `CacheVersionTimestamp = currentDataVersion`, and return the fresh UTC grid.
-- **Timezone Projection Helper (`ProjectToLocalTimeZone`):**
-  - Pure C# projection method taking the `168`-slot UTC grid and a `TimeZoneInfo`.
-  - Shifts each `(DayOfWeekUtc, HourUtc)` into `(LocalDayOfWeek, LocalHour)` so **Weekdays (Mon–Fri)** vs. **Weekends (Sat–Sun)** and the `00:00–23:00` hourly buckets accurately reflect the requesting user's local clock without altering the UTC cache.
-- **Item Screener (`SearchItemsAsync`):**
-  - Filter by `FactionId`, partial `ItemName`, and `ItemType` (quick filter for `"Trade Goods"`).
-  - Return matching items with latest snapshot `MinUnitPrice`, latest `TotalUnitsAvailable`, and **Intra-Day Spread %** computed from cached/materialized hourly **`P5UnitPrice`** values (`(PeakHourlyP5 - TroughHourlyP5) / TroughHourlyP5 * 100`).
-- **Liquidity at Price Levels (`GetLiquidityDepthAsync`):**
-  - Inspect the **most recent snapshot** (`MAX(LastScannedTimestamp)`) for `(FactionId, ItemId)`.
-  - Group active listings by exact `UnitPrice` (or compact price brackets if >25 distinct price points exist), sorted ascending from lowest unit price to highest.
-  - Return `UnitPrice`, `AuctionCount`, `UnitsAtLevel`, `CumulativeUnits`, `CumulativeCostCopper`, and `PercentOfTotalSupply`.
+| Milestone | Deliverable |
+| --- | --- |
+| [3.1 Snapshot and UTC slot statistics](STEP3-1.md) | Calculate quantity-weighted prices and aggregate snapshots over intervals with UTC start and end times. |
+| [3.2 SQLite cache schema](STEP3-2.md) | Add separate SQLite tables for whole-slot statistics and screener summaries. |
+| [3.3 Cache invalidation and materialization](STEP3-3.md) | Purge stale rows on import and save requested statistics on demand. |
+| [3.4 Item lookup and screener analytics](STEP3-4.md) | Find items by name or WoW category, then fetch price, supply, and spread by item ID. |
+| [3.5 Shared WoW currency display](STEP3-5.md) | Format signed copper amounts with the reusable `WowMoney` component. |
+| [3.6 Import the WoW item database](STEP3-6.md) | Refresh the item catalog on demand, keep the latest import record, and use catalog metadata for name, class, and subclass lookup. |
+| [3.7 Dashboard screener and item route](STEP3-7.md) | Add filters and sorting, and carry the selected faction to the item page. |
+| [3.8 Latest-scan liquidity](STEP3-8.md) | Show price levels, cumulative supply, and the buyout cost to reach each level. |
+| [3.9 Browser timezone and controls](STEP3-9.md) | Convert local calendar boundaries into UTC intervals and apply lookback and day-split controls. |
+| [3.10 Local price chart and buy/sell estimates](STEP3-10.md) | Chart local hourly P5 and show estimated per-unit profit after the auction-house cut. |
 
-### 4. Dashboard Arbitrage Screener (`Components/Pages/Home.razor` at `/`)
-Keep the 3 top KPI cards from Step 2, and render the interactive **Item Arbitrage Screener** (`@rendermode InteractiveServer`) when data exists:
-- Faction selector dropdown (auto-selected if only one exists).
-- Search input + quick category filter chips (`All`, `Trade Goods`, `Consumable`, `Gem`).
-- High-density vanilla CSS table (`tabular-nums`) sorted by **Intra-Day Spread %** or **Available Supply**:
-  - Item Name & SubType, Current Min Unit Price (`<WowMoney>`), Current Supply, Intra-Day P5 Low vs. High (`<WowMoney>`), and Spread % badge (green when `>= 15%`).
-  - Clicking any row navigates to `/item/{ItemId}`.
+## Shared Conventions
 
-### 5. Item Arbitrage Detail Page (`Components/Pages/ItemAnalytics.razor` at `/item/{ItemId:int}`)
-Use `@rendermode InteractiveServer` with zero-dependency inline `<svg>` charts:
-- **Browser Timezone Detection:** On `OnAfterRenderAsync(firstRender)`, detect the user's IANA timezone via a tiny JS interop call (`Intl.DateTimeFormat().resolvedOptions().timeZone`) and resolve `TimeZoneInfo.FindSystemTimeZoneById(...)` (falling back to UTC if unavailable) so hourly curves and Weekday/Weekend splits match the user's local day/time. Display the active timezone badge in the header.
-- **Controls:** Lookback selector (`7d`, `30d`, `All`) and Day Split toggle (`Compare Weekday vs. Weekend`, `All Days`, `Weekdays Only`, `Weekends Only`).
-- **Panel 1: Intra-Day Clearing Price Fluctuation (00:00–23:00 Local Time):**
-  - Responsive inline `<svg>` line/area chart plotting hourly **`P5UnitPrice`** (Weekday curve in cyan/sky, Weekend curve in warm amber `amber-400`, interactive hover tooltip showing `P5UnitPrice`, `MinUnitPrice`, and `MedianUnitPrice` formatted via `<WowMoney>` plus sample count).
-  - Callout cards for **Best Local Buy Hour** and **Best Local Sell Hour** based on **`P5UnitPrice`**, with estimated net profit after the **5% AH cut**.
-- **Panel 2: Liquidity at Price Levels (Latest Scan Order Book):**
-  - Horizontal depth bar visualization + table sorted from lowest unit price upward showing `UnitPrice`, `Stacks / Units`, `Cumulative Units & Supply %`, and `Cumulative Buyout Cost` (`<WowMoney>`).
+- **Scan data.** Scope analytics to the selected faction. Each imported file contributes a snapshot for each item with eligible listings. Place snapshots in the time series using the file's UTC scan time, which is stored as `ImportedFile.LatestScannedAt` and copied to `AuctionEntry.LastScannedTimestamp`. [Snapshot statistics](STEP3-1.md)
+- **Item lookup.** Use the current item catalog for name, class, and subclass searches and display. Include matching catalog items without auction entries. Use their item IDs to retrieve auction data for the selected faction. [WoW item database](STEP3-6.md)
+- **Prices and supply.** Use `decimal` copper amounts for calculations and whole copper at storage and display boundaries. Include listings with positive buyouts and quantities. Calculate unit prices as `BuyoutPrice / Quantity`, where `Quantity` is the number of units in a stack. The screener spread, hourly chart, and buy/sell estimates all use the quantity-weighted fifth percentile (`P5UnitPrice`) as the clearing price. [Copper amounts](CONTEXT.md#copper-amounts)
+- **Time and lookback.** Analytics support 7 days, 30 days, and all time (`0`). Build dated slots from local start and end times in the Blazor presentation layer. Assign weekday and weekend groups using the local dates and convert each boundary to UTC for analytics and caching. Use a labeled UTC fallback. [Timezone rules](CONTEXT.md#4-timezone--timestamp-handling-rule)
+- **Data access and caching.** Use `IDbContextFactory<AppDbContext>` for analytics data access. Save whole-slot statistics in `ItemTimeSlotStatCache` and screener summaries in `ScreenerSlotStatCache`. Each table is keyed by faction, item, and exact UTC bounds. Apply the same whole-slot statistics for any duration. Calculate the screener's spread from unrounded hourly prices before storing the whole-copper extrema and spread percentage. Purge affected entries when imports change their observations, including late-arriving and newer observations. Apply the cache migrations through startup under the existing [database replacement policy](CONTEXT.md#database-replacement-policy).
+- **Currency display.** Use `WowMoney` to show amounts throughout the UI in gold (`g`), silver (`s`), and copper (`c`). One silver equals 100 copper, and one gold equals 100 silver (10,000 copper). An amount of 12,345 copper displays as `1g 23s 45c`. [Step 3.5](STEP3-5.md)
+- **Presentation.** Use Interactive Server for the screener and item page, vanilla CSS with tabular figures for numeric data, and inline SVG for the chart. Preserve the dashboard uploader and per-file KPI refresh. [Step 2.5](STEP2-5.md)
 
-## Out of Scope (Do NOT Implement Yet)
-- **No Background Pre-Warming Jobs:** Cache entries must only be calculated lazily on-demand when requested by a user.
-- **No Trade Ledger / Inventory Tracking:** Do not track personal purchases or realized profit logs yet.
-- **No External Charting JS Libraries:** Render charts using clean Blazor inline `<svg>` elements.
+## Out of Scope
 
-## Output Instructions
-- Provide the `dotnet ef migrations add AddItemHourlyStatCache` CLI command.
-- Provide complete code for `Data/ItemHourlyStatCache.cs`, updated `Data/AppDbContext.cs`, `Components/Shared/WowMoney.razor`, `Services/ArbitrageAnalyticsService.cs`, and `Components/Pages/Home.razor`, `Components/Pages/ItemAnalytics.razor`.
-- Update `Program.cs` to register `ArbitrageAnalyticsService`.
-- Output the updated `STATE.md` at the end.
+- Cache pre-warming at startup, during or after imports, or through background jobs
+- Trade ledgers, inventory tracking, and records of realized profit
+- External charting libraries
 
+## Verification and State Tracking
+
+- Use small synthetic scans with hand-calculated results. Use xUnit for calculations, migrated SQLite for persistence, and the existing HTTP test host for pages backed by the database. Use browser checks for Interactive Server controls, timezone detection, navigation, and chart tooltips. [Integration test conventions](CONTEXT.md#integration-tests) · [Existing HTTP tests](../AutoTest/AuctionPageHttpTests.cs)
+- For the final walkthrough, import synthetic scans, filter the dashboard to an item, open it in the selected faction, and check its local price chart and latest-scan liquidity. Import a scan with only other items and verify that the selected item's cache is reused. Import a late snapshot within the lookback and then a newer observation for the same item and faction. After each import, verify that stale entries are purged and the next request rebuilds the requested statistics.
+- After implementing and verifying each milestone, record what was delivered in `STATE.md`. Report the migration command with the schema milestone and record the completed routes, services, and tests as they are added. [Project state](STATE.md)

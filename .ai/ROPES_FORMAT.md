@@ -36,9 +36,9 @@ Each auction entry inside `"ropes"` is a **27-element positional Lua table**
 | **12** | `QUALITY` | Integer | `1` | Item rarity (`0` = Poor, `1` = Common, `2` = Uncommon, `3` = Rare, `4` = Epic, `5` = Legendary). |
 | **13** | `CANUSE` | Boolean | `true` | `true` if usable by the scanning character; `false` otherwise. |
 | **14** | `ULEVEL` | Integer | `0` | Required character level to use the item (`0` if none). |
-| **15** | `MINBID` | Integer | `0` | Always `0` on the modern Retail-style AH API. |
+| **15** | Unused | Integer | `0` | Kept in the tuple for positional compatibility. |
 | **16** | `MININC` | Integer | `0` | Always `0` on the modern Retail-style AH API. |
-| **17** | `BUYOUT` | Integer | `9449` | **Active listing price in copper** (e.g., `9449` = `94s 49c`; for commodities/stacks, check unit vs. stack pricing behavior). |
+| **17** | `BUYOUT` | Integer | `9449` | **Active listing price in copper** (e.g., `9449` = `94s 49c`; for commodities/stacks, check unit vs. stack pricing behavior). A value of `0` means the listing has no buyout. |
 | **18** | `CURBID` | Integer | `0` | Always `0` on the modern Retail-style AH API. |
 | **19** | `AMHIGH` | Boolean | `false` | Always `false` on the modern Retail-style AH API. |
 | **20** | `SELLER` | String | `""` | Empty string `""` (the modern AH API does not expose seller names). |

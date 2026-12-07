@@ -25,9 +25,9 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>` a
   - `UpdateNoteAsync(int favoriteId, string? notes)`
   - `RemoveFavoriteAsync(int favoriteId)`
 - **Outlier-Resistant, Volatility-Aware Peak & Trough Detection (`GetFavoritesWithTimingAsync`):**
-  - Accepts `int factionId`, `TimeZoneInfo userTimeZone`, `int lookbackDays = 30`.
+  - Accepts `int factionId` and `int lookbackDays = 30`.
   - Loads all `FavoriteItems` for `(factionId)` joined with `ItemCatalogs` (`ItemName`, `IconName`, `Quality`, `ItemType`, `ItemSubType`) and latest snapshot `MinUnitPrice` & `TotalUnitsAvailable`.
-  - Uses `ArbitrageAnalyticsService` to project the 24-hour local-timezone price curve (matching the user's current local day type: Weekday vs. Weekend) using hourly quantity-weighted **`P5UnitPrice`** (the true market-clearing price).
+  - Loads the UTC **`P5UnitPrice`** grid through `ArbitrageAnalyticsService`. The Blazor presentation layer projects the grid to the user's timezone, selects the current weekday or weekend profile, and passes its price and sample-count values to the peak/trough calculation.
   - **Step A — Cross-Hour Outlier Stripping (Modified Z-Score / MAD):**
     - Across all populated hours in the 24-hour **`P5UnitPrice`** curve, compute the daily median clearing price ($\tilde{P}$) and **Median Absolute Deviation** ($\text{MAD} = \text{median}(|P_{5,h} - \tilde{P}|)$).
     - Winsorize (clamp) isolated single-hour outliers where $|P_{5,h} - \tilde{P}| > 3.5 \times \text{MAD}$ (especially when `SnapshotCount < 3`) to $\tilde{P} \pm 3.5 \times \text{MAD}$ so fluke scans do not create false peaks or troughs.
@@ -38,8 +38,8 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>` a
     - **Buy Troughs:** Hours that are local minima on the smoothed circular 24h curve AND satisfy `hourP5Price <= dailyMedian - prominenceThreshold`.
     - **Sell Peaks:** Hours that are local maxima on the smoothed circular 24h curve AND satisfy `hourP5Price >= dailyMedian + prominenceThreshold`.
     - **Low-Volatility Fallback:** If no hours clear `prominenceThreshold`, select the global minimum `P5UnitPrice` hour as the single buy window and global maximum `P5UnitPrice` hour as the single sell window (marking `IsLowVolatility = true`).
-  - **Step C — Next Upcoming Window Selection:**
-    - Compare detected troughs/peaks against the user's **current local time** (`TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, userTimeZone)`):
+  - **Step C — Next Upcoming Window Selection in Blazor:**
+    - In the presentation layer, compare the projected troughs/peaks against the user's current local time (`TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, userTimeZone)`):
       - Set **`NextBuyWindow`**: the current hour if inside a buy trough (`IsBuyWindowNow = true`), otherwise the soonest upcoming local buy trough hour (wrapping to the next day if needed), with expected `<WowMoney>` `P5UnitPrice` and countdown (`"Now"` or `"in Xh"`).
       - Set **`NextSellWindow`**: the current hour if inside a sell peak (`IsSellWindowNow = true`), otherwise the soonest upcoming local sell peak hour, with expected `<WowMoney>` `P5UnitPrice` and net profit estimate after the **5% AH cut**.
 

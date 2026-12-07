@@ -12,7 +12,7 @@
 - **Target Environment:** Bare-metal Linux server managed as a `systemd` service.
 - **Systemd Integration:** Include `Microsoft.Extensions.Hosting.Systemd` and call `.UseSystemd()` on the host builder so `systemd` lifecycle notifications (`sd_notify`) and journald logging work natively.
 - **Reverse Proxy:** Runs behind a reverse proxy (Caddy or Nginx). Configure `ForwardedHeadersOptions` (`XForwardedFor` and `XForwardedProto`) and ensure WebSockets are supported for Blazor Interactive Server SignalR circuits.
-- **Data Persistence Paths:** Store the SQLite database file (`.db`), Data Protection keys (`PersistKeysToFileSystem`), and any uploaded files in a configurable data directory (e.g., `/var/lib/<appname>/` in production, `./data/` in development) so app binary updates never wipe user data.
+- **Data Persistence Paths:** Store the SQLite database file (`.db`), Data Protection keys (`PersistKeysToFileSystem`), and any uploaded files in a configurable data directory (e.g., `/var/lib/<appname>/` in production, `./data/` in development) outside the application binaries.
 - **SQLite Concurrency:** Enable Write-Ahead Logging (`PRAGMA journal_mode=WAL;`) on startup to prevent database lock errors during concurrent reads/writes.
 - **Zero Cloud Dependencies:** No Azure, AWS, or external SaaS dependencies. Use local file storage, SQLite, and `IMemoryCache`.
 
@@ -20,15 +20,49 @@
 - **Entry Point:** Modern top-level statements in `Program.cs` (no `Startup.cs`).
 - **Dependency Injection:** Use C# primary constructors for services, components, and endpoints.
 - **Async & Cancellation:** Use `async`/`await` for all I/O and database calls, passing `CancellationToken` where applicable.
-- **Database Migrations:** Apply EF Core migrations automatically on startup (or via a CLI flag `--migrate`) to simplify single-binary deployments on Linux.
+- **Error Messages:** Write technically descriptive exception messages that identify what failed and provide relevant context for debugging. Translate exceptions into appropriate user-facing messages in the presentation layer.
+
+### Copper Amounts
+
+- Store monetary amounts as integer copper. When a calculation produces a whole-copper result, round any fractional amount away from zero. Use the ceiling for positive amounts and the floor for negative amounts. For example, `1.1` copper becomes `2` and `-1.1` becomes `-2`. Whole-copper amounts stay the same.
+- Use `decimal` copper amounts for monetary calculations, including intermediate results. Round to whole copper at the storage or display boundary. Use the unrounded values for further calculations.
+- Display monetary amounts in the UI with `WowMoney` as gold (`g`), silver (`s`), and copper (`c`). One silver equals 100 copper, and one gold equals 100 silver (10,000 copper). For example, 12,345 copper displays as `1g 23s 45c`. Use a single leading minus sign for negative amounts. [WoW currency display](STEP3-5.md)
+
+### Auction Scan History
+
+- Each imported file represents a view of the auction house at its UTC scan time. `ImportedFile.LatestScannedAt` stores that time, and `AuctionEntry.LastScannedTimestamp` copies it onto each listing in the file. `AuctionEntry.ScannedTimestamp` records when the individual listing was scanned.
+- For price and supply statistics, each import contributes one snapshot per faction and item with eligible listings. Use `ImportedFileId` to identify the snapshot and the file's scan time to place it in the time series. A WoW auction that appears in multiple imports contributes to each import's snapshot. Distinct imports at the same scan time count separately.
+- UTC slots include their start and exclude their end. A scan on a shared boundary belongs to the slot that starts at that time. [Snapshot and UTC slot statistics](STEP3-1.md)
+
+### Median Across Observations
+
+- Sort the observations by the value being aggregated. For an odd count, use the middle value.
+- For an even count, use the two middle values. When both observations have positive underlying quantities, use those quantities as weights. For middle values `a` and `b` with quantities `qa` and `qb`, calculate `(a × qa + b × qb) / (qa + qb)`. When either observation lacks a positive quantity, use the arithmetic mean `(a + b) / 2`.
+- Apply the whole-copper rounding rule when storing or displaying a monetary median.
+
+### Integration Tests
+
+- Add or update automated integration tests in `AutoTest` whenever a step adds or changes behavior that spans HTTP and the database. Start the real app with `WebApplicationFactory<Program>` and send requests through its in-process `TestServer` client. Assert observable responses and persisted outcomes relevant to the change.
+- Use the real SQLite provider with foreign keys enabled and apply the application's EF Core migrations. Give each test a uniquely named, shared in-memory database and keep one connection open for the test's lifetime so the app can create its own `DbContext` instances.
+- Keep Data Protection keys in memory. Use small synthetic inputs and the app's registered services to prepare data when the workflow has no HTTP endpoint. Reuse the test host setup from [AuctionPageHttpTests.cs](../AutoTest/AuctionPageHttpTests.cs) as the suite grows.
+- Use file-backed integration tests for database replacement and WAL. Use browser tests for behavior that depends on Blazor interactivity or JavaScript.
+
+### Database Replacement Policy
+
+- Include an EF Core migration in every step that changes the SQLite schema. Apply the migrations through app startup.
+- Until the project explicitly switches to data-preserving migrations, a pending migration at startup replaces the entire configured SQLite database and applies the current schema to the fresh database. A startup with all migrations applied preserves existing data. The replacement is limited to SQLite. Data Protection keys and any separately stored files stay in place.
+- Switch to data-preserving migrations only after an explicit project decision to retain existing database data.
 
 ## 4. Timezone & Timestamp Handling Rule
-**All timestamps stored in database must be `DateTime` or `DateTimeOffset`, never Unix epoch integers.**
-- Parse Unix epoch seconds from source Lua files (e.g., Auctioneer save data) using `DateTimeOffset.FromUnixTimeSeconds(unixTimestamp).Utc.DateTime` for database storage
-- Store all `DateTime` values as UTC (not `Kind = Local`)
-- SQLite stores `DateTime` with `.Kind` metadata; use `DateTime.UtcNow` or `DateTimeOffset.UtcNow` in services
-- Convert timestamps to browser-local time only in Blazor UI presentation layer using `DateTime.SpecifyKind(value, TimeZoneInfo.FindSystemTimeZoneById(userTimezone)).ToLocalTime()`
-- Never use `DateTime.Now` in business logic - always use UTC-aware methods
+
+**UTC is the only timezone permitted in the database. Every stored date and time value must be UTC, including date and time components stored separately. Use UTC throughout the app and convert to the user's local timezone only in the Blazor presentation layer.**
+
+- Use `DateTime.UtcNow` or `DateTimeOffset.UtcNow` for the current instant. Keep comparisons, calculations, service results, and cached values in UTC.
+- Convert Lua epoch seconds at the parsing boundary with `DateTimeOffset.FromUnixTimeSeconds(unixTimestamp)`. Use `.UtcDateTime` when the destination type is `DateTime`.
+- Normalize incoming values to UTC before writing them. Persist `DateTime` values with `Kind == DateTimeKind.Utc` and `DateTimeOffset` values with `Offset == TimeSpan.Zero`.
+- Set `Kind` to `DateTimeKind.Utc` for every `DateTime` materialized from SQLite. Use an EF Core read converter with `DateTime.SpecifyKind(value, DateTimeKind.Utc)` to restore the UTC metadata without changing the stored value.
+- In Blazor, resolve the browser's timezone ID from `Intl.DateTimeFormat().resolvedOptions().timeZone`. Convert for display with `TimeZoneInfo.ConvertTimeFromUtc(utcValue, userTimeZone)` for a UTC `DateTime` or `TimeZoneInfo.ConvertTime(utcValue, userTimeZone)` for a `DateTimeOffset`. Use `TimeZoneInfo.Utc` until the browser timezone is available or if it cannot be resolved, and label the displayed fallback as UTC.
+- When a user selects a local calendar interval, convert its start and end separately to UTC in the presentation layer before requesting data. Use the timezone rules applicable to each boundary's date.
 
 ## 5. Database Access Patterns
 - **Blazor Data Access:** Inject `IDbContextFactory<AppDbContext>` (never scoped `DbContext` directly) inside Interactive Blazor components to avoid concurrency and circuit lifetime issues.
@@ -44,35 +78,18 @@ Organize into two projects, and by feature to keep files discoverable and minimi
   - `/Data` – `AppDbContext.cs`, entity models, and `/Migrations`
   - `/Services` – Business logic, background workers (`BackgroundService`), and data access services
   - `/wwwroot` – Static assets (CSS, JS, favicons)
-- `/AuctioneerStats.Test` - Project with automated tests, references `AuctioneerStats`
+- `/AutoTest` - Project with automated tests, references `AuctioneerStats`
 
-## 7. Layout Architecture (Critical Rule)
+## 7. Layout Architecture
 
-**Blazor Web App layout inheritance is explicit, not automatic.** Unlike Blazor Server where every page automatically wraps in a shared layout, **Blazor Web App requires pages to explicitly opt-in** to a shared layout by adding `@inherits LayoutComponentBase` at the top of each `.razor` file that should use `MainLayout`.
+Apply `MainLayout` to routed pages through the `RouteView` in `Components/Routes.razor`.
 
-The rendering flow is:
-```
-App.razor (defines <Routes> and routes) 
-  → MainLayout.razor (shared shell: navbar, footer, status pill)
-    → @Body (content from page component)
-      → Home.razor content (KPI cards, upload CTA, etc.)
-```
-
-**Key Rules:**
-1. **Explicit Inheritance Required**: Add `@inherits LayoutComponentBase` to any page that should render inside `MainLayout`. Without this, the page renders in a minimal wrapper without navbar/footer.
-2. **Using Directive (Optional)**: Also add `@using YourApp.Components.Layout` for clarity (not strictly required since `@inherits` brings the namespace).
-3. **Per-Page Opt-In**: The scaffolding creates pages without layouts by default. Always check and update each new page when you create it.
-4. **MainLayout Always Has @Body**: `MainLayout.razor` should never change its structure — it must always render the navbar, footer/status pill, and `@Body`.
-
-**Example of correct layout wiring:**
 ```razor
-@page "/"
-@inherits LayoutComponentBase  // <-- This is essential for Blazor Web App
-
-<div>...</div>
+<RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
 ```
 
-**Why this matters:** Without explicit layout inheritance, your pages will appear broken (no navbar, no brand, missing global styles) — even though the layout files exist and are correct. This is a common pitfall when working with Blazor Web App templates.
+- Define the shared layout in `Components/Layout/MainLayout.razor` with `@inherits LayoutComponentBase` and render the routed page through `@Body` inside the shared shell.
+- Routable pages use the router default through their `@page` directive. A page that needs a different layout can use `@layout` to name it.
 
 ## 8. AI Execution Rules
 - **Step Order:** Steps must be completed sequentially (Step 1 → Step 2 → ... → Step 8). Do not implement Step N+1 features until Step N is complete and `STATE.md` reflects the new state.
