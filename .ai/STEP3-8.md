@@ -8,22 +8,20 @@ Show how many units are available at successive price levels and what it costs t
 
 ### `GetLiquidityDepthAsync`
 
-- Add `GetLiquidityDepthAsync` to `IArbitrageAnalyticsService` and implement it in `ArbitrageAnalyticsService`. Select the latest imported snapshot by the file's UTC scan time (`AuctionEntry.LastScannedTimestamp`) for the selected `(FactionId, ItemId)` and apply the listing and unit-price rules from [Step 3.1](STEP3-1.md).
-- Group by unrounded decimal unit price through 25 distinct prices. Compact more than 25 prices into ascending price brackets, preserving counts and cost totals. Convert prices to whole copper for display.
-- Return `UnitPrice`, `AuctionCount`, `UnitsAtLevel`, `CumulativeUnits`, `CumulativeCostCopper`, and `PercentOfTotalSupply` for each level. The percentage is the cumulative units divided by the total listed units for the snapshot.
+- Add `GetLiquidityDepthAsync` to `IArbitrageAnalyticsService` and implement it in `ArbitrageAnalyticsService`. Select the most recent imported snapshot with eligible listings for the selected `(FactionId, ItemId)`. Order by the file's UTC scan time (`AuctionEntry.LastScannedTimestamp`), with the highest `ImportedFileId` breaking ties. Newer imports without eligible listings for the selected faction and item leave the last observed depth available. Apply the listing and decimal unit-price rules from [Step 3.1](STEP3-1.md).
+- For up to 25 distinct unrounded decimal unit prices, return one level per price in ascending order. For more than 25 prices, calculate P5 and P95 using the quantity-weighted rank rule from Step 3.1. Use the lowest observed price strictly above P5 as the lower bound and the highest observed price strictly below P95 as the upper bound. If either bound is missing or the lower bound meets or exceeds the upper bound, use the full observed price range.
+- Divide the resulting range into 25 equal-width price brackets. For bracket assignment, clamp prices below the lower bound to that bound and prices above the upper bound to that bound. Assign an internal boundary price to the higher bracket and include the upper bound in the final bracket. Return occupied brackets in ascending order. Each stack contributes its original quantity and full buyout to its bracket, including stacks folded into the end brackets.
+- Return `UnitPrice`, `AuctionCount`, `UnitsAtLevel`, `CumulativeUnits`, `CumulativeCostCopper`, and `PercentOfTotalSupply` for each level. For a bracket, also return its lowest original unit price and use its highest original unit price as `UnitPrice`. Calculate cumulative cost by summing the original stack buyouts through the level. The percentage is the cumulative units divided by the total listed units for the snapshot. Keep decimal unit prices unrounded through grouping, bracket assignment, and service results.
 
 ### `Components/Pages/ItemAnalytics.razor`
 
-- Render a horizontal depth bar visualization and a table in ascending price order. Show the unit price, stacks and units, cumulative units and supply percentage, and cumulative buyout cost. Use `WowMoney` for copper amounts.
-- Show an empty state when the selected latest snapshot has no eligible listings. Keep the panel tied to the latest snapshot when the price-history lookback changes in [Step 3.9](STEP3-9.md).
+- Render a horizontal depth bar visualization and a table in ascending price order. Show the unit price or the range of original unit prices in a bracket, stacks and units, cumulative units and supply percentage, and cumulative buyout cost. Round fractional prices to whole copper only for display using the [copper rounding rule](CONTEXT.md#copper-amounts), and use `WowMoney` for copper amounts.
+- Show an empty state when no imported snapshot contains eligible listings for the selected faction and item. Keep the panel tied to the most recent snapshot with eligible listings when the price-history lookback changes in [Step 3.9](STEP3-9.md).
 
 ## Acceptance Checks
 
 - Seed two snapshots for the same item and rows for another faction. In the selected latest snapshot, use stacks of one unit at 10 copper, two units at 10 copper each, and two units at 20 copper each. Verify two price levels, cumulative units of 3 and 5, costs of 30 and 70 copper, and cumulative supply of 60% and 100%.
-- Test exactly 25 and 26 distinct prices. Verify the threshold, ascending order, and that compaction preserves total stacks, units, and final cost. Cover a snapshot with no eligible listings.
+- Verify that a newer scan that omits the item or has only ineligible listings leaves the preceding depth available. Verify the tie-break for matching scan times and the empty state when no eligible snapshot exists.
+- Test exactly 25 and 26 distinct prices. Verify the threshold, ascending order, equal bracket widths, assignment at internal boundaries, and that compaction preserves total stacks, units, and final cost. Include unequal stack quantities that distinguish the weighted P5 and P95 from percentiles based on distinct prices. Verify outlier assignment at both ends and fallback when the bounds meet, cross, or cannot be found.
+- Verify that fractional unit prices stay distinct through grouping and that cumulative cost reflects original stack buyouts even when display rounding changes a unit price.
 - Issue an HTTP request to the populated item route and check the displayed depth data. In a browser, verify that the bars align with the table's cumulative supply values.
-
-## Review Decisions
-
-- Specify how to form and label compacted brackets, including which price to show for a bracket with multiple levels.
-- Confirm whether cumulative buyout cost should sum the original stack buyouts. This preserves the actual cost when a normalized unit price is rounded.
