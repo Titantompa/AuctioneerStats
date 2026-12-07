@@ -18,6 +18,103 @@ public sealed class ArbitrageAnalyticsServiceTests
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(15);
 
     [Fact]
+    public async Task LiquidityUsesLatestEligibleItemAndFactionSnapshot()
+    {
+        await using var app = new InMemoryAuctionApp();
+        await using var scope = app.Services.CreateAsyncScope();
+        var (analytics, importer, database) = ResolveServices(scope);
+        await using var db = database;
+        await ImportAsync(importer, Utc(1), 200);
+        await ImportAsync(importer, Utc(2), 300);
+        await ImportListingsAsync(importer, Utc(2), "_Alliance", [(ItemId, 10, 1), (ItemId, 20, 2), (ItemId, 40, 2)]);
+        await ImportAsync(importer, Utc(3), 400, quantity: 0);
+        await ImportAsync(importer, Utc(4), 500, itemId: ItemId + 1);
+        await ImportAsync(importer, Utc(5), 600, faction: "_Horde");
+        await ImportAsync(importer, Utc(6), -1, itemId: ItemId + 2);
+
+        var alliance = await AllianceIdAsync(db);
+        Assert.Equal(
+            [new LiquidityDepthLevel(10, 10, 2, 3, 3, 30, 60), new LiquidityDepthLevel(20, 20, 1, 2, 5, 70, 100)],
+            await analytics.GetLiquidityDepthAsync(alliance, ItemId));
+        Assert.Empty(await analytics.GetLiquidityDepthAsync(alliance, ItemId + 2));
+    }
+
+    [Fact]
+    public async Task LiquidityKeepsFractionalPricesAndOriginalBuyoutCosts()
+    {
+        await using var app = new InMemoryAuctionApp();
+        await using var scope = app.Services.CreateAsyncScope();
+        var (analytics, importer, database) = ResolveServices(scope);
+        await using var db = database;
+        await ImportListingsAsync(importer, Utc(1), "_Alliance", [(ItemId, 4, 3), (ItemId, 5, 3)]);
+
+        var levels = await analytics.GetLiquidityDepthAsync(await AllianceIdAsync(db), ItemId);
+        Assert.Equal(
+            [new LiquidityDepthLevel(4m / 3m, 4m / 3m, 1, 3, 3, 4, 50),
+             new LiquidityDepthLevel(5m / 3m, 5m / 3m, 1, 3, 6, 9, 100)], levels);
+    }
+
+    [Fact]
+    public async Task LiquidityUsesEqualPriceBracketsAboveTwentyFiveDistinctPrices()
+    {
+        await using var app = new InMemoryAuctionApp();
+        await using var scope = app.Services.CreateAsyncScope();
+        var (analytics, importer, database) = ResolveServices(scope);
+        await using var db = database;
+        var prices = Enumerable.Range(1, 23).Concat([27, 28, 30]);
+        var stacks = prices.Select(price =>
+        {
+            var quantity = price is 2 or 30 ? 20 : 1;
+            return (ItemId, Buyout: (long)price * quantity, Quantity: quantity);
+        }).ToArray();
+        await ImportListingsAsync(importer, Utc(1), "_Alliance", stacks[..25]);
+        var alliance = await AllianceIdAsync(db);
+        var exact = await analytics.GetLiquidityDepthAsync(alliance, ItemId);
+        Assert.Equal(25, exact.Count);
+        Assert.All(exact, level => Assert.Equal(level.UnitPrice, level.LowestUnitPrice));
+
+        await ImportListingsAsync(importer, Utc(2), "_Alliance", stacks);
+        var compacted = await analytics.GetLiquidityDepthAsync(alliance, ItemId);
+        // Weighted P5 and P95 are 2 and 30. The inner bounds are 3 and 28, yielding 1-copper brackets.
+        Assert.Equal(new[] { 3m }.Concat(Enumerable.Range(4, 20).Select(price => (decimal)price)).Append(30m),
+            compacted.Select(level => level.UnitPrice));
+        Assert.Equal(1, compacted[0].LowestUnitPrice);
+        Assert.Equal(27, compacted[^1].LowestUnitPrice);
+        Assert.Equal(3, compacted[0].AuctionCount);
+        Assert.Equal(3, compacted[^1].AuctionCount);
+        Assert.Equal(stacks.Length, compacted.Sum(level => level.AuctionCount));
+        Assert.Equal(stacks.Sum(stack => stack.Quantity), compacted[^1].CumulativeUnits);
+        Assert.Equal(stacks.Sum(stack => stack.Buyout), compacted[^1].CumulativeCostCopper);
+        Assert.Equal(100, compacted[^1].PercentOfTotalSupply);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(26, false)]
+    [InlineData(13, false)]
+    [InlineData(13, true)]
+    public async Task LiquidityFallsBackToFullPriceRangeWhenInnerBoundsAreUnusable(int peak, bool addShoulders)
+    {
+        await using var app = new InMemoryAuctionApp();
+        await using var scope = app.Services.CreateAsyncScope();
+        var (analytics, importer, database) = ResolveServices(scope);
+        await using var db = database;
+        var stacks = Enumerable.Range(1, 26).Select(price =>
+        {
+            var quantity = price == peak ? 1_000 : addShoulders && Math.Abs(price - peak) == 1 ? 100 : 1;
+            return (ItemId, Buyout: (long)price * quantity, Quantity: quantity);
+        }).ToArray();
+        await ImportListingsAsync(importer, Utc(1), "_Alliance", stacks);
+
+        var levels = await analytics.GetLiquidityDepthAsync(await AllianceIdAsync(db), ItemId);
+        Assert.Equal(25, levels.Count);
+        Assert.Equal(1, levels[0].UnitPrice);
+        Assert.Equal(25, levels[^1].LowestUnitPrice);
+        Assert.Equal(26, levels[^1].UnitPrice);
+        Assert.Equal(stacks.Sum(stack => stack.Buyout), levels[^1].CumulativeCostCopper);
+    }
+
+    [Fact]
     public async Task ItemStatsUseLatestEligibleItemSnapshotAndSevenDaySummary()
     {
         await using var app = new InMemoryAuctionApp();
@@ -328,7 +425,7 @@ public sealed class ArbitrageAnalyticsServiceTests
         int itemId = ItemId, string faction = "_Alliance", Func<ScanImportProgress, Task>? reportProgress = null) =>
         ImportListingsAsync(importer, scanTime, faction, [(itemId, buyout, quantity)], reportProgress);
 
-    private static async Task ImportListingsAsync(IScanImportService importer, DateTime scanTime, string faction,
+    internal static async Task ImportListingsAsync(IScanImportService importer, DateTime scanTime, string faction,
         IReadOnlyList<(int ItemId, long Buyout, int Quantity)> listings, Func<ScanImportProgress, Task>? reportProgress = null)
     {
         var timestamp = new DateTimeOffset(scanTime).ToUnixTimeSeconds();

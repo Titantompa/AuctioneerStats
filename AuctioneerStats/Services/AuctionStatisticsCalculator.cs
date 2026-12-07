@@ -46,13 +46,63 @@ public static class AuctionStatisticsCalculator
     internal static decimal CalculateP5Median(IEnumerable<AuctionSnapshotStatistics> snapshots) =>
         CalculateMedian(snapshots, snapshot => snapshot.P5UnitPrice);
 
+    internal static IReadOnlyList<LiquidityDepthLevel> CalculateLiquidityDepth(
+        IEnumerable<(long BuyoutPrice, int Quantity)> eligibleStacks, int maxLevels)
+    {
+        var prices = eligibleStacks.GroupBy(stack => (decimal)stack.BuyoutPrice / stack.Quantity)
+            .Select(group => (UnitPrice: group.Key, AuctionCount: group.Count(),
+                Units: group.Sum(stack => (long)stack.Quantity), Cost: group.Sum(stack => (decimal)stack.BuyoutPrice)))
+            .OrderBy(level => level.UnitPrice).ToArray();
+        if (prices.Length == 0)
+        {
+            return [];
+        }
+
+        var totalUnits = prices.Sum(level => level.Units);
+        var lower = prices[0].UnitPrice;
+        var upper = prices[^1].UnitPrice;
+        if (prices.Length > maxLevels)
+        {
+            var quantities = prices.Select(level => (level.UnitPrice, level.Units));
+            var p5 = FindPriceAtRank(quantities, (long)decimal.Ceiling(totalUnits * 0.05m));
+            var p95 = FindPriceAtRank(quantities, (long)decimal.Ceiling(totalUnits * 0.95m));
+            // These sentinel bounds also cover a missing price strictly inside either percentile.
+            var innerLower = prices.FirstOrDefault(level => level.UnitPrice > p5, prices[^1]).UnitPrice;
+            var innerUpper = prices.LastOrDefault(level => level.UnitPrice < p95, prices[0]).UnitPrice;
+            if (innerLower < innerUpper)
+            {
+                lower = innerLower;
+                upper = innerUpper;
+            }
+        }
+
+        var brackets = prices.GroupBy(level => prices.Length <= maxLevels
+            ? level.UnitPrice
+            : Math.Min(maxLevels - 1, decimal.Floor((Math.Clamp(level.UnitPrice, lower, upper) - lower)
+                * maxLevels / (upper - lower))));
+        var results = new List<LiquidityDepthLevel>();
+        long cumulativeUnits = 0;
+        decimal cumulativeCost = 0;
+        foreach (var bracket in brackets)
+        {
+            var units = bracket.Sum(level => level.Units);
+            cumulativeUnits += units;
+            cumulativeCost += bracket.Sum(level => level.Cost);
+            results.Add(new LiquidityDepthLevel(bracket.Last().UnitPrice, bracket.First().UnitPrice,
+                bracket.Sum(level => level.AuctionCount), units, cumulativeUnits, cumulativeCost,
+                cumulativeUnits * 100m / totalUnits));
+        }
+
+        return results;
+    }
+
     private static AuctionSnapshotStatistics CalculateSnapshot(IGrouping<int, AuctionEntry> fileListings)
     {
         var stacks = fileListings
-            .Select(listing => (UnitPrice: (decimal)listing.BuyoutPrice / listing.Quantity, listing.Quantity))
+            .Select(listing => (UnitPrice: (decimal)listing.BuyoutPrice / listing.Quantity, Quantity: (long)listing.Quantity))
             .OrderBy(stack => stack.UnitPrice)
             .ToArray();
-        var totalUnits = stacks.Sum(stack => (long)stack.Quantity);
+        var totalUnits = stacks.Sum(stack => stack.Quantity);
         var minUnitPrice = stacks[0].UnitPrice;
 
         return new AuctionSnapshotStatistics(
@@ -65,7 +115,7 @@ public static class AuctionStatisticsCalculator
             totalUnits);
     }
 
-    private static decimal FindPriceAtRank((decimal UnitPrice, int Quantity)[] stacks, long rank)
+    private static decimal FindPriceAtRank(IEnumerable<(decimal UnitPrice, long Quantity)> stacks, long rank)
     {
         long cumulativeUnits = 0;
         foreach (var stack in stacks)

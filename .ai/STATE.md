@@ -16,12 +16,14 @@
 - Completed [Step 3.5](STEP3-5.md) with the shared `WowMoney` component and dark-theme currency styles.
 - Completed [Step 3.6](STEP3-6.md) with manual WoW item catalog imports, HTTP revalidation, auction links, and catalog-backed item lookup.
 - Implemented [Step 3.7](STEP3-7.md) with a faction-aware dashboard screener, catalog-backed filters, per-item analytics route, and per-file upload history refresh.
+- Implemented [Step 3.8](STEP3-8.md) with item liquidity depth from the latest eligible faction snapshot. Automated coverage includes the rendered item route and its bar widths. Visual browser verification remains pending.
 - The .NET 10 solution builds and the app starts in Development.
 - Routed pages use static server rendering by default. The dashboard, upload page, shared scan uploader, and latest scan badge use Interactive Server rendering.
 
 ## 2. Configuration
 
 - `Storage:DataDirectory` defaults to `/var/lib/auctionstats` in Production and `./data` in Development. Relative paths resolve from the app's content root.
+- `LiquidityDepth:MaxLevels` defaults to 25 in `appsettings.json`. It must be a positive integer and controls both the distinct-price threshold and the number of brackets used above that threshold. Changes take effect after restart.
 - `ItemDatabase:ImportPath` enables the private catalog import page. Both base and Development app settings supply the same path. `ItemDatabase__ImportPath` can override it at deployment with an operator-only path. Share the HTTPS URL directly with operators and exclude it from any reverse-proxy access logs.
 - `Logging:LogLevel:Default` is `Information` and `Logging:LogLevel:Microsoft.AspNetCore` is `Warning`.
 - `AllowedHosts` is `*`.
@@ -51,6 +53,7 @@
 - `IItemLookupService` resolves to `ItemLookupService` (scoped). It filters the current catalog by case-insensitive literal name substring and exact class and subclass labels, including catalog items without auctions. A subclass requires its parent class. Each result carries the catalog labels and a Wowhead URL generated from its item ID. The selected faction is used when requesting auction statistics.
 - `IArbitrageAnalyticsService` resolves to `ArbitrageAnalyticsService` (scoped). It materializes whole-slot statistics and screener summaries in their separate caches on request. It accepts exact UTC bounds and resolves screener durations from the selected item's eligible snapshots, including aligned 24-hour, 7-day, and 30-day windows and all-time bounds. The screener groups included snapshots by UTC clock hour and calculates spread from unrounded hourly P5 values. Empty results create no rows. SQLite write transactions serialize materialization with imports.
 - The single-item and batch `GetItemStatsAsync` overloads return the latest eligible snapshot's decimal minimum unit price and total available units with the cached 7-day UTC screener summary. A newer scan without eligible listings for the item leaves its last observed price and supply available. The highest `ImportedFileId` breaks ties for the current snapshot. The batch reads snapshots and materializes missing summaries in one SQLite transaction and sends each item ID list as a single parameter to stay within SQLite's variable limit.
+- `GetLiquidityDepthAsync` reads the most recent eligible snapshot for the faction and item, using the highest `ImportedFileId` to break UTC scan-time ties. It groups by decimal unit price up to the configured depth limit, then uses that many equal-width brackets with bounds just inside the quantity-weighted P5 and P95. It folds outliers into the end brackets, falls back to the full price range when the bounds are unusable, and sums original stack buyouts for cumulative cost.
 - The scoped `ScanUploadUpdates` service notifies the dashboard and shared header after each file finishes. The upload history still refreshes after the batch.
 - Data Protection stores its keys in `{DataDirectory}/keys`.
 - The host integrates with systemd and processes `X-Forwarded-For` and `X-Forwarded-Proto` from trusted proxies.
@@ -61,6 +64,7 @@
 - The dashboard screener starts on Alliance, offers saved-auction factions, searches catalog items by partial name, batches faction-specific analytics, retains catalog-only rows, and sorts by spread or supply. Item links carry their faction.
 - Dashboard controls apply changes live after Blazor connects, with a short delay while typing and feedback while results load. With a blank or whitespace-only name search, the screener prompts for an item name and skips catalog lookup and statistics.
 - `/item/{ItemId:int}` (`ItemAnalytics.razor`) resolves current catalog items, selects an available faction when appropriate, and shows catalog details and a Wowhead link even without matching auction data.
+- The item route shows liquidity depth as a price-ordered table with horizontal bars for cumulative supply, original unit price ranges for occupied brackets, and cumulative buyout cost. Unit prices are rounded to whole copper at display. The panel shows an empty state when the selected faction and item have no eligible snapshot.
 - The shared header displays the maximum `AuctionEntries.ScannedTimestamp` in the browser timezone, with a labeled UTC fallback and `Never` for an empty database.
 - `/upload` (`Upload.razor`) shows the same uploader and refreshes the ten most recent import attempts after each completed file and batch. History includes success/failure outcome.
 - The configured private catalog import path shows a `noindex` confirmation page on GET. Submitting the form removes the import button and shows an indeterminate progress bar with the shared scan-import styling. The page blocks repeat submissions while the antiforgery-protected POST runs and displays its outcome when it finishes. The path is matched by middleware and omitted from the endpoint catalog and navigation.
@@ -84,5 +88,6 @@
 - `AutoTest/ItemDatabaseImportTests.cs` uses the checked-in CSV sample and mock HTTP responses to verify field mapping, validation, rollback, conditional requests, serialized revalidation, and private activation with antiforgery. It verifies that catalog replacement relinks auctions and removes obsolete items from lookup.
 - `AutoTest/AuctionPageHttpTests.cs` starts the app with `WebApplicationFactory`, migrated SQLite in memory, and an in-memory Data Protection key repository. It verifies the server-rendered dashboard and upload page with an empty database and after importing synthetic Lua streams through the registered import service. It also verifies name search before the first scan, blank searches, faction selection, and both sort orders through dashboard query parameters.
 - `AutoTest/WowMoneyTests.cs` renders the Blazor component and checks zero, negative amounts, denomination transitions, both `long` endpoints, and the CSS classes on the amount and denomination spans.
+- Step 3.8 tests cover snapshot and faction selection, the default 25-price threshold, weighted percentile bounds and fallback, fractional prices, cumulative buyouts, and item-route rows, bar widths, empty states, and a one-level configuration override. `WowMoney` also has a rendering test for a cumulative total above `long.MaxValue`.
 - `AuctioneerStats/Components/Layout/MainLayout.razor` provides the shared dashboard shell.
 - `AuctioneerStats/wwwroot/css/app.css` defines the dark theme and dashboard styles, including separate color tokens for gold (`#ffd700`), silver (`#cbd5e1`), and copper (`#c05000`).

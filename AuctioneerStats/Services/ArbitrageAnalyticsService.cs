@@ -2,6 +2,7 @@ using AuctioneerStats.Data;
 using AuctioneerStats.Data.Entities;
 using AuctioneerStats.Services.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace AuctioneerStats.Services;
 
@@ -11,6 +12,9 @@ public interface IArbitrageAnalyticsService
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<AuctionItemStatistics>> GetItemStatsAsync(int factionId, IReadOnlyList<int> itemIds,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<LiquidityDepthLevel>> GetLiquidityDepthAsync(int factionId, int itemId,
         CancellationToken cancellationToken = default);
 
     Task<AuctionSlotStatistics?> GetSlotStatisticsAsync(int factionId, int itemId, UtcStatisticsSlot slot,
@@ -24,7 +28,9 @@ public interface IArbitrageAnalyticsService
         CancellationToken cancellationToken = default);
 }
 
-public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> contextFactory) : IArbitrageAnalyticsService
+public sealed class ArbitrageAnalyticsService(
+    IDbContextFactory<AppDbContext> contextFactory,
+    IOptions<LiquidityDepthOptions> liquidityDepthOptions) : IArbitrageAnalyticsService
 {
     private static readonly TimeSpan OneDay = TimeSpan.FromDays(1);
     private static readonly TimeSpan SevenDays = TimeSpan.FromDays(7);
@@ -78,6 +84,21 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return requestedIds.Where(results.ContainsKey).Select(itemId => results[itemId]).ToArray();
+    }
+
+    public async Task<IReadOnlyList<LiquidityDepthLevel>> GetLiquidityDepthAsync(int factionId, int itemId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        var listings = EligibleListings(context, factionId, itemId);
+        var latestImport = listings.OrderByDescending(entry => entry.LastScannedTimestamp)
+            .ThenByDescending(entry => entry.ImportedFileId)
+            .Select(entry => entry.ImportedFileId).Take(1);
+        var stacks = await listings.Where(entry => latestImport.Contains(entry.ImportedFileId))
+            .Select(entry => new { entry.BuyoutPrice, entry.Quantity }).ToArrayAsync(cancellationToken);
+
+        return AuctionStatisticsCalculator.CalculateLiquidityDepth(stacks.Select(stack => (stack.BuyoutPrice, stack.Quantity)),
+            liquidityDepthOptions.Value.MaxLevels);
     }
 
     public async Task<AuctionSlotStatistics?> GetSlotStatisticsAsync(int factionId, int itemId, UtcStatisticsSlot slot,

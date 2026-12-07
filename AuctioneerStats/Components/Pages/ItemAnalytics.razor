@@ -1,5 +1,6 @@
 @page "/item/{ItemId:int}"
 @rendermode InteractiveServer
+@using System.Globalization
 @using AuctioneerStats.Data
 @using AuctioneerStats.Data.Entities
 @using AuctioneerStats.Services
@@ -10,19 +11,166 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@(item?.Name ?? "Item") | AuctioneerStats</PageTitle>
-@if(item is not null)
+@if (item is not null)
 {
-<h1>@item.Name</h1><p>@item.Class · @item.SubClass</p>
-<p><a href="@($"https://www.wowhead.com/forever/item={ItemId}")" target="_blank" rel="noopener">View on Wowhead</a></p>
-<label>Faction <select value="@selectedFaction" @onchange="FactionChanged">@foreach(var faction in factions){<option value="@faction.Name">@faction.Name.TrimStart('_')</option>}</select></label>
-@if(stats is null){<p>No auction data is available for this item in the selected faction.</p>}else{<dl><dt>Minimum unit price</dt><dd><WowMoney Copper="@decimal.ToInt64(decimal.Ceiling(stats.MinUnitPrice))" /></dd><dt>Units available</dt><dd>@stats.TotalUnitsAvailable.ToString("N0")</dd><dt>P5 low</dt><dd><WowMoney Copper="@stats.ScreenerSummary.LowestHourlyP5UnitPrice" /></dd><dt>P5 high</dt><dd><WowMoney Copper="@stats.ScreenerSummary.HighestHourlyP5UnitPrice" /></dd><dt>Spread</dt><dd>@(stats.ScreenerSummary.SpreadPercentage?.ToString("0.##") ?? "—")%</dd></dl>}
+    <h1>@item.Name</h1>
+    <p>@item.Class · @item.SubClass</p>
+    <p><a href="@($"https://www.wowhead.com/forever/item={ItemId}")" target="_blank" rel="noopener">View on Wowhead</a></p>
+    <label>
+        Faction
+        <select value="@selectedFaction" @onchange="FactionChanged">
+            @if (factions.All(faction => faction.Name != selectedFaction))
+            {
+                <option value="@selectedFaction">@selectedFaction.TrimStart('_')</option>
+            }
+            @foreach (var faction in factions)
+            {
+                <option value="@faction.Name">@faction.Name.TrimStart('_')</option>
+            }
+        </select>
+    </label>
+
+    @if (isLoading)
+    {
+        <p role="status">Loading auction data…</p>
+    }
+    else
+    {
+        @if (stats is null)
+        {
+            <p>No auction data is available for this item in the selected faction.</p>
+        }
+        else
+        {
+            <dl class="tabular-nums">
+                <dt>Minimum unit price</dt>
+                <dd><WowMoney Copper="@RoundUnitPrice(stats.MinUnitPrice)" /></dd>
+                <dt>Units available</dt>
+                <dd>@stats.TotalUnitsAvailable.ToString("N0")</dd>
+                <dt>P5 low</dt>
+                <dd><WowMoney Copper="@stats.ScreenerSummary.LowestHourlyP5UnitPrice" /></dd>
+                <dt>P5 high</dt>
+                <dd><WowMoney Copper="@stats.ScreenerSummary.HighestHourlyP5UnitPrice" /></dd>
+                <dt>Spread</dt>
+                <dd>@(stats.ScreenerSummary.SpreadPercentage?.ToString("0.##") ?? "—")%</dd>
+            </dl>
+        }
+
+        <section class="liquidity-depth" aria-labelledby="liquidity-depth-heading">
+            <h2 id="liquidity-depth-heading">Liquidity depth</h2>
+            @if (depth.Count == 0)
+            {
+                <p>No listings are available for liquidity depth in the selected faction.</p>
+            }
+            else
+            {
+                <div class="depth-table-scroll">
+                    <table class="depth-table tabular-nums" aria-labelledby="liquidity-depth-heading">
+                        <thead>
+                            <tr>
+                                <th scope="col">Unit price</th>
+                                <th scope="col">Stacks</th>
+                                <th scope="col">Units</th>
+                                <th scope="col">Cumulative units</th>
+                                <th scope="col">Cumulative supply</th>
+                                <th scope="col">Cumulative buyout</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var level in depth)
+                            {
+                                var lowPrice = RoundUnitPrice(level.LowestUnitPrice);
+                                var highPrice = RoundUnitPrice(level.UnitPrice);
+                                <tr>
+                                    <th scope="row">
+                                        @if (lowPrice != highPrice)
+                                        {
+                                            <WowMoney Copper="@lowPrice" /><span>–</span>
+                                        }
+                                        <WowMoney Copper="@highPrice" />
+                                    </th>
+                                    <td>@level.AuctionCount.ToString("N0")</td>
+                                    <td>@level.UnitsAtLevel.ToString("N0")</td>
+                                    <td>@level.CumulativeUnits.ToString("N0")</td>
+                                    <td class="depth-supply">
+                                        <span class="depth-track" aria-hidden="true">
+                                            <span class="depth-bar" style="width: @(level.PercentOfTotalSupply.ToString(CultureInfo.InvariantCulture))%"></span>
+                                        </span>
+                                        <span>@level.PercentOfTotalSupply.ToString("0.##")%</span>
+                                    </td>
+                                    <td><WowMoney TotalCopper="@level.CumulativeCostCopper" /></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
 }
+
 @code {
- [Parameter] public int ItemId {get;set;}
- [SupplyParameterFromQuery(Name="faction")] public string? Faction {get;set;}
- private ItemData? item; private List<Faction> factions=[]; private string selectedFaction="_Alliance"; private AuctionItemStatistics? stats;
- protected override async Task OnParametersSetAsync(){await using var db=await DbFactory.CreateDbContextAsync();item=await db.ItemData.AsNoTracking().SingleOrDefaultAsync(i=>i.ItemId==ItemId);if(item is null){Navigation.NotFound();return;}factions=await db.Factions.Where(f=>db.AuctionEntries.Any(e=>e.FactionId==f.Id&&e.ItemId==ItemId)).OrderBy(f=>f.Name).AsNoTracking().ToListAsync();selectedFaction=Faction??(factions.Count==1?factions[0].Name:factions.FirstOrDefault()?.Name??"_Alliance");await LoadStatsAsync();}
- private async Task FactionChanged(ChangeEventArgs e){selectedFaction=e.Value?.ToString()??"_Alliance";await LoadStatsAsync();}
- private async Task LoadStatsAsync(){var f=factions.FirstOrDefault(f=>f.Name==selectedFaction);if(f is null){stats=null;return;}stats=await Analytics.GetItemStatsAsync(f.Id,ItemId);}
+    [Parameter] public int ItemId { get; set; }
+    [SupplyParameterFromQuery(Name = "faction")] public string? Faction { get; set; }
+
+    private ItemData? item;
+    private List<Faction> factions = [];
+    private string selectedFaction = "_Alliance";
+    private AuctionItemStatistics? stats;
+    private IReadOnlyList<LiquidityDepthLevel> depth = [];
+    private bool isLoading;
+    private int loadVersion;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var version = ++loadVersion;
+        var itemId = ItemId;
+        item = null;
+        isLoading = true;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var loadedItem = await db.ItemData.AsNoTracking().SingleOrDefaultAsync(entry => entry.ItemId == itemId);
+        var availableFactions = loadedItem is null ? [] : await db.Factions.AsNoTracking()
+            .Where(faction => db.AuctionEntries.Any(entry => entry.FactionId == faction.Id && entry.ItemId == itemId))
+            .OrderBy(faction => faction.Name).ToListAsync();
+        if (version != loadVersion)
+        {
+            return;
+        }
+
+        item = loadedItem;
+        if (item is null)
+        {
+            Navigation.NotFound();
+            return;
+        }
+
+        factions = availableFactions;
+        selectedFaction = Faction ?? factions.FirstOrDefault()?.Name ?? "_Alliance";
+        await LoadStatsAsync();
+    }
+
+    private async Task FactionChanged(ChangeEventArgs args)
+    {
+        selectedFaction = args.Value?.ToString() ?? "_Alliance";
+        await LoadStatsAsync();
+    }
+
+    private async Task LoadStatsAsync()
+    {
+        var version = ++loadVersion;
+        var itemId = ItemId;
+        var faction = factions.FirstOrDefault(entry => entry.Name == selectedFaction);
+        isLoading = true;
+        var loadedStats = faction is null ? null : await Analytics.GetItemStatsAsync(faction.Id, itemId);
+        var loadedDepth = faction is null ? [] : await Analytics.GetLiquidityDepthAsync(faction.Id, itemId);
+        if (version == loadVersion)
+        {
+            stats = loadedStats;
+            depth = loadedDepth;
+            isLoading = false;
+        }
+    }
+
+    private static long RoundUnitPrice(decimal price) => decimal.ToInt64(decimal.Ceiling(price));
 }
 

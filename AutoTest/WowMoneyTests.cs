@@ -29,6 +29,14 @@ public class WowMoneyTests
     }
 
     [Fact]
+    public async Task RendersCumulativeCopperAboveTheSingleListingLimit()
+    {
+        var amount = await RenderAsync(0, 2m * long.MaxValue);
+
+        Assert.Equal("1844674407370955g 16s 14c", amount.Value);
+    }
+
+    [Fact]
     public async Task AssignsNumericAndDenominationClasses()
     {
         var amount = await RenderAsync(-12_345);
@@ -40,13 +48,14 @@ public class WowMoneyTests
             span => AssertDenomination(span, "currency-copper", "45c"));
     }
 
-    private static async Task<XElement> RenderAsync(long copper)
+    private static async Task<XElement> RenderAsync(long copper, decimal? totalCopper = null)
     {
         using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         var parameters = ParameterView.FromDictionary(new Dictionary<string, object?>
         {
-            [nameof(WowMoney.Copper)] = copper
+            [nameof(WowMoney.Copper)] = copper,
+            [nameof(WowMoney.TotalCopper)] = totalCopper
         });
 
         return await renderer.Dispatcher.InvokeAsync(async () =>

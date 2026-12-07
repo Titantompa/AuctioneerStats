@@ -1,21 +1,21 @@
 @using System.Globalization
 
 @{
-    // Split the signed amount before taking absolute values so long.MinValue is safe.
-    var gold = Math.Abs(Copper / 10_000);
-    var remainder = Math.Abs(Copper % 10_000);
-    var silver = remainder / 100;
+    var amount = TotalCopper ?? Copper;
+    var remainder = Math.Abs(amount % 10_000);
+    var gold = decimal.Truncate(Math.Abs(amount) / 10_000);
+    var silver = decimal.Truncate(remainder / 100);
     var copper = remainder % 100;
 }
 
 <span class="tabular-nums">
-    @if (Copper < 0)
+    @if (amount < 0)
     {
         <text>-</text>
     }
     @if (gold > 0)
     {
-        <span class="currency-gold">@(gold.ToString(CultureInfo.InvariantCulture))g</span>
+        <span class="currency-gold">@(gold.ToString("0", CultureInfo.InvariantCulture))g</span>
         if (remainder > 0)
         {
             @(" ")
@@ -23,18 +23,20 @@
     }
     @if (silver > 0)
     {
-        <span class="currency-silver">@(silver.ToString(CultureInfo.InvariantCulture))s</span>
+        <span class="currency-silver">@(silver.ToString("0", CultureInfo.InvariantCulture))s</span>
         if (copper > 0)
         {
             @(" ")
         }
     }
-    @if (copper > 0 || Copper == 0)
+    @if (copper > 0 || amount == 0)
     {
-        <span class="currency-copper">@(copper.ToString(CultureInfo.InvariantCulture))c</span>
+        <span class="currency-copper">@(copper.ToString("0", CultureInfo.InvariantCulture))c</span>
     }
 </span>
 
 @code {
-    [Parameter, EditorRequired] public long Copper { get; set; }
+    [Parameter] public long Copper { get; set; }
+    // Aggregate buyouts can exceed the range of an individual listing's copper amount.
+    [Parameter] public decimal? TotalCopper { get; set; }
 }

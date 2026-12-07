@@ -146,6 +146,56 @@ public sealed class AuctionPageHttpTests
         Assert.False(Directory.Exists(app.DataDirectory));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ItemPageDisplaysLiquidityDepthForTheSelectedFaction(bool useSingleLevel)
+    {
+        await using var app = new InMemoryAuctionApp(configure: useSingleLevel
+            ? builder => builder.UseSetting("LiquidityDepth:MaxLevels", "1")
+            : null);
+        using var client = app.CreateHttpsClient();
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            await using var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>()
+                .CreateDbContextAsync();
+            db.ItemData.AddRange(
+                new ItemData { ItemId = 100, Name = "Wool Cloth", Class = "Trade Goods", SubClass = "Cloth" },
+                new ItemData { ItemId = 101, Name = "Linen Cloth", Class = "Trade Goods", SubClass = "Cloth" });
+            await db.SaveChangesAsync();
+            var importer = scope.ServiceProvider.GetRequiredService<IScanImportService>();
+            var scanTime = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+            await ArbitrageAnalyticsServiceTests.ImportListingsAsync(importer, scanTime, "_Alliance",
+                [(100, 10, 1), (100, 20, 2), (100, 40, 2)]);
+            await ArbitrageAnalyticsServiceTests.ImportListingsAsync(importer, scanTime.AddDays(1), "_Horde",
+                [(100, 4, 3)]);
+        }
+
+        var alliance = await GetPageAsync(client, "/item/100?faction=_Alliance");
+        var table = Regex.Match(alliance, """<table class="depth-table.*?</table>""", RegexOptions.Singleline).Value;
+        var rows = Regex.Matches(table, """<tr[^>]*>\s*<th scope="row".*?</tr>""", RegexOptions.Singleline);
+        if (useSingleLevel)
+        {
+            var row = Assert.Single(rows);
+            Assert.Matches("""(?s)10c</span>.*?20c</span>.*?<td[^>]*>3</td>\s*<td[^>]*>5</td>\s*<td[^>]*>5</td>.*?width: 100%.*?>100%</span>.*?70c</span>""",
+                row.Value);
+        }
+        else
+        {
+            Assert.Equal(2, rows.Count);
+            Assert.Matches("""(?s)10c</span>.*?<td[^>]*>2</td>\s*<td[^>]*>3</td>\s*<td[^>]*>3</td>.*?width: 60%.*?>60%</span>.*?30c</span>""",
+                rows[0].Value);
+            Assert.Matches("""(?s)20c</span>.*?<td[^>]*>1</td>\s*<td[^>]*>2</td>\s*<td[^>]*>5</td>.*?width: 100%.*?>100%</span>.*?70c</span>""",
+                rows[1].Value);
+        }
+
+        var horde = await GetPageAsync(client, "/item/100?faction=_Horde");
+        Assert.Matches("""(?s)<th scope="row"[^>]*>\s*<span[^>]*>\s*<span class="currency-copper">2c</span>.*?width: 100%.*?4c</span>""", horde);
+        var catalogOnly = await GetPageAsync(client, "/item/101");
+        Assert.Contains("No listings are available for liquidity depth in the selected faction.", catalogOnly);
+        Assert.DoesNotContain("depth-table", catalogOnly);
+    }
+
     private static MemoryStream ScanStream(string lua) => new(Encoding.UTF8.GetBytes(lua));
 
     private static async Task<string> GetPageAsync(HttpClient client, string route)

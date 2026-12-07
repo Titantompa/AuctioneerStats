@@ -1,0 +1,49 @@
+.liquidity-depth {
+    margin-block: 1.5rem;
+}
+
+.depth-table-scroll {
+    overflow-x: auto;
+}
+
+.depth-table {
+    border-collapse: collapse;
+    width: 100%;
+}
+
+.depth-table th,
+.depth-table td {
+    border-bottom: 1px solid var(--border);
+    padding: 0.6rem 0.75rem;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.depth-table th:first-child {
+    text-align: left;
+}
+
+.depth-supply {
+    min-width: 13rem;
+}
+
+.depth-supply > span:last-child {
+    display: inline-block;
+    min-width: 4.5rem;
+}
+
+.depth-track {
+    background: var(--border);
+    border-radius: 0.25rem;
+    display: inline-block;
+    height: 0.6rem;
+    overflow: hidden;
+    vertical-align: middle;
+    width: 7rem;
+}
+
+.depth-bar {
+    background: var(--accent-gold);
+    display: block;
+    height: 100%;
+}

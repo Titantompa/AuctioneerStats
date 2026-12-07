@@ -3,6 +3,7 @@ using AuctioneerStats.Components.Pages;
 using AuctioneerStats.Components.Shared;
 using AuctioneerStats.Data;
 using AuctioneerStats.Services;
+using AuctioneerStats.Services.Models;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Data.Sqlite;
@@ -39,6 +40,10 @@ builder.Services.AddScoped<IScanImportService, ScanImportService>();
 builder.Services.AddScoped<IItemLookupService, ItemLookupService>();
 builder.Services.AddHttpClient(nameof(ItemDatabaseImportService));
 builder.Services.AddSingleton<ItemDatabaseImportService>();
+builder.Services.AddOptions<LiquidityDepthOptions>()
+    .BindConfiguration("LiquidityDepth")
+    .Validate(options => options.MaxLevels > 0, "LiquidityDepth:MaxLevels must be a positive integer.")
+    .ValidateOnStart();
 builder.Services.AddScoped<IArbitrageAnalyticsService, ArbitrageAnalyticsService>();
 builder.Services.AddScoped<ScanUploadUpdates>();
 builder.Services.AddRazorComponents()
