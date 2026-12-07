@@ -64,6 +64,7 @@
             }
             else
             {
+                var totalUnits = depth[^1].CumulativeUnits;
                 <div class="depth-table-scroll">
                     <table class="depth-table tabular-nums" aria-labelledby="liquidity-depth-heading">
                         <thead>
@@ -72,7 +73,6 @@
                                 <th scope="col">Stacks</th>
                                 <th scope="col">Units</th>
                                 <th scope="col">Cumulative units</th>
-                                <th scope="col">Cumulative supply</th>
                                 <th scope="col">Cumulative buyout</th>
                             </tr>
                         </thead>
@@ -81,6 +81,8 @@
                             {
                                 var lowPrice = RoundUnitPrice(level.LowestUnitPrice);
                                 var highPrice = RoundUnitPrice(level.UnitPrice);
+                                var volumeShare = level.UnitsAtLevel * 100m / totalUnits;
+                                var volumeLabel = $"{volumeShare:0.##}% of total volume";
                                 <tr>
                                     <th scope="row">
                                         @if (lowPrice != highPrice)
@@ -90,14 +92,15 @@
                                         <WowMoney Copper="@highPrice" />
                                     </th>
                                     <td>@level.AuctionCount.ToString("N0")</td>
-                                    <td>@level.UnitsAtLevel.ToString("N0")</td>
-                                    <td>@level.CumulativeUnits.ToString("N0")</td>
-                                    <td class="depth-supply">
-                                        <span class="depth-track" aria-hidden="true">
-                                            <span class="depth-bar" style="width: @(level.PercentOfTotalSupply.ToString(CultureInfo.InvariantCulture))%"></span>
+                                    <td>
+                                        <span class="depth-units">
+                                            <span class="depth-track" role="img" aria-label="@volumeLabel" title="@volumeLabel">
+                                                <span class="depth-bar" style="width: @(volumeShare.ToString(CultureInfo.InvariantCulture))%"></span>
+                                            </span>
+                                            <span>@level.UnitsAtLevel.ToString("N0")</span>
                                         </span>
-                                        <span>@level.PercentOfTotalSupply.ToString("0.##")%</span>
                                     </td>
+                                    <td>@level.CumulativeUnits.ToString("N0")</td>
                                     <td><WowMoney TotalCopper="@level.CumulativeCostCopper" /></td>
                                 </tr>
                             }

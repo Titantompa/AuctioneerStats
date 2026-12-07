@@ -15,7 +15,7 @@ Show how many units are available at successive price levels and what it costs t
 
 ### `Components/Pages/ItemAnalytics.razor`
 
-- Render a horizontal depth bar visualization and a table in ascending price order. Show the unit price or the range of original unit prices in a bracket, stacks and units, cumulative units and supply percentage, and cumulative buyout cost. Round fractional prices to whole copper only for display using the [copper rounding rule](CONTEXT.md#copper-amounts), and use `WowMoney` for copper amounts.
+- Render a table in ascending price order. Show the unit price or the range of original unit prices in a bracket, stacks, units, cumulative units, and cumulative buyout cost. In the Units column, show a horizontal bar beside the unit count. Its width represents the units in that level or bracket divided by the total listed units in the snapshot. Round fractional prices to whole copper only for display using the [copper rounding rule](CONTEXT.md#copper-amounts), and use `WowMoney` for copper amounts.
 - Show an empty state when no imported snapshot contains eligible listings for the selected faction and item. Keep the panel tied to the most recent snapshot with eligible listings when the price-history lookback changes in [Step 3.9](STEP3-9.md).
 
 ## Acceptance Checks
@@ -25,4 +25,4 @@ Show how many units are available at successive price levels and what it costs t
 - Test exactly 25 and 26 distinct prices. Verify the threshold, ascending order, equal bracket widths, assignment at internal boundaries, and that compaction preserves total stacks, units, and final cost. Include unequal stack quantities that distinguish the weighted P5 and P95 from percentiles based on distinct prices. Verify outlier assignment at both ends and fallback when the bounds meet, cross, or cannot be found.
 - Verify that fractional unit prices stay distinct through grouping and that cumulative cost reflects original stack buyouts even when display rounding changes a unit price.
 - Override the maximum to one and verify that the item route shows a single price bracket with the same total stacks, units, and cost.
-- Issue an HTTP request to the populated item route and check the displayed depth data. In a browser, verify that the bars align with the table's cumulative supply values.
+- Issue an HTTP request to the populated item route and check the displayed depth data. Verify that the two bars appear in the Units column with widths of 60% and 40% for the three-unit and two-unit levels. In a browser, verify that the bars share a common scale and sit beside the corresponding unit counts.

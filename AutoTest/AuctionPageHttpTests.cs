@@ -173,20 +173,21 @@ public sealed class AuctionPageHttpTests
 
         var alliance = await GetPageAsync(client, "/item/100?faction=_Alliance");
         var table = Regex.Match(alliance, """<table class="depth-table.*?</table>""", RegexOptions.Singleline).Value;
+        Assert.DoesNotContain("Cumulative supply", table);
         var rows = Regex.Matches(table, """<tr[^>]*>\s*<th scope="row".*?</tr>""", RegexOptions.Singleline);
         if (useSingleLevel)
         {
             var row = Assert.Single(rows);
-            Assert.Matches("""(?s)10c</span>.*?20c</span>.*?<td[^>]*>3</td>\s*<td[^>]*>5</td>\s*<td[^>]*>5</td>.*?width: 100%.*?>100%</span>.*?70c</span>""",
-                row.Value);
+            Assert.Matches("""(?s)10c</span>.*?20c</span>.*?<td[^>]*>3</td>""", row.Value);
+            AssertDepthVolume(row, units: 5, cumulativeUnits: 5, percent: 100, cost: 70);
         }
         else
         {
             Assert.Equal(2, rows.Count);
-            Assert.Matches("""(?s)10c</span>.*?<td[^>]*>2</td>\s*<td[^>]*>3</td>\s*<td[^>]*>3</td>.*?width: 60%.*?>60%</span>.*?30c</span>""",
-                rows[0].Value);
-            Assert.Matches("""(?s)20c</span>.*?<td[^>]*>1</td>\s*<td[^>]*>2</td>\s*<td[^>]*>5</td>.*?width: 100%.*?>100%</span>.*?70c</span>""",
-                rows[1].Value);
+            Assert.Matches("""(?s)10c</span>.*?<td[^>]*>2</td>""", rows[0].Value);
+            AssertDepthVolume(rows[0], units: 3, cumulativeUnits: 3, percent: 60, cost: 30);
+            Assert.Matches("""(?s)20c</span>.*?<td[^>]*>1</td>""", rows[1].Value);
+            AssertDepthVolume(rows[1], units: 2, cumulativeUnits: 5, percent: 40, cost: 70);
         }
 
         var horde = await GetPageAsync(client, "/item/100?faction=_Horde");
@@ -194,6 +195,12 @@ public sealed class AuctionPageHttpTests
         var catalogOnly = await GetPageAsync(client, "/item/101");
         Assert.Contains("No listings are available for liquidity depth in the selected faction.", catalogOnly);
         Assert.DoesNotContain("depth-table", catalogOnly);
+    }
+
+    private static void AssertDepthVolume(Match row, int units, int cumulativeUnits, int percent, int cost)
+    {
+        Assert.Matches($$"""(?s)<td[^>]*>\s*<span class="depth-units"[^>]*>.*?aria-label="{{percent}}% of total volume".*?width: {{percent}}%.*?<span[^>]*>{{units}}</span>\s*</span>\s*</td>\s*<td[^>]*>{{cumulativeUnits}}</td>.*?{{cost}}c</span>""",
+            row.Value);
     }
 
     private static MemoryStream ScanStream(string lua) => new(Encoding.UTF8.GetBytes(lua));

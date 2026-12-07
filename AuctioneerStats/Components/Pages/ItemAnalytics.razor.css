@@ -23,23 +23,19 @@
     text-align: left;
 }
 
-.depth-supply {
-    min-width: 13rem;
-}
-
-.depth-supply > span:last-child {
-    display: inline-block;
-    min-width: 4.5rem;
+.depth-units {
+    align-items: center;
+    display: flex;
+    gap: 0.75rem;
+    justify-content: space-between;
 }
 
 .depth-track {
     background: var(--border);
     border-radius: 0.25rem;
-    display: inline-block;
+    flex: 0 0 7rem;
     height: 0.6rem;
     overflow: hidden;
-    vertical-align: middle;
-    width: 7rem;
 }
 
 .depth-bar {
