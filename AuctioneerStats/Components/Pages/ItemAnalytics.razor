@@ -1,0 +1,28 @@
+@page "/item/{ItemId:int}"
+@rendermode InteractiveServer
+@using AuctioneerStats.Data
+@using AuctioneerStats.Data.Entities
+@using AuctioneerStats.Services
+@using AuctioneerStats.Services.Models
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IArbitrageAnalyticsService Analytics
+@inject NavigationManager Navigation
+
+<PageTitle>@(item?.Name ?? "Item") | AuctioneerStats</PageTitle>
+@if(item is not null)
+{
+<h1>@item.Name</h1><p>@item.Class · @item.SubClass</p>
+<p><a href="@($"https://www.wowhead.com/forever/item={ItemId}")" target="_blank" rel="noopener">View on Wowhead</a></p>
+<label>Faction <select value="@selectedFaction" @onchange="FactionChanged">@foreach(var faction in factions){<option value="@faction.Name">@faction.Name.TrimStart('_')</option>}</select></label>
+@if(stats is null){<p>No auction data is available for this item in the selected faction.</p>}else{<dl><dt>Minimum unit price</dt><dd><WowMoney Copper="@decimal.ToInt64(decimal.Ceiling(stats.MinUnitPrice))" /></dd><dt>Units available</dt><dd>@stats.TotalUnitsAvailable.ToString("N0")</dd><dt>P5 low</dt><dd><WowMoney Copper="@stats.ScreenerSummary.LowestHourlyP5UnitPrice" /></dd><dt>P5 high</dt><dd><WowMoney Copper="@stats.ScreenerSummary.HighestHourlyP5UnitPrice" /></dd><dt>Spread</dt><dd>@(stats.ScreenerSummary.SpreadPercentage?.ToString("0.##") ?? "—")%</dd></dl>}
+}
+@code {
+ [Parameter] public int ItemId {get;set;}
+ [SupplyParameterFromQuery(Name="faction")] public string? Faction {get;set;}
+ private ItemData? item; private List<Faction> factions=[]; private string selectedFaction="_Alliance"; private AuctionItemStatistics? stats;
+ protected override async Task OnParametersSetAsync(){await using var db=await DbFactory.CreateDbContextAsync();item=await db.ItemData.AsNoTracking().SingleOrDefaultAsync(i=>i.ItemId==ItemId);if(item is null){Navigation.NotFound();return;}factions=await db.Factions.Where(f=>db.AuctionEntries.Any(e=>e.FactionId==f.Id&&e.ItemId==ItemId)).OrderBy(f=>f.Name).AsNoTracking().ToListAsync();selectedFaction=Faction??(factions.Count==1?factions[0].Name:factions.FirstOrDefault()?.Name??"_Alliance");await LoadStatsAsync();}
+ private async Task FactionChanged(ChangeEventArgs e){selectedFaction=e.Value?.ToString()??"_Alliance";await LoadStatsAsync();}
+ private async Task LoadStatsAsync(){var f=factions.FirstOrDefault(f=>f.Name==selectedFaction);if(f is null){stats=null;return;}stats=await Analytics.GetItemStatsAsync(f.Id,ItemId);}
+}
+

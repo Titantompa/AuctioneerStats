@@ -10,7 +10,7 @@
 
 <h1>Upload scans</h1>
 
-<ScanUpload OnBatchCompleted="LoadHistoryAsync" OnBrowserTimeZoneResolved="SetBrowserTimeZone" />
+<ScanUpload OnBatchCompleted="LoadHistoryAsync" OnFileCompleted="LoadHistoryAsync" OnBrowserTimeZoneResolved="SetBrowserTimeZone" />
 
 @if (historyUnavailable)
 {
@@ -29,6 +29,7 @@
                         <th scope="col">Hash prefix</th>
                         <th scope="col">Imported At</th>
                         <th scope="col">Records Count</th>
+                        <th scope="col">Outcome</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -47,6 +48,7 @@
                             </td>
                             <td><BrowserTimestamp Value="file.ImportedAt" TimeZone="browserTimeZone" /></td>
                             <td>@file.RecordsImported.ToString("N0")</td>
+                            <td>@(file.Succeeded ? "Succeeded" : "Failed")</td>
                         </tr>
                     }
                 </tbody>

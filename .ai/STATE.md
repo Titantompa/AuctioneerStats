@@ -15,6 +15,7 @@
 - Completed [Step 3.4](STEP3-4.md) with faction-scoped item lookup and single-item and batch screener statistics.
 - Completed [Step 3.5](STEP3-5.md) with the shared `WowMoney` component and dark-theme currency styles.
 - Completed [Step 3.6](STEP3-6.md) with manual WoW item catalog imports, HTTP revalidation, auction links, and catalog-backed item lookup.
+- Implemented [Step 3.7](STEP3-7.md) with a faction-aware dashboard screener, catalog-backed filters, per-item analytics route, and per-file upload history refresh.
 - The .NET 10 solution builds and the app starts in Development.
 - Routed pages use static server rendering by default. The dashboard, upload page, shared scan uploader, and latest scan badge use Interactive Server rendering.
 
@@ -57,8 +58,10 @@
 ## 5. UI Routes
 
 - `/` (`Home.razor`) keeps the shared scan uploader visible and displays the distinct tracked item count, the count of all import attempts recorded in `ImportedFiles`, and the factions represented in saved auction entries.
+- The dashboard screener starts on Alliance, offers saved-auction factions, filters catalog items by name/class/subclass, batches faction-specific analytics, retains catalog-only rows, and sorts by spread or supply. Item links carry their faction.
+- `/item/{ItemId:int}` (`ItemAnalytics.razor`) resolves current catalog items, selects an available faction when appropriate, and shows catalog details and a Wowhead link even without matching auction data.
 - The shared header displays the maximum `AuctionEntries.ScannedTimestamp` in the browser timezone, with a labeled UTC fallback and `Never` for an empty database.
-- `/upload` (`Upload.razor`) shows the same uploader and refreshes the ten most recent import attempts after each batch. The history shows filename, the first eight hash characters when available, import time, and record count.
+- `/upload` (`Upload.razor`) shows the same uploader and refreshes the ten most recent import attempts after each completed file and batch. History includes success/failure outcome.
 - The configured private catalog import path shows a `noindex` confirmation page on GET. An antiforgery-protected POST imports the catalog and reports the outcome. The path is matched by middleware and omitted from the endpoint catalog and navigation.
 - The shared uploader processes dropped or selected `.lua` files sequentially, enforces a 100 MiB per-file limit, shows progress for the active file, and retains outcomes across batches for the current page visit. Upload timestamps use the browser timezone with a labeled UTC fallback.
 - The shared `WowMoney` component displays signed `long` copper amounts as gold, silver, and copper with denomination colors and tabular figures. It omits zero denominations, uses unpadded digits, and displays zero as `0c`.

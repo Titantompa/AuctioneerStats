@@ -27,6 +27,7 @@ public partial class ScanUpload : IAsyncDisposable
     [Inject] private IJSRuntime JS { get; set; } = default!;
     [Inject] private ILogger<ScanUpload> Logger { get; set; } = default!;
     [Parameter] public EventCallback<CancellationToken> OnBatchCompleted { get; set; }
+    [Parameter] public EventCallback<CancellationToken> OnFileCompleted { get; set; }
     [Parameter] public EventCallback<TimeZoneInfo?> OnBrowserTimeZoneResolved { get; set; }
 
     private string PhaseLabel => progress.Phase switch
@@ -80,6 +81,7 @@ public partial class ScanUpload : IAsyncDisposable
                 StateHasChanged();
                 await Task.Yield();
                 await UploadUpdates.NotifyFileCompletedAsync(cancellationToken);
+                await OnFileCompleted.InvokeAsync(cancellationToken);
             }
 
             await OnBatchCompleted.InvokeAsync(cancellationToken);

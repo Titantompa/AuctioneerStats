@@ -1,79 +1,81 @@
 @page "/"
 @rendermode InteractiveServer
 @using AuctioneerStats.Data
+@using AuctioneerStats.Data.Entities
+@using AuctioneerStats.Services
+@using AuctioneerStats.Services.Models
 @using Microsoft.EntityFrameworkCore
 @implements IDisposable
 @inject IDbContextFactory<AppDbContext> DbFactory
+@inject IItemLookupService Lookup
+@inject IArbitrageAnalyticsService Analytics
 @inject ScanUploadUpdates UploadUpdates
 @inject ILogger<Home> Logger
 
 <PageTitle>Dashboard | AuctioneerStats</PageTitle>
-
 <h1>Dashboard</h1>
-
 <ScanUpload />
-
-@if (summaryUnavailable)
-{
-    <p role="status">Could not load the auction summary.</p>
-}
-
+@if (summaryUnavailable) { <p role="status">Could not load the auction summary.</p> }
 <dl class="stat-grid" aria-label="Auction summary">
-    <div class="card stat">
-        <dt>Tracked Items</dt>
-        <dd>@trackedItems.ToString("N0")</dd>
-    </div>
-    <div class="card stat">
-        <dt>Imported Scans</dt>
-        <dd>@importedScans.ToString("N0")</dd>
-    </div>
-    <div class="card stat">
-        <dt>Factions</dt>
-        <dd>@(factions.Count == 0 ? "None" : string.Join(", ", factions))</dd>
-    </div>
+    <div class="card stat"><dt>Tracked Items</dt><dd>@trackedItems.ToString("N0")</dd></div>
+    <div class="card stat"><dt>Imported Scans</dt><dd>@importedScans.ToString("N0")</dd></div>
+    <div class="card stat"><dt>Factions</dt><dd>@(factions.Count == 0 ? "None" : string.Join(", ", factions.Select(f => f.Name.TrimStart('_'))))</dd></div>
 </dl>
+@if (showScreener)
+{
+<section class="screener" aria-labelledby="screener-heading">
+    <h2 id="screener-heading">Auction screener</h2>
+    <div class="screener-controls">
+        <label>Faction <select value="@selectedFaction" @onchange="FactionChanged"><option value="_Alliance">Alliance</option>@foreach(var faction in factions.Where(f => f.Name != "_Alliance")) { <option value="@faction.Name">@faction.Name.TrimStart('_')</option> }</select></label>
+        <label>Search <input value="@search" @oninput="SearchChanged" /></label>
+        <label>Category <select value="@category" @onchange="CategoryChanged"><option value="All">All</option><option>Trade Goods</option><option>Consumable</option><option>Gem</option></select></label>
+        <label>Subclass <select value="@subClass" @onchange="SubclassChanged"><option value="">All</option>@foreach(var sub in subclasses) { <option value="@sub">@sub</option> }</select></label>
+        <label>Sort <select value="@sort" @onchange="SortChanged"><option value="spread">Spread</option><option value="supply">Available supply</option></select></label>
+    </div>
+    @if (rows.Count == 0) { <p>No items match the active filters.</p> }
+    else {
+    <div class="table-scroll"><table class="screener-table"><thead><tr><th>Item</th><th>Min unit</th><th>Available</th><th>P5 low</th><th>P5 high</th><th>Spread</th></tr></thead><tbody>
+    @foreach(var row in rows) { <tr><td><a href="@($"/item/{row.Item.ItemId}?faction={Uri.EscapeDataString(selectedFaction)}")">@row.Item.ItemName</a><small>@row.Item.SubClass</small></td><td>@if(row.Stats is { } stats){<WowMoney Copper="@decimal.ToInt64(decimal.Ceiling(stats.MinUnitPrice))"/>}else{<span>—</span>}</td><td class="tabular-nums">@(row.Stats?.TotalUnitsAvailable.ToString("N0") ?? "—")</td><td>@if(row.Stats is { } low && low.ScreenerSummary.LowestHourlyP5UnitPrice is { } p5low){<WowMoney Copper="@p5low"/>}else{<span>—</span>}</td><td>@if(row.Stats is { } high && high.ScreenerSummary.HighestHourlyP5UnitPrice is { } p5high){<WowMoney Copper="@p5high"/>}else{<span>—</span>}</td><td>@if(row.Stats?.ScreenerSummary.SpreadPercentage is { } spread){<span class="spread-badge @(spread >= 15 ? "spread-good" : "")">@spread.ToString("0.##")%</span>}else{<span>—</span>}</td></tr> }
+    </tbody></table></div> }
+</section>
+}
 
 @code {
-    private int trackedItems;
-    private int importedScans;
-    private IReadOnlyList<string> factions = [];
-    private bool summaryUnavailable;
-
-    protected override Task OnInitializedAsync()
-    {
-        UploadUpdates.FileCompleted += RefreshSummaryAsync;
-        return LoadSummaryAsync(CancellationToken.None);
-    }
-
-    private Task RefreshSummaryAsync(CancellationToken cancellationToken) => InvokeAsync(async () =>
-    {
-        await LoadSummaryAsync(cancellationToken);
-        StateHasChanged();
-    });
-
-    private async Task LoadSummaryAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await using var db = await DbFactory.CreateDbContextAsync(cancellationToken);
-            var itemCount = await db.AuctionEntries.Select(entry => entry.ItemId).Distinct().CountAsync(cancellationToken);
-            var fileCount = await db.ImportedFiles.CountAsync(cancellationToken);
-            var factionNames = await db.AuctionEntries.Select(entry => entry.FactionId).Distinct()
-                .Join(db.Factions, id => id, faction => faction.Id, (_, faction) => faction.Name)
-                .OrderBy(name => name)
-                .ToListAsync(cancellationToken);
-
-            trackedItems = itemCount;
-            importedScans = fileCount;
-            factions = factionNames.Select(name => name.TrimStart('_')).ToArray();
+    private int trackedItems, importedScans;
+    private IReadOnlyList<Faction> factions = [];
+    private IReadOnlyList<string> subclasses = [];
+    private List<ScreenerRow> rows = [];
+    private string selectedFaction = "_Alliance", category = "All", search = "", subClass = "", sort = "spread";
+    private bool summaryUnavailable, showScreener;
+    protected override Task OnInitializedAsync() { UploadUpdates.FileCompleted += FileCompleted; return RefreshAsync(CancellationToken.None); }
+    private Task FileCompleted(CancellationToken token) => InvokeAsync(async () => { await RefreshAsync(token); StateHasChanged(); });
+    private async Task RefreshAsync(CancellationToken token) {
+        try {
+            await using var db = await DbFactory.CreateDbContextAsync(token);
+            trackedItems = await db.AuctionEntries.Select(e=>e.ItemId).Distinct().CountAsync(token);
+            importedScans = await db.ImportedFiles.CountAsync(token);
+            factions = await db.Factions.Where(f=>db.AuctionEntries.Any(e=>e.FactionId==f.Id)).OrderBy(f=>f.Name).AsNoTracking().ToListAsync(token);
+            var catalogCount = await db.ItemData.CountAsync(token); showScreener = catalogCount > 0 || trackedItems > 0;
+            subclasses = await db.ItemData.Where(i=>i.Class==category).Select(i=>i.SubClass).Distinct().OrderBy(x=>x).ToListAsync(token);
             summaryUnavailable = false;
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            Logger.LogError(exception, "Could not load the auction summary.");
-            summaryUnavailable = true;
-        }
+        } catch(Exception ex) when(!token.IsCancellationRequested){ Logger.LogError(ex,"Could not load auction summary."); summaryUnavailable=true; }
+        await LoadRowsAsync(token);
     }
-
-    public void Dispose() => UploadUpdates.FileCompleted -= RefreshSummaryAsync;
+    private async Task LoadRowsAsync(CancellationToken token) {
+        if(!showScreener){rows=[];return;}
+        var matches=await Lookup.FindItemsAsync(search, category=="All"?null:category, string.IsNullOrEmpty(subClass)?null:subClass, token);
+        var faction=factions.FirstOrDefault(f=>f.Name==selectedFaction);
+        IReadOnlyList<AuctionItemStatistics> stats=faction is null?[]:await Analytics.GetItemStatsAsync(faction.Id,matches.Select(m=>m.ItemId).ToArray(),token);
+        var map=stats.ToDictionary(s=>s.ItemId); rows=matches.Select(m=>new ScreenerRow(m,map.GetValueOrDefault(m.ItemId))).ToList();
+        rows=sort=="supply"?rows.OrderByDescending(r=>r.Stats?.TotalUnitsAvailable).ThenBy(r=>r.Item.ItemName).ToList():rows.OrderByDescending(r=>r.Stats?.ScreenerSummary.SpreadPercentage).ThenBy(r=>r.Item.ItemName).ToList();
+    }
+    private async Task FactionChanged(ChangeEventArgs e){selectedFaction=e.Value?.ToString()??"_Alliance";await LoadRowsAsync(CancellationToken.None);}
+    private async Task SearchChanged(ChangeEventArgs e){search=e.Value?.ToString()??"";await LoadRowsAsync(CancellationToken.None);}
+    private async Task CategoryChanged(ChangeEventArgs e){category=e.Value?.ToString()??"All";subClass="";await OnInitializedAsyncRows();}
+    private async Task SubclassChanged(ChangeEventArgs e){subClass=e.Value?.ToString()??"";await LoadRowsAsync(CancellationToken.None);}
+    private async Task SortChanged(ChangeEventArgs e){sort=e.Value?.ToString()??"spread";await LoadRowsAsync(CancellationToken.None);}
+    private async Task OnInitializedAsyncRows(){await using var db=await DbFactory.CreateDbContextAsync();subclasses=category=="All"?[]:await db.ItemData.Where(i=>i.Class==category).Select(i=>i.SubClass).Distinct().OrderBy(x=>x).ToListAsync();await LoadRowsAsync(CancellationToken.None);}
+    public void Dispose()=>UploadUpdates.FileCompleted-=FileCompleted;
+    private sealed record ScreenerRow(ItemLookupMatch Item,AuctionItemStatistics? Stats);
 }
+
