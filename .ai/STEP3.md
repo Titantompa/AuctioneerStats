@@ -15,14 +15,16 @@ Complete the milestones in order. Each file contains its implementation details 
 | [3.3 Cache invalidation and materialization](STEP3-3.md) | Purge stale rows on import and save requested statistics on demand. |
 | [3.4 Item lookup and screener analytics](STEP3-4.md) | Find items by name or WoW category, then fetch price, supply, and spread by item ID. |
 | [3.5 Shared WoW currency display](STEP3-5.md) | Format signed copper amounts with the reusable `WowMoney` component. |
-| [3.6 Dashboard screener and item route](STEP3-6.md) | Add filters and sorting, and carry the selected faction to the item page. |
-| [3.7 Latest-scan liquidity](STEP3-7.md) | Show price levels, cumulative supply, and the buyout cost to reach each level. |
-| [3.8 Browser timezone and controls](STEP3-8.md) | Convert local calendar boundaries into UTC intervals and apply lookback and day-split controls. |
-| [3.9 Local price chart and buy/sell estimates](STEP3-9.md) | Chart local hourly P5 and show estimated per-unit profit after the auction-house cut. |
+| [3.6 Import the WoW item database](STEP3-6.md) | Refresh the item catalog on demand, keep the latest import record, and use catalog metadata for name, class, and subclass lookup. |
+| [3.7 Dashboard screener and item route](STEP3-7.md) | Add filters and sorting, and carry the selected faction to the item page. |
+| [3.8 Latest-scan liquidity](STEP3-8.md) | Show price levels, cumulative supply, and the buyout cost to reach each level. |
+| [3.9 Browser timezone and controls](STEP3-9.md) | Convert local calendar boundaries into UTC intervals and apply lookback and day-split controls. |
+| [3.10 Local price chart and buy/sell estimates](STEP3-10.md) | Chart local hourly P5 and show estimated per-unit profit after the auction-house cut. |
 
 ## Shared Conventions
 
-- **Scan data.** Scope analytics to the selected faction. Each imported file contributes a snapshot for each item with eligible listings. Place snapshots in the time series using the file's UTC scan time, which is stored as `ImportedFile.LatestScannedAt` and copied to `AuctionEntry.LastScannedTimestamp`. Keep the stored numeric WoW class and subclass IDs for filtering and display. [Snapshot statistics](STEP3-1.md)
+- **Scan data.** Scope analytics to the selected faction. Each imported file contributes a snapshot for each item with eligible listings. Place snapshots in the time series using the file's UTC scan time, which is stored as `ImportedFile.LatestScannedAt` and copied to `AuctionEntry.LastScannedTimestamp`. [Snapshot statistics](STEP3-1.md)
+- **Item lookup.** Use the imported catalog for name, class, and subclass searches and display. Include matching catalog items without auction entries. Use scan metadata as the fallback for auctions without a catalog entry. [WoW item database](STEP3-6.md)
 - **Prices and supply.** Use `decimal` copper amounts for calculations and whole copper at storage and display boundaries. Include listings with positive buyouts and quantities. Calculate unit prices as `BuyoutPrice / Quantity`, where `Quantity` is the number of units in a stack. The screener spread, hourly chart, and buy/sell estimates all use the quantity-weighted fifth percentile (`P5UnitPrice`) as the clearing price. [Copper amounts](CONTEXT.md#copper-amounts)
 - **Time and lookback.** Analytics support 7 days, 30 days, and all time (`0`). Build dated slots from local start and end times in the Blazor presentation layer. Assign weekday and weekend groups using the local dates and convert each boundary to UTC for analytics and caching. Use a labeled UTC fallback. [Timezone rules](CONTEXT.md#4-timezone--timestamp-handling-rule)
 - **Data access and caching.** Use `IDbContextFactory<AppDbContext>` for analytics data access. Save whole-slot statistics in `ItemTimeSlotStatCache` and screener summaries in `ScreenerSlotStatCache`. Each table is keyed by faction, item, and exact UTC bounds. Apply the same whole-slot statistics for any duration. Calculate the screener's spread from unrounded hourly prices before storing the whole-copper extrema and spread percentage. Purge affected entries when imports change their observations, including late-arriving and newer observations. Apply the cache migrations through startup under the existing [database replacement policy](CONTEXT.md#database-replacement-policy).

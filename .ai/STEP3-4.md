@@ -11,6 +11,7 @@ Let the dashboard find items by name or WoW category, then retrieve current supp
 - Define `IItemLookupService` and implement it in `Services/ItemLookupService.cs`. Inject `IDbContextFactory<AppDbContext>` and register the interface as scoped in `Program.cs`.
 - Use the existing `AuctionEntry` data to look up items in the selected faction by an optional case-insensitive literal substring of `ItemName` and optional numeric WoW class (`ItemType`) and subclass (`ItemSubType`) IDs. Combine supplied filters. Require the parent class whenever a subclass is specified.
 - Return one match per item ID, with its name, class, and subclass for display. If historical metadata differs, return the most recently observed metadata that matches the filters.
+- Step 3.6 extends this lookup to use the imported item catalog for name, class, and subclass filters and to include catalog items without auction entries. [WoW item database](STEP3-6.md)
 
 ### Item Analytics
 

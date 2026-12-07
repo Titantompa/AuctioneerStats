@@ -1,30 +1,30 @@
-# Step 3.9 — Chart Local Prices and Estimate Buy/Sell Profit
+# Step 3.9 — Request Statistics for Browser-Local Intervals
 
 ## Goal
 
-Finish the item page with the local price series from [Step 3.8](STEP3-8.md) and per-unit buy and sell estimates. [Step 3](STEP3.md)
+Prepare the item chart's local hourly series by requesting statistics for intervals with UTC start and end times. Use the UTC cache from [Step 3.3](STEP3-3.md) and the detail page from [Step 3.7](STEP3-7.md). [Step 3](STEP3.md)
 
 ## Deliverables
 
-### Intra-Day Price Chart
+### Browser Timezone and Interval Boundaries
 
-- In `ItemAnalytics.razor` or a component it renders, show a responsive inline SVG line/area chart over `00:00` through `23:00` local time. Plot `P5UnitPrice` and follow the selected lookback and day split. In comparison mode, use cyan or sky for weekdays and amber for weekends.
-- Show local hour and sample count in the hover tooltip, with `P5UnitPrice`, `MinUnitPrice`, and `MedianUnitPrice` formatted by `WowMoney`. Treat missing hours as missing observations and show an empty state when the current view has no observations.
-- Render the chart with Blazor and inline SVG.
+- In `ItemAnalytics.razor`, resolve the browser's IANA timezone via `Intl.DateTimeFormat().resolvedOptions().timeZone` on the first interactive render. Reuse the existing browser timezone interop where applicable and resolve the ID with `TimeZoneInfo.FindSystemTimeZoneById`.
+- Display the active timezone in the header. Use a labeled UTC fallback before detection and when the browser ID is unavailable or cannot be resolved.
+- Construct slots from dated local start and end times in the presentation layer. Classify each slot by its local date, then convert its start and end separately to UTC using the offset applicable at each boundary. A slot that spans a daylight saving transition can be an hour shorter or longer in UTC. Pass the UTC bounds to the analytics service and use the corresponding local day and hour for chart labels and grouping.
 
-### Buy and Sell Callouts
+### Controls
 
-- Show the best local buy hour and sell hour based on the lowest and highest available hourly P5 in the applicable series. Display the price at each hour with `WowMoney`.
-- Show estimated net profit per unit as `sell P5 × 0.95 − buy P5`, deducting the 5% auction-house cut from sale proceeds. Calculate the applicable local series from scan history so the callouts use unrounded decimal P5 values. Apply the whole-copper rule to the final result for display. [Copper amounts](CONTEXT.md#copper-amounts) · [UTC cache schema](STEP3-2.md)
+- Add the `7d`, `30d`, and `All` lookback selector. Changing it requests statistics for the applicable intervals for the current faction and item.
+- Add `Compare Weekday vs. Weekend`, `All Days`, `Weekdays Only`, and `Weekends Only`. Apply these modes using the slots' local dates.
 
 ## Acceptance Checks
 
-- Use a known local series with its lowest P5 at 08:00 (100 copper) and highest at 19:00 (120 copper). Verify both callout hours and an estimated profit of 14 copper per unit.
-- With a buy price of 100 copper, verify that selling at 106 rounds the 0.7-copper estimate to 1 copper and that selling at 105 rounds the −0.25-copper estimate to −1 copper.
-- With an unrounded buy price of 100.9 copper and sell price of 106.1 copper, verify that the estimate before display rounding is −0.105 copper.
-- Cover tied hours and a series with no observations. Verify that hours without observations cannot supply either callout.
-- In a browser, switch the lookback and each day mode. Verify the displayed curves, tooltip values and sample counts, and that missing hours appear as gaps.
+- Verify that the Saturday interval beginning January 11, 2025 at 00:00 in `Europe/Stockholm` starts Friday at 23:00 UTC and is classified as weekend. Also verify a local day shift with a timezone west of UTC.
+- In `Europe/Stockholm`, verify that the local midnight-to-midnight interval covering March 30, 2025 is 23 hours in UTC and the one covering October 26, 2025 is 25 hours. Verify that local hour boundaries in a timezone with a fractional-hour offset retain the corresponding UTC minutes.
+- Test all four day modes with known weekday and weekend observations, including a local hour observed on multiple days. Verify the price metrics and sample counts against the agreed aggregation rules.
+- In a browser with a fixed timezone, verify the active badge, UTC fallback, and control changes. Verify that different UTC intervals requested from two timezones can coexist and that identical intervals can reuse the same cached statistics.
 
 ## Review Decisions
 
-- Choose how callouts use the two series in comparison mode and how to break tied hours.
+- Define how to handle a local boundary during a skipped or repeated hour, including how those hours appear in the chart.
+- Define how to combine multiple dates for the same local hour and day group, including how sample counts affect the price aggregation.

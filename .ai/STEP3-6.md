@@ -1,35 +1,81 @@
-# Step 3.6 — Render the Dashboard Screener and Item Route
+# Step 3.6 — Import the WoW Item Database
 
 ## Goal
 
-Make the screener from [Step 3.4](STEP3-4.md) usable on the dashboard and let users open the selected item's analytics page in the same faction. Use the price display from [Step 3.5](STEP3-5.md). [Step 3](STEP3.md)
+Import a WoW item database so users can find items by name, class, and subclass, see their labels, and follow the Wowhead link. Include catalog items that have no auction entries.
+
+## Technical details
+
+The application downloads the 14 MB CSV from https://gblaku.github.io/wow-forever-kb/api/items.csv. AI agents must use the header documented below, the checked-in sample, and small synthetic test inputs.
+
+Import exactly five columns into `ItemData`.
+
+| CSV column | Property |
+| --- | --- |
+| `id` | `ItemId` |
+| `name` | `Name` |
+| `item_class` | `Class` |
+| `subclass` | `SubClass` |
+| `wowhead` | `WowHeadLink` |
+
+### The Item Database (csv)
+
+The CSV header contains the following columns.
+id,name,hidden,junk,quality,quality_name,item_level,required_level,item_class,subclass,slot,inventory_type,classes,class_mask,bonding,is_unique,speed,min_damage,max_damage,dps,dps_approx,armor,agility,strength,stamina,intellect,spirit,attack_power,ranged_attack_power,hit,crit,haste,spell_power,healing,spell_damage,mp5,defense,dodge,parry,block,block_value,bonus_armor,fire_res,frost_res,nature_res,shadow_res,arcane_res,expertise,other_stats,effects,item_set,required_reputation,sell_price_copper,buy_price_copper,rep_rank,starts_quest,description,wowhead,estimated,source_types,source_summary,level_hint
+
+Resolve the positions of all five required columns by name from the first line on every import. If any header is missing, report the missing names and fail the import.
+
+- Fail the entire import if the CSV repeats an item ID or if zero rows pass verification. Preserve the current catalog and its import record on failure.
+- Skip other rows that fail verification, including rows with a blank item name. Accept blank class and subclass values and log them at error level with the item ID and column name. Accept a blank Wowhead value as an unavailable link. Count only saved items in `NumItems`.
+
+### Manual Activation
+
+- Enable a private import URL when a long, randomly generated path is configured at deployment. Share the URL directly with operators and omit it from navigation, public route listings, and routine logs. Return `404` for incorrect paths and mark the confirmation page as `noindex`.
+- Opening the link with `GET` displays a confirmation page. An antiforgery-protected `POST` to the same path starts the import and reports the outcome. Serialize manual imports so each request uses the current catalog's validator.
+
+### HTTP Revalidation and Latest Import
+
+- Keep at most one `ImportedItemDatabase` row. Load that row and send its stored `Etag` as `If-None-Match` when available. On HTTP `304 Not Modified`, finish without database writes.
+- On HTTP `200 OK`, compute the SHA-256 fingerprint of the file bytes. If the fingerprint matches the current row and the response supplies a different ETag, skip the catalog import. Delete the current import record and insert a new one with the new ETag, the same fingerprint and `NumItems`, and a fresh UTC `Timestamp`. Commit the record replacement in one transaction.
+- For every other HTTP `200` response, perform a fresh import. This includes the first download, a changed fingerprint, and an identical fingerprint with an unchanged or absent ETag. After validation, replace all `ItemData` rows, reattach matching auctions, and replace the import record with the response ETag, fingerprint, saved item count, and a fresh UTC `Timestamp` in one transaction.
+- A failed download or import leaves the previous catalog and its import record available.
 
 ## Deliverables
 
-### `Components/Pages/Home.razor`
+1. **`Data/Entities/ItemData.cs`**
+    - Use the supplied `id` as `ItemId` (`int` primary key).
+    - Store `Name` as a required string.
+    - Store the `Class`, `SubClass` and `WowHeadLink` as strings.
+2. **`Data/Entities/ImportedItemDatabase.cs`**
+    - Store the file hash as `Fingerprint` (`string` primary key).
+    - Store the HTTP response ETag as `Etag` (`string?`).
+    - Record the latest record creation time as `Timestamp` (UTC `DateTime`).
+    - Save the number of persisted catalog items as `NumItems` (`int`).
+3. **`Data/AppDbContext.cs`**
+    - Expose each entity through its own `DbSet`. Store the current catalog snapshot in `ItemData` and its metadata in the single `ImportedItemDatabase` row.
+    - Add a nullable `AuctionEntry.ItemDataId` foreign key to `ItemData.ItemId` with `ON DELETE SET NULL`. Keep `AuctionEntry.ItemId` as the required ID from the scan. When saving an auction, set the foreign key to the same ID if it exists in the catalog. After replacing the catalog, reattach matching auction entries in the same transaction. Auctions for IDs absent from the catalog remain valid, with a null foreign key.
+    - Reuse the existing UTC conversion for the timestamp so SQLite reads restore `DateTimeKind.Utc`.
+4. **EF Core migration**
+    - Generate `AddItemDatabase` to create both tables and their primary keys, include the required `ItemData.Name` column, and add the optional auction-to-item foreign key. Include the generated migration designer and updated `AppDbContextModelSnapshot`.
+    - Apply the migration through `DatabaseInitializer` at app startup. Under the current policy, the first startup with this migration pending recreates `{DataDirectory}/auctionstats.db`. Existing auction scans, upload history, and cached statistics will be cleared, and the full migration chain will create the new schema. Once all migrations are applied, later startups preserve the database. [Database replacement policy](CONTEXT.md#database-replacement-policy)
+    - Keep the CSV download and import in the application workflow after schema initialization. This lets the migration run in an offline environment and keeps the import trigger independent of the schema change.
+5. **Item lookup**
+    - Use `ItemData.Name` for display and case-insensitive literal substring matching. Use observed auction names for items without a catalog entry, with the item ID as the display fallback when no name is available.
+    - Use `ItemData.Class` and `ItemData.SubClass` to select item IDs for category searches. Require a parent class for a subclass filter.
+    - Include matching catalog items even when the selected faction has no eligible auctions or has yet to be recorded in the database. When no class or subclass is selected, also include items observed in the selected faction that lack catalog metadata. Keep auction statistics scoped to the selected faction. [Dashboard and item route](STEP3-7.md)
 
-- Preserve the upload area and three KPI cards from [Step 2.5](STEP2-5.md). Show the Interactive Server screener when there are saved auctions.
-- Start each dashboard visit with Alliance selected, including when the first upload makes the screener visible. Offer Alliance and any other factions with saved auctions. If Alliance has no saved auctions, show an Alliance empty state and let the user switch to a faction with data.
-- Add partial name search and quick filters for `All`, `Trade Goods`, `Consumable`, and `Gem` using the stored numeric WoW class IDs.
-- Pass the faction and active filters to `IItemLookupService`. Send the matching item IDs and faction ID to `IArbitrageAnalyticsService` in one batch, then match each summary to its display metadata by item ID.
-- Use a compact vanilla CSS table with tabular numbers. Show the item's name and subtype, current minimum unit price, current units available, P5 low and high, and spread percentage. Render copper amounts with `WowMoney` and style the spread badge green at `15%` and above.
-- Use a local English subtype label map keyed by `(ItemType, ItemSubType)`. Take labels from the English WoW Forever client, where `C_Item.GetItemInfoInstant(itemId)` returns the subtype label alongside the numeric class and subclass IDs. Record the client build used for the map. Display `Subclass {ID}` for an unmapped pair. [WoW Forever client API documentation](https://github.com/Gethe/wow-ui-source/blob/forever/Interface/AddOns/Blizzard_APIDocumentationGenerated/ItemDocumentation.lua)
-- Let users sort by spread or available supply. Provide a no-results state when the active filters match zero items.
-- Make each row open `/item/{ItemId}` with the selected faction carried in the link. Provide a keyboard-accessible item link.
+Run from the repository root to generate the migration.
 
-### `Components/Pages/ItemAnalytics.razor`
+```powershell
+dotnet ef migrations add AddItemDatabase --project AuctioneerStats/AuctioneerStats.csproj --output-dir Data/Migrations
+```
 
-- Add the Interactive Server route `/item/{ItemId:int}`. Resolve the item and faction, display them in the header, and provide a clear empty state when the requested pair is unavailable.
-- Support direct links to the route. A sole available faction for the item can be selected automatically. When several are available and the link supplies none, let the user choose a faction.
+## xUnit Test Cases
 
-### Per-file upload refresh
-
-- After each file finishes, refresh the upload page's recent history and the visible shared latest-scan badge as applicable. On the dashboard, refresh the KPI cards, available factions, and screener rows for the selected faction and active filters. Keep the user's faction, search, category, and sort selections through the refresh.
-- Include recorded failed attempts in upload history and the imported-scans KPI when that file finishes. Show updates between files in a batch.
-
-## Acceptance Checks
-
-- Extend the existing HTTP tests with an empty dashboard, a populated screener with both a mapped subtype and an unmapped subtype, and valid and unavailable item/faction pairs. [Existing HTTP tests](../AutoTest/AuctionPageHttpTests.cs) · [HTTP and SQLite test setup](CONTEXT.md#integration-tests)
-- In a browser, verify that the dashboard starts on Alliance even when only another faction has saved auctions. Verify switching factions, category and name filters, both sort options, and badge styling at 15% and just below it.
-- Open the same item from two different factions and confirm the correct faction reaches the detail page.
-- Upload a batch and verify that the dashboard's KPIs, faction choices, screener rows, and shared latest-scan badge reflect each completed import as applicable, with the uploader available and the user's selections preserved. On `/upload`, verify that recorded attempts appear in recent history as each file finishes.
+- Use [`AutoTest/TestData/item_database_sample.csv`](../AutoTest/TestData/item_database_sample.csv) as the mocked HTTP response body for a successful import. Follow the existing fixture convention in `AutoTest.csproj` to copy it to the test output directory. Verify that the five mapped fields and the saved item count match the fixture.
+- Apply the migrations to a fresh SQLite database. Save synthetic rows in both new tables and verify that they round-trip, that the primary keys reject duplicates, and that `Timestamp` is read with `DateTimeKind.Utc`.
+- Seed an auction scan in a temporary SQLite file at `SplitScreenerSlotStatCache`. Verify that app startup applies `AddItemDatabase`, creates both tables, and clears the old scan under the database replacement policy. Save catalog rows and import metadata in the migrated database, restart with all migrations applied, and verify that both survive. [Existing startup tests](../AutoTest/DatabaseInitializationTests.cs)
+- Use synthetic CSV responses with reordered columns and invalid rows. Verify that names are saved, that rows with blank names are skipped, and that blank class and subclass values are saved and logged at error level. Verify that duplicate IDs, missing headers, zero valid rows, and request failures preserve the current catalog and its import record.
+- Verify that opening the configured activation URL displays the confirmation page without fetching the CSV, submitting the form starts the import, and an incorrect path returns `404`.
+- Test a first import, HTTP `304`, and HTTP `200` with a changed fingerprint or with identical bytes and a different, unchanged, or absent ETag. Verify the outgoing conditional header when available, that every successful import or record replacement leaves exactly one import record, and that a different ETag with identical bytes replaces only that record. Verify that HTTP `304` leaves both tables untouched.
+- Import auctions for catalogued and uncatalogued IDs. Verify that catalog replacement leaves auction entries intact and updates the optional links when a matching catalog ID is added or removed. Verify that name, class, and subclass lookup returns catalog IDs before the first auction scan.

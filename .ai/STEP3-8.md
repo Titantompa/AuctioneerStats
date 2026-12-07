@@ -1,30 +1,29 @@
-# Step 3.8 — Request Statistics for Browser-Local Intervals
+# Step 3.8 — Show Liquidity from the Latest Item Scan
 
 ## Goal
 
-Prepare the item chart's local hourly series by requesting statistics for intervals with UTC start and end times. Use the UTC cache from [Step 3.3](STEP3-3.md) and the detail page from [Step 3.6](STEP3-6.md). [Step 3](STEP3.md)
+Show how many units are available at successive price levels and what it costs to buy through each level on the item page from [Step 3.7](STEP3-7.md). [Step 3](STEP3.md)
 
 ## Deliverables
 
-### Browser Timezone and Interval Boundaries
+### `GetLiquidityDepthAsync`
 
-- In `ItemAnalytics.razor`, resolve the browser's IANA timezone via `Intl.DateTimeFormat().resolvedOptions().timeZone` on the first interactive render. Reuse the existing browser timezone interop where applicable and resolve the ID with `TimeZoneInfo.FindSystemTimeZoneById`.
-- Display the active timezone in the header. Use a labeled UTC fallback before detection and when the browser ID is unavailable or cannot be resolved.
-- Construct slots from dated local start and end times in the presentation layer. Classify each slot by its local date, then convert its start and end separately to UTC using the offset applicable at each boundary. A slot that spans a daylight saving transition can be an hour shorter or longer in UTC. Pass the UTC bounds to the analytics service and use the corresponding local day and hour for chart labels and grouping.
+- Add `GetLiquidityDepthAsync` to `IArbitrageAnalyticsService` and implement it in `ArbitrageAnalyticsService`. Select the latest imported snapshot by the file's UTC scan time (`AuctionEntry.LastScannedTimestamp`) for the selected `(FactionId, ItemId)` and apply the listing and unit-price rules from [Step 3.1](STEP3-1.md).
+- Group by unrounded decimal unit price through 25 distinct prices. Compact more than 25 prices into ascending price brackets, preserving counts and cost totals. Convert prices to whole copper for display.
+- Return `UnitPrice`, `AuctionCount`, `UnitsAtLevel`, `CumulativeUnits`, `CumulativeCostCopper`, and `PercentOfTotalSupply` for each level. The percentage is the cumulative units divided by the total listed units for the snapshot.
 
-### Controls
+### `Components/Pages/ItemAnalytics.razor`
 
-- Add the `7d`, `30d`, and `All` lookback selector. Changing it requests statistics for the applicable intervals for the current faction and item.
-- Add `Compare Weekday vs. Weekend`, `All Days`, `Weekdays Only`, and `Weekends Only`. Apply these modes using the slots' local dates.
+- Render a horizontal depth bar visualization and a table in ascending price order. Show the unit price, stacks and units, cumulative units and supply percentage, and cumulative buyout cost. Use `WowMoney` for copper amounts.
+- Show an empty state when the selected latest snapshot has no eligible listings. Keep the panel tied to the latest snapshot when the price-history lookback changes in [Step 3.9](STEP3-9.md).
 
 ## Acceptance Checks
 
-- Verify that the Saturday interval beginning January 11, 2025 at 00:00 in `Europe/Stockholm` starts Friday at 23:00 UTC and is classified as weekend. Also verify a local day shift with a timezone west of UTC.
-- In `Europe/Stockholm`, verify that the local midnight-to-midnight interval covering March 30, 2025 is 23 hours in UTC and the one covering October 26, 2025 is 25 hours. Verify that local hour boundaries in a timezone with a fractional-hour offset retain the corresponding UTC minutes.
-- Test all four day modes with known weekday and weekend observations, including a local hour observed on multiple days. Verify the price metrics and sample counts against the agreed aggregation rules.
-- In a browser with a fixed timezone, verify the active badge, UTC fallback, and control changes. Verify that different UTC intervals requested from two timezones can coexist and that identical intervals can reuse the same cached statistics.
+- Seed two snapshots for the same item and rows for another faction. In the selected latest snapshot, use stacks of one unit at 10 copper, two units at 10 copper each, and two units at 20 copper each. Verify two price levels, cumulative units of 3 and 5, costs of 30 and 70 copper, and cumulative supply of 60% and 100%.
+- Test exactly 25 and 26 distinct prices. Verify the threshold, ascending order, and that compaction preserves total stacks, units, and final cost. Cover a snapshot with no eligible listings.
+- Issue an HTTP request to the populated item route and check the displayed depth data. In a browser, verify that the bars align with the table's cumulative supply values.
 
 ## Review Decisions
 
-- Define how to handle a local boundary during a skipped or repeated hour, including how those hours appear in the chart.
-- Define how to combine multiple dates for the same local hour and day group, including how sample counts affect the price aggregation.
+- Specify how to form and label compacted brackets, including which price to show for a bracket with multiple levels.
+- Confirm whether cumulative buyout cost should sum the original stack buyouts. This preserves the actual cost when a normalized unit price is rounded.

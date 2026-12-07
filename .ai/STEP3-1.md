@@ -15,7 +15,7 @@ Compute the price and supply statistics for one faction and item as a pure calcu
 
 ### UTC Slot Statistics
 
-- Calculate statistics for each requested slot using the supplied UTC bounds and the snapshots' `LastScannedTimestamp` values. Include the start and exclude the end. Local calendar conversion belongs in [Step 3.8](STEP3-8.md).
+- Calculate statistics for each requested slot using the supplied UTC bounds and the snapshots' `LastScannedTimestamp` values. Include the start and exclude the end. Local calendar conversion belongs in [Step 3.9](STEP3-9.md).
 - Calculate the median separately for each price metric. Order by that metric's value, then by file scan time and `ImportedFileId`, all ascending. For an odd number of snapshots, take the middle value.
 - For an even number of snapshots, weight the two middle values by their snapshots' total listed units. Both quantities are positive because snapshots contain eligible listings. If the middle values are `a` and `b` and their quantities are `qa` and `qb`, the result is `(a × qa + b × qb) / (qa + qb)`. [Median Across Observations](CONTEXT.md#median-across-observations)
 - Return the price metrics as `decimal` copper amounts, the number of snapshots, and the arithmetic mean of total listed units per snapshot. Omit slots with zero snapshots.
