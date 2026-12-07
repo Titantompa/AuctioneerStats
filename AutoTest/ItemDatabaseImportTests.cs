@@ -226,6 +226,11 @@ public sealed class ItemDatabaseImportTests
         Assert.Contains("noindex", confirmation.Headers.GetValues("X-Robots-Tag"));
         var html = await confirmation.Content.ReadAsStringAsync();
         Assert.Contains("Import item catalog", html);
+        Assert.Contains("id=\"catalog-import-progress\" class=\"card import-progress\" hidden", html);
+        Assert.Contains("<progress aria-labelledby=\"catalog-import-stage\"></progress>", html);
+        Assert.Contains("src=\"/js/itemDatabaseImport.js\" defer", html);
+        using var script = await client.GetAsync("/js/itemDatabaseImport.js");
+        script.EnsureSuccessStatusCode();
         var token = Regex.Match(html, "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"");
         Assert.True(token.Success);
         Assert.Empty(source.Validators);

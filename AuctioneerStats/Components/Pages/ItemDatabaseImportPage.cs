@@ -91,10 +91,17 @@ internal static class ItemDatabaseImportPage
     {
         var encoder = HtmlEncoder.Default;
         var form = tokens is null ? "" : $"""
-            <form method="post">
+            <form id="catalog-import-form" method="post">
                 <input type="hidden" name="{encoder.Encode(tokens.FormFieldName)}" value="{encoder.Encode(tokens.RequestToken!)}">
                 <button class="button-primary" type="submit">Import item catalog</button>
             </form>
+            <div role="status">
+                <div id="catalog-import-progress" class="card import-progress" hidden>
+                    <p id="catalog-import-stage">Importing item catalog…</p>
+                    <progress aria-labelledby="catalog-import-stage"></progress>
+                </div>
+            </div>
+            <script src="{encoder.Encode(context.Request.PathBase + "/js/itemDatabaseImport.js")}" defer></script>
             """;
         context.Response.ContentType = "text/html; charset=utf-8";
         return context.Response.WriteAsync($"""

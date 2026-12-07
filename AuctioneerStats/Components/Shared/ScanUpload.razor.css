@@ -48,14 +48,9 @@
     cursor: default;
 }
 
-.import-progress,
 .result {
     padding: 1rem;
     overflow-wrap: anywhere;
-}
-
-.import-progress {
-    margin-block-start: 0.75rem;
 }
 
 .import-progress span,
@@ -67,14 +62,8 @@
     margin-inline-start: 0.5rem;
 }
 
-.import-progress p,
 .result p {
     margin: 0;
-}
-
-.import-progress progress {
-    width: 100%;
-    accent-color: var(--accent-gold);
 }
 
 .import-results {

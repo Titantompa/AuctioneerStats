@@ -130,6 +130,21 @@ h1:focus {
     background: var(--accent-hover);
 }
 
+.import-progress {
+    margin-block-start: 0.75rem;
+    padding: 1rem;
+    overflow-wrap: anywhere;
+}
+
+.import-progress p {
+    margin: 0;
+}
+
+.import-progress progress {
+    width: 100%;
+    accent-color: var(--accent-gold);
+}
+
 @media (max-width: 40rem) {
     .stat-grid {
         grid-template-columns: 1fr;
