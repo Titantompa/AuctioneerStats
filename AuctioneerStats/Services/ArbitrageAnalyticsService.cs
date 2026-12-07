@@ -49,7 +49,8 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         // Keep current snapshots and summaries consistent with each other and with import invalidation.
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         var factionListings = EligibleListings(context, factionId);
-        var requestedListings = factionListings.Where(entry => requestedIds.Contains(entry.ItemId));
+        // A catalog-wide filter can exceed SQLite's variable limit if EF sends one parameter per item.
+        var requestedListings = factionListings.Where(entry => EF.Parameter(requestedIds).Contains(entry.ItemId));
         var latestTimes = requestedListings.GroupBy(entry => entry.ItemId).Select(group => new
         {
             ItemId = group.Key,
@@ -187,7 +188,7 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         CancellationToken cancellationToken)
     {
         var summaries = await ScreenerCacheRows(context, factionId, lookback)
-            .Where(row => itemIds.Contains(row.ItemId)).ToDictionaryAsync(row => row.ItemId, cancellationToken);
+            .Where(row => EF.Parameter(itemIds).Contains(row.ItemId)).ToDictionaryAsync(row => row.ItemId, cancellationToken);
         var missingIds = itemIds.Where(itemId => !summaries.ContainsKey(itemId)).ToArray();
         if (missingIds.Length == 0)
         {
@@ -195,7 +196,7 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         }
 
         var observations = await ListingsInLookback(listings, lookback)
-            .Where(entry => missingIds.Contains(entry.ItemId)).ToArrayAsync(cancellationToken);
+            .Where(entry => EF.Parameter(missingIds).Contains(entry.ItemId)).ToArrayAsync(cancellationToken);
         foreach (var item in observations.GroupBy(entry => entry.ItemId))
         {
             var snapshots = AuctionStatisticsCalculator.CalculateSnapshots(item, factionId, item.Key);

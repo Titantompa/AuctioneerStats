@@ -51,6 +51,25 @@ public sealed class ArbitrageAnalyticsServiceTests
     }
 
     [Fact]
+    public async Task ItemStatsAcceptCatalogSizedBatches()
+    {
+        await using var app = new InMemoryAuctionApp();
+        await using var scope = app.Services.CreateAsyncScope();
+        var (analytics, importer, database) = ResolveServices(scope);
+        await using var db = database;
+        const int catalogSize = 33_000;
+        await ImportAsync(importer, Utc(8), buyout: 120, itemId: catalogSize);
+        var faction = await AllianceIdAsync(db);
+
+        var itemIds = Enumerable.Range(1, catalogSize).ToArray();
+        var expected = new AuctionItemStatistics(catalogSize, 120, 1,
+            new ScreenerSummary(new UtcStatisticsSlot(Utc(2), Utc(9)), 120, 120, 0));
+        Assert.Equal(expected, Assert.Single(await analytics.GetItemStatsAsync(faction, itemIds)));
+        Assert.Equal(expected, Assert.Single(await analytics.GetItemStatsAsync(faction, itemIds)));
+        await AssertCacheCountsAsync(db, slots: 0, summaries: 1);
+    }
+
+    [Fact]
     public async Task ItemStatsKeepFractionalMinimumAndReuseRoundedExtremaWithUnroundedSpread()
     {
         await using var app = new InMemoryAuctionApp();

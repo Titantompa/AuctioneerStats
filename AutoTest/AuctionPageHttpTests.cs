@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using AuctioneerStats.Data;
+using AuctioneerStats.Data.Entities;
 using AuctioneerStats.Services;
 using AutoTest.Utils;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
@@ -39,12 +40,54 @@ public sealed class AuctionPageHttpTests
     }
 
     [Fact]
+    public async Task DashboardSearchesCatalogByNameBeforeAnyScan()
+    {
+        await using var app = new InMemoryAuctionApp();
+        using var client = app.CreateHttpsClient();
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
+        {
+            db.ItemData.AddRange(
+                new ItemData { ItemId = 100, Name = "Wool Cloth", Class = "Trade Goods", SubClass = "Cloth" },
+                new ItemData { ItemId = 101, Name = "Silk Cloth", Class = "Trade Goods", SubClass = "Cloth" },
+                new ItemData { ItemId = 102, Name = "Wool Dye", Class = "Trade Goods", SubClass = "Other" },
+                new ItemData { ItemId = 103, Name = "Wool Tonic", Class = "Consumable", SubClass = "Other" });
+            await db.SaveChangesAsync();
+        }
+
+        var dashboard = await GetPageAsync(client, "/");
+        Assert.DoesNotContain("Apply filters", dashboard);
+        Assert.DoesNotContain("name=\"category\"", dashboard);
+        Assert.DoesNotContain("name=\"subclass\"", dashboard);
+        Assert.Contains("Enter an item name to see results.", dashboard);
+        Assert.DoesNotContain("screener-table", dashboard);
+
+        var blankSearch = await GetPageAsync(client, "/?search=+%20&category=Trade+Goods&subclass=Cloth&sort=supply");
+        Assert.Contains("Enter an item name to see results.", blankSearch);
+        Assert.DoesNotContain("screener-table", blankSearch);
+
+        var filtered = await GetPageAsync(client, "/?search=wOoL&category=Trade+Goods&subclass=Cloth");
+        Assert.Contains("Wool Cloth", filtered);
+        Assert.Contains("Wool Dye", filtered);
+        Assert.Contains("Wool Tonic", filtered);
+        Assert.DoesNotContain("Silk Cloth", filtered);
+        Assert.Contains("value=\"wOoL\"", filtered);
+        var noMatches = await GetPageAsync(client, "/?search=missing");
+        Assert.Contains("No items match the active filters.", noMatches);
+    }
+
+    [Fact]
     public async Task ImportedScansAppearInDashboardMetricsAndUploadHistory()
     {
         await using var app = new InMemoryAuctionApp();
         using var client = app.CreateHttpsClient();
         await using (var scope = app.Services.CreateAsyncScope())
         {
+            await using var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>()
+                .CreateDbContextAsync();
+            db.ItemData.AddRange(
+                new ItemData { ItemId = 100, Name = "Wool Cloth", Class = "Trade Goods", SubClass = "Cloth" },
+                new ItemData { ItemId = 101, Name = "Linen Cloth", Class = "Trade Goods", SubClass = "Cloth" });
+            await db.SaveChangesAsync();
             var importer = scope.ServiceProvider.GetRequiredService<IScanImportService>();
             using var newer = ScanStream("""
                 AucScanData = { ["Version"] = 1.4, ["scans"] = {
@@ -57,7 +100,7 @@ public sealed class AuctionPageHttpTests
             using var older = ScanStream("""
                 AucScanData = { ["Version"] = 1.4, ["scans"] = {
                     ["_Horde"] = { ["ropes"] = {
-                        'return {{"|Hitem:100:|h[Wool]|h",15,1,11,nil,1,4,1704153600,"Wool",nil,1,1,true,0,0,0,300,0,false,nil,0,"",100,0,0,0,0,},}',
+                        'return {{"|Hitem:100:|h[Wool]|h",15,1,11,nil,1,4,1704153600,"Wool",nil,2,1,true,0,0,0,300,0,false,nil,0,"",100,0,0,0,0,},}',
                         'return {{"|Hitem:101:|h[Linen]|h",15,1,11,nil,1,4,1704153600,"Linen",nil,1,1,true,0,0,0,400,0,false,nil,0,"",101,0,0,0,0,},}'
                     } }
                 } }
@@ -71,6 +114,15 @@ public sealed class AuctionPageHttpTests
 
         var dashboard = await GetPageAsync(client, "/");
         var upload = await GetPageAsync(client, "/upload");
+        var hordeWithoutItemFilters = await GetPageAsync(client, "/?faction=_Horde&sort=supply");
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
+        {
+            Assert.False(await db.ScreenerSlotStatCaches.AnyAsync());
+        }
+
+        var alliance = await GetPageAsync(client, "/?search=cloth");
+        var hordeBySpread = await GetPageAsync(client, "/?search=cloth&faction=_Horde&sort=spread");
+        var hordeBySupply = await GetPageAsync(client, "/?search=cloth&faction=_Horde&sort=supply");
         const string latestScan = """Last Scan:\s*<time datetime="2024-01-03T00:00:00\.0000000Z">2024-01-03 00:00 UTC</time>""";
 
         Assert.Matches("<dt>Tracked Items</dt>\\s*<dd>2</dd>", dashboard);
@@ -79,6 +131,14 @@ public sealed class AuctionPageHttpTests
         Assert.Matches(latestScan, dashboard);
         Assert.Matches(latestScan, upload);
         Assert.Contains("Choose files", dashboard);
+        Assert.Contains("Enter an item name to see results.", hordeWithoutItemFilters);
+        Assert.DoesNotContain("screener-table", hordeWithoutItemFilters);
+        Assert.Contains("value=\"_Horde\" selected", hordeWithoutItemFilters);
+        Assert.Contains("/item/100?faction=_Alliance", alliance);
+        Assert.Contains("value=\"_Horde\" selected", hordeBySupply);
+        Assert.Contains("value=\"supply\" selected", hordeBySupply);
+        Assert.Matches("/item/101\\?faction=_Horde.*?/item/100\\?faction=_Horde", hordeBySpread);
+        Assert.Matches("/item/100\\?faction=_Horde.*?/item/101\\?faction=_Horde", hordeBySupply);
         Assert.Contains("Recent uploads", upload);
         Assert.Contains("newer.lua", upload);
         Assert.Contains("older.lua", upload);
