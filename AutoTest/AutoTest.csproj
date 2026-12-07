@@ -24,6 +24,9 @@
     </ItemGroup>
 
     <ItemGroup>
+      <None Update="TestData\item_database_sample.csv">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </None>
       <None Update="TestData\Parse_EmptyRopes_ReturnsEmptyList.lua">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       </None>

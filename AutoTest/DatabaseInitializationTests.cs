@@ -15,6 +15,71 @@ namespace AutoTest;
 public sealed class DatabaseInitializationTests
 {
     [Fact]
+    public async Task AppStartupReplacesPreCatalogDatabaseAndPreservesCatalogOnRestart()
+    {
+        var directory = Directory.CreateTempSubdirectory("auctioneer-stats-tests-");
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(directory.FullName, "auctionstats.db"),
+            ForeignKeys = true
+        }.ToString();
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connectionString).Options;
+        var timestamp = new DateTime(2026, 12, 6, 8, 0, 0, DateTimeKind.Utc);
+        var fingerprint = new string('A', 64);
+
+        try
+        {
+            await using (var outdated = new AppDbContext(options))
+            {
+                await outdated.Database.MigrateAsync("20261206162956_SplitScreenerSlotStatCache");
+                Assert.EndsWith("_AddItemDatabase", Assert.Single(await outdated.Database.GetPendingMigrationsAsync()));
+                await outdated.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO Factions (Id, Name) VALUES (1, '_Alliance');
+                    INSERT INTO ImportedFiles (Id, FileHash, OriginalFileName, FileSizeBytes, ImportedAt, RecordsImported, Succeeded)
+                    VALUES (1, {fingerprint}, 'old.lua', 100, {timestamp}, 1, 1);
+                    INSERT INTO AuctionEntries (FactionId, ImportedFileId, ItemId, ItemName, ItemType, ItemSubType, ItemLevel,
+                        Quantity, Price, BuyoutPrice, ScannedTimestamp, LastScannedTimestamp)
+                    VALUES (1, 1, 25, 'Worn Shortsword', 2, 7, 1, 1, 100, 100, {timestamp}, {timestamp});
+                    """);
+                Assert.Equal(1, await outdated.AuctionEntries.CountAsync());
+            }
+
+            await using (var app = new FileBackedAuctionApp(directory.FullName))
+            {
+                var factory = app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+                await using var context = await factory.CreateDbContextAsync();
+                Assert.Empty(await context.Database.GetPendingMigrationsAsync());
+                Assert.False(await context.AuctionEntries.AnyAsync());
+                Assert.False(await context.ImportedFiles.AnyAsync());
+                Assert.False(await context.ItemData.AnyAsync());
+                Assert.False(await context.ImportedItemDatabases.AnyAsync());
+
+                context.ItemData.Add(new ItemData { ItemId = 25, Name = "Worn Shortsword", Class = "Weapon", SubClass = "Sword" });
+                context.ImportedItemDatabases.Add(new ImportedItemDatabase
+                {
+                    Fingerprint = fingerprint, Timestamp = timestamp, Etag = "\"catalog\"", NumItems = 1
+                });
+                await context.SaveChangesAsync();
+            }
+
+            await using var restarted = new FileBackedAuctionApp(directory.FullName);
+            var restartedFactory = restarted.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+            await using var restartedContext = await restartedFactory.CreateDbContextAsync();
+            var item = await restartedContext.ItemData.SingleAsync();
+            var import = await restartedContext.ImportedItemDatabases.SingleAsync();
+            Assert.Equal((25, "Worn Shortsword", "Weapon", "Sword"), (item.ItemId, item.Name, item.Class, item.SubClass));
+            Assert.Equal((fingerprint, timestamp, "\"catalog\"", 1),
+                (import.Fingerprint, import.Timestamp, import.Etag, import.NumItems));
+        }
+        finally
+        {
+            await using var cleanup = new AppDbContext(options);
+            await cleanup.Database.EnsureDeletedAsync();
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public async Task AppStartupAppliesCacheSplitAndPreservesBothCachesOnRestart()
     {
         var directory = Directory.CreateTempSubdirectory("auctioneer-stats-tests-");
@@ -32,8 +97,7 @@ public sealed class DatabaseInitializationTests
             await using (var outdated = new AppDbContext(options))
             {
                 await outdated.Database.MigrateAsync("20261206160854_AddItemTimeSlotStatCache");
-                var pending = Assert.Single(await outdated.Database.GetPendingMigrationsAsync());
-                Assert.EndsWith("_SplitScreenerSlotStatCache", pending);
+                Assert.Contains("20261206162956_SplitScreenerSlotStatCache", await outdated.Database.GetPendingMigrationsAsync());
                 outdated.Factions.Add(new Faction { Name = "_Horde" });
                 await outdated.SaveChangesAsync();
             }

@@ -96,7 +96,8 @@ public sealed class AuctionPageHttpTests
         return Regex.Replace(html, "<!--.*?-->", "", RegexOptions.Singleline);
     }
 
-    internal sealed class InMemoryAuctionApp(IInterceptor? interceptor = null) : WebApplicationFactory<Program>
+    internal sealed class InMemoryAuctionApp(IInterceptor? interceptor = null, Action<IWebHostBuilder>? configure = null)
+        : WebApplicationFactory<Program>
     {
         // Keep the shared database alive while startup, imports, and requests use their own connections.
         private readonly SqliteConnection keeper = new(new SqliteConnectionStringBuilder
@@ -134,6 +135,7 @@ public sealed class AuctionPageHttpTests
                 });
                 services.PostConfigure<KeyManagementOptions>(options => options.XmlRepository = new InMemoryKeyRepository());
             });
+            configure?.Invoke(builder);
         }
 
         public override async ValueTask DisposeAsync()

@@ -32,6 +32,9 @@ namespace AuctioneerStats.Data.Migrations
                     b.Property<int>("ImportedFileId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("ItemDataId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("ItemId")
                         .HasColumnType("INTEGER");
 
@@ -66,6 +69,8 @@ namespace AuctioneerStats.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ImportedFileId");
+
+                    b.HasIndex("ItemDataId");
 
                     b.HasIndex("ItemType");
 
@@ -148,6 +153,47 @@ namespace AuctioneerStats.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_ImportedFiles_FileHash", "\"FileHash\" IS NULL AND \"Succeeded\" = 0 OR \"FileHash\" IS NOT NULL AND length(\"FileHash\") = 64 AND \"FileHash\" NOT GLOB '*[^0-9A-F]*'");
                         });
+                });
+
+            modelBuilder.Entity("AuctioneerStats.Data.Entities.ImportedItemDatabase", b =>
+                {
+                    b.Property<string>("Fingerprint")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Etag")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("NumItems")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("Timestamp")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Fingerprint");
+
+                    b.ToTable("ImportedItemDatabases");
+                });
+
+            modelBuilder.Entity("AuctioneerStats.Data.Entities.ItemData", b =>
+                {
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Class")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SubClass")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ItemId");
+
+                    b.ToTable("ItemData");
                 });
 
             modelBuilder.Entity("AuctioneerStats.Data.Entities.ItemTimeSlotStatCache", b =>
@@ -243,9 +289,16 @@ namespace AuctioneerStats.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("AuctioneerStats.Data.Entities.ItemData", "ItemData")
+                        .WithMany()
+                        .HasForeignKey("ItemDataId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Faction");
 
                     b.Navigation("ImportedFile");
+
+                    b.Navigation("ItemData");
                 });
 
             modelBuilder.Entity("AuctioneerStats.Data.Entities.ItemTimeSlotStatCache", b =>
