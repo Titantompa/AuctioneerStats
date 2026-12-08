@@ -16,7 +16,7 @@
 - Completed [Step 3.5](STEP3-5.md) with the shared `WowMoney` component and dark-theme currency styles.
 - Completed [Step 3.6](STEP3-6.md) with manual WoW item catalog imports, HTTP revalidation, auction links, and catalog-backed item lookup.
 - Implemented [Step 3.7](STEP3-7.md) with a faction-aware dashboard screener, catalog-backed filters, per-item analytics route, and per-file upload history refresh.
-- Implemented [Step 3.8](STEP3-8.md) with item liquidity depth from the latest eligible faction snapshot. Automated coverage includes the rendered item route and its bar widths. Visual browser verification remains pending.
+- Completed [Step 3.8](STEP3-8.md) with item liquidity depth from the latest eligible faction snapshot. Automated coverage includes the rendered item route and its bar widths. Browser verification confirmed that the liquidity bars sit beside their unit counts and share a common scale.
 - The .NET 10 solution builds and the app starts in Development.
 - Routed pages use static server rendering by default. The dashboard, upload page, shared scan uploader, and latest scan badge use Interactive Server rendering.
 
