@@ -2,7 +2,7 @@
 
 ## Goal
 
-Prepare the item chart's local hourly series by requesting statistics for intervals with UTC start and end times. Use the UTC cache from [Step 3.3](STEP3-3.md) and the detail page from [Step 3.7](STEP3-7.md). [Step 3](STEP3.md)
+Prepare the item chart's local hourly groups for prices and listed supply by constructing intervals with UTC start and end times. Use the detail page from [Step 3.7](STEP3-7.md) and reuse the UTC cache from [Step 3.3](STEP3-3.md) for whole-slot statistics. [Step 3](STEP3.md)
 
 ## Deliverables
 
@@ -21,10 +21,9 @@ Prepare the item chart's local hourly series by requesting statistics for interv
 
 - Verify that the Saturday interval beginning January 11, 2025 at 00:00 in `Europe/Stockholm` starts Friday at 23:00 UTC and is classified as weekend. Also verify a local day shift with a timezone west of UTC.
 - In `Europe/Stockholm`, verify that the local midnight-to-midnight interval covering March 30, 2025 is 23 hours in UTC and the one covering October 26, 2025 is 25 hours. Verify that local hour boundaries in a timezone with a fractional-hour offset retain the corresponding UTC minutes.
-- Test all four day modes with known weekday and weekend observations, including a local hour observed on multiple days. Verify the price metrics and sample counts against the agreed aggregation rules.
+- Test all four day modes with known weekday and weekend observations, including a local hour observed on multiple days. Verify that the resulting groups contain the observations required for the price and supply aggregation in [Step 3.10](STEP3-10.md).
 - In a browser with a fixed timezone, verify the active badge, UTC fallback, and control changes. Verify that different UTC intervals requested from two timezones can coexist and that identical intervals can reuse the same cached statistics.
 
 ## Review Decisions
 
 - Define how to handle a local boundary during a skipped or repeated hour, including how those hours appear in the chart.
-- Define how to combine multiple dates for the same local hour and day group, including how sample counts affect the price aggregation.
