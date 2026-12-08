@@ -7,10 +7,12 @@ namespace AuctioneerStats.Data;
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     private static readonly ValueConverter<DateTime, DateTime> UtcDateTime = new(
-        value => value.Kind == DateTimeKind.Local
-            ? value.ToUniversalTime()
-            : DateTime.SpecifyKind(value, DateTimeKind.Utc),
+        value => NormalizeUtc(value),
         value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    internal static DateTime NormalizeUtc(DateTime value) => value.Kind == DateTimeKind.Local
+        ? value.ToUniversalTime()
+        : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
     public DbSet<Faction> Factions => Set<Faction>();
     public DbSet<ImportedFile> ImportedFiles => Set<ImportedFile>();

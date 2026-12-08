@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -15,6 +16,7 @@ public sealed class ItemDatabaseImportService(
     ILogger<ItemDatabaseImportService> logger) : IDisposable
 {
     private const string CatalogUrl = "https://gblaku.github.io/wow-forever-kb/api/items.csv";
+    private const string InsertItemsSql = """INSERT INTO "ItemData" ("ItemId", "Name", "Class", "SubClass") VALUES""";
     private static readonly string[] RequiredColumns = ["id", "name", "item_class", "subclass"];
     private readonly SemaphoreSlim importGate = new(1, 1);
 
@@ -43,6 +45,7 @@ public sealed class ItemDatabaseImportService(
             request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(etag));
         }
 
+        var downloadStarted = Stopwatch.GetTimestamp();
         using var response = await client.SendAsync(request, cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotModified)
         {
@@ -56,6 +59,7 @@ public sealed class ItemDatabaseImportService(
         }
 
         var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        var validationStarted = Stopwatch.GetTimestamp();
         var fingerprint = Convert.ToHexString(SHA256.HashData(bytes));
         var responseEtag = response.Headers.ETag?.ToString();
         var validatorChanged = current?.Fingerprint == fingerprint && responseEtag is not null &&
@@ -63,21 +67,31 @@ public sealed class ItemDatabaseImportService(
         var items = validatorChanged ? null : ReadItems(bytes, cancellationToken);
         var numItems = items?.Count ?? current!.NumItems;
 
+        var transactionStarted = Stopwatch.GetTimestamp();
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         if (items is not null)
         {
+            var deleteStarted = Stopwatch.GetTimestamp();
             await context.ItemData.ExecuteDeleteAsync(cancellationToken);
-            foreach (var batch in items.Chunk(2_000))
-            {
-                context.ItemData.AddRange(batch);
-                await context.SaveChangesAsync(cancellationToken);
-                context.ChangeTracker.Clear();
-            }
+            var insertStarted = Stopwatch.GetTimestamp();
+            await SqliteBatchInsert.ExecuteAsync(context, InsertItemsSql, 4, items,
+                item => [item.ItemId, item.Name, item.Class, item.SubClass], cancellationToken);
 
+            var relinkStarted = Stopwatch.GetTimestamp();
             await context.AuctionEntries
                 .Where(entry => context.ItemData.Any(item => item.ItemId == entry.ItemId))
                 .ExecuteUpdateAsync(setters => setters.SetProperty(entry => entry.ItemDataId, entry => entry.ItemId),
                     cancellationToken);
+            logger.LogInformation(
+                "Processed {ItemCount} catalog rows. Download {DownloadMs:F0} ms, validation {ValidationMs:F0} ms, " +
+                "begin transaction {BeginTransactionMs:F0} ms, delete {DeleteMs:F0} ms, " +
+                "insert {InsertMs:F0} ms, relink {RelinkMs:F0} ms.",
+                numItems, Stopwatch.GetElapsedTime(downloadStarted, validationStarted).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(validationStarted, transactionStarted).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(transactionStarted, deleteStarted).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(deleteStarted, insertStarted).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(insertStarted, relinkStarted).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(relinkStarted).TotalMilliseconds);
         }
 
         await context.ImportedItemDatabases.ExecuteDeleteAsync(cancellationToken);

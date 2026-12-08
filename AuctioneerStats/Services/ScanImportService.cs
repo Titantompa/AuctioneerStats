@@ -20,6 +20,12 @@ public sealed class ScanImportService(
 {
     private const int BatchSize = 2_000;
     private const int UploadBufferSize = 80 * 1024;
+    private const string InsertAuctionsSql = """
+        INSERT INTO "AuctionEntries" (
+            "FactionId", "ImportedFileId", "ItemId", "ItemDataId", "ItemLevel", "ItemType", "ItemSubType",
+            "ItemName", "Quantity", "Price", "BuyoutPrice", "ScannedTimestamp", "LastScannedTimestamp", "SellerName"
+        ) VALUES
+        """;
 
     public async Task<ImportResult> ImportFileAsync(Stream fileStream, string fileName,
         CancellationToken cancellationToken = default, Func<ScanImportProgress, Task>? reportProgress = null)
@@ -141,34 +147,32 @@ public sealed class ScanImportService(
         file.RecordsImported = auctionsToImport.Length;
         file.Succeeded = true;
         context.ImportedFiles.Add(file);
-        context.ChangeTracker.AutoDetectChangesEnabled = false;
         await context.SaveChangesAsync(cancellationToken);
 
         var imported = 0;
+        var lastScannedTimestamp = AppDbContext.NormalizeUtc(lastScanned ?? file.ImportedAt);
         foreach (var batch in auctionsToImport.Chunk(BatchSize))
         {
             var itemIds = batch.Select(record => record.ItemId).Distinct().ToArray();
             var catalogIds = (await context.ItemData.Where(item => itemIds.Contains(item.ItemId))
                 .Select(item => item.ItemId).ToListAsync(cancellationToken)).ToHashSet();
-            context.AuctionEntries.AddRange(batch.Select(record => new AuctionEntry
-            {
-                FactionId = factions[record.FactionName].Id,
-                ImportedFileId = file.Id,
-                ItemId = record.ItemId,
-                ItemDataId = catalogIds.Contains(record.ItemId) ? record.ItemId : null,
-                ItemLevel = record.ItemLevel,
-                ItemType = record.ItemType,
-                ItemSubType = record.ItemSubType,
-                ItemName = record.ItemName,
-                Quantity = record.Quantity,
-                Price = record.BuyoutPrice,
-                BuyoutPrice = record.BuyoutPrice,
-                ScannedTimestamp = record.ScannedTimestamp,
-                LastScannedTimestamp = lastScanned ?? file.ImportedAt,
-                SellerName = record.SellerName
-            }));
-            await context.SaveChangesAsync(cancellationToken);
-            context.ChangeTracker.Clear();
+            await SqliteBatchInsert.ExecuteAsync(context, InsertAuctionsSql, 14, batch, record =>
+            [
+                factions[record.FactionName].Id,
+                file.Id,
+                record.ItemId,
+                catalogIds.Contains(record.ItemId) ? record.ItemId : (int?)null,
+                record.ItemLevel,
+                record.ItemType,
+                record.ItemSubType,
+                record.ItemName,
+                record.Quantity,
+                record.BuyoutPrice,
+                record.BuyoutPrice,
+                AppDbContext.NormalizeUtc(record.ScannedTimestamp),
+                lastScannedTimestamp,
+                record.SellerName
+            ], cancellationToken);
             imported += batch.Length;
             if (reportProgress is not null)
             {

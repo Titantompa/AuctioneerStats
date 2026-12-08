@@ -52,6 +52,25 @@ public sealed class ItemDatabaseImportTests
     }
 
     [Fact]
+    public async Task CatalogImportSavesAllRowsAcrossInsertBatches()
+    {
+        const int count = 2_001;
+        var source = new StubCatalog();
+        var rows = Enumerable.Range(1, count).Select(id => $"{id},Smith's Item {id},Armor,Plate");
+        source.Enqueue(Csv("id,name,item_class,subclass\n" + string.Join('\n', rows)));
+        await using var app = CreateApp(source);
+
+        var result = await app.Services.GetRequiredService<ItemDatabaseImportService>().ImportAsync();
+
+        Assert.Equal(new(ItemDatabaseImportStatus.Imported, count), result);
+        await using var db = await CreateDbAsync(app);
+        Assert.Equal(count, await db.ItemData.CountAsync());
+        var lastItem = await db.ItemData.SingleAsync(item => item.ItemId == count);
+        Assert.Equal(($"Smith's Item {count}", "Armor", "Plate"),
+            (lastItem.Name, lastItem.Class, lastItem.SubClass));
+    }
+
+    [Fact]
     public async Task ReorderedColumnsSkipInvalidRowsAndLogAcceptedBlankCategories()
     {
         var source = new StubCatalog();
@@ -79,7 +98,7 @@ public sealed class ItemDatabaseImportTests
         {
             (LogLevel.Error, "Item 18 has a blank item_class column."),
             (LogLevel.Error, "Item 18 has a blank subclass column.")
-        }, logger.Entries);
+        }, logger.Entries.Where(entry => entry.Level == LogLevel.Error));
     }
 
     [Theory]

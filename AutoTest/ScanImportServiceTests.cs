@@ -74,7 +74,13 @@ public sealed class ScanImportServiceTests(TestDbContextFactory databaseFactory)
         Assert.Equal(200, entries[0].Price);
         Assert.Equal(300, entries[1].Price);
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(firstTimestamp).UtcDateTime, entries[0].ScannedTimestamp);
-        Assert.All(entries, entry => Assert.Equal(lastScannedAt, entry.LastScannedTimestamp));
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(lastScannedAt, entry.LastScannedTimestamp);
+            Assert.Equal(DateTimeKind.Utc, entry.LastScannedTimestamp.Kind);
+            Assert.Equal(DateTimeKind.Utc, entry.ScannedTimestamp.Kind);
+            Assert.Null(entry.SellerName);
+        });
     }
 
     [Fact]
