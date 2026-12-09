@@ -9,11 +9,17 @@
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IArbitrageAnalyticsService Analytics
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject ILogger<ItemAnalytics> Logger
+@inject TimeProvider Clock
 
 <PageTitle>@(item?.Name ?? "Item") | AuctioneerStats</PageTitle>
 @if (item is not null)
 {
-    <h1>@item.Name</h1>
+    <header class="item-heading">
+        <h1>@item.Name</h1>
+        <span class="item-timezone">Timezone: @(browserTimeZone?.Id ?? "UTC (fallback)")</span>
+    </header>
     <p>@item.Class · @item.SubClass</p>
     <p><a href="@($"https://www.wowhead.com/forever/item={ItemId}")" target="_blank" rel="noopener">View on Wowhead</a></p>
     <label>
@@ -29,6 +35,15 @@
             }
         </select>
     </label>
+
+    @if (!isLoading && snapshotHistory?.SeenInLastThreeDays != true)
+    {
+        <p class="item-freshness-warning" role="status">
+            @(snapshotHistory is null
+                ? "This item has never been seen in a scan for the selected faction."
+                : "This item has not been seen in a scan in the last three days.")
+        </p>
+    }
 
     @if (isLoading)
     {
@@ -55,6 +70,33 @@
                 <dd>@(stats.ScreenerSummary.SpreadPercentage?.ToString("0.##") ?? "—")%</dd>
             </dl>
         }
+
+        <section class="item-history" aria-labelledby="item-history-heading">
+            <h2 id="item-history-heading">Auction history</h2>
+            <div class="item-history-controls">
+                <label>
+                    Lookback
+                    <select @bind="lookback" @bind:after="LoadHistoryAsync">
+                        <option value="@HistoryLookback.SevenDays">7d</option>
+                        <option value="@HistoryLookback.ThirtyDays">30d</option>
+                        <option value="@HistoryLookback.All">All</option>
+                    </select>
+                </label>
+                <label>
+                    Day mode
+                    <select @bind="dayMode" @bind:after="LoadHistoryAsync">
+                        <option value="@HistoryDayMode.AllDays">All Days</option>
+                        <option value="@HistoryDayMode.Compare">Compare Weekday vs. Weekend</option>
+                        <option value="@HistoryDayMode.Weekdays">Weekdays Only</option>
+                        <option value="@HistoryDayMode.Weekends">Weekends Only</option>
+                    </select>
+                </label>
+            </div>
+            @if (isHistoryLoading)
+            {
+                <p role="status">Loading auction history…</p>
+            }
+        </section>
 
         <section class="liquidity-depth" aria-labelledby="liquidity-depth-heading">
             <h2 id="liquidity-depth-heading">Liquidity depth</h2>
@@ -121,8 +163,16 @@
     private string selectedFaction = "_Alliance";
     private AuctionItemStatistics? stats;
     private IReadOnlyList<LiquidityDepthLevel> depth = [];
+    private ItemSnapshotHistory? snapshotHistory;
+    private TimeZoneInfo? browserTimeZone;
+    private HistoryLookback lookback = HistoryLookback.ThirtyDays;
+    private HistoryDayMode dayMode = HistoryDayMode.AllDays;
+    private IReadOnlyList<LocalAuctionHour> historyHours = [];
+    private bool timeZoneResolved;
     private bool isLoading;
+    private bool isHistoryLoading;
     private int loadVersion;
+    private int historyVersion;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -152,6 +202,37 @@
         await LoadStatsAsync();
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/browserTimeZone.js");
+            if (await module.InvokeAsync<string?>("getBrowserTimeZone") is { Length: > 0 } timeZoneId)
+            {
+                browserTimeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            return;
+        }
+        catch (Exception exception) when (exception is JSException or TimeZoneNotFoundException or InvalidTimeZoneException)
+        {
+            Logger.LogWarning(exception, "Could not resolve the browser timezone for item history.");
+        }
+
+        timeZoneResolved = true;
+        var historyLoad = LoadHistoryAsync();
+        StateHasChanged();
+        await historyLoad;
+        StateHasChanged();
+    }
+
     private async Task FactionChanged(ChangeEventArgs args)
     {
         selectedFaction = args.Value?.ToString() ?? "_Alliance";
@@ -164,13 +245,40 @@
         var itemId = ItemId;
         var faction = factions.FirstOrDefault(entry => entry.Name == selectedFaction);
         isLoading = true;
+        ++historyVersion;
+        historyHours = [];
+        isHistoryLoading = false;
         var loadedStats = faction is null ? null : await Analytics.GetItemStatsAsync(faction.Id, itemId);
         var loadedDepth = faction is null ? [] : await Analytics.GetLiquidityDepthAsync(faction.Id, itemId);
+        var loadedHistory = faction is null
+            ? null
+            : await Analytics.GetItemSnapshotHistoryAsync(faction.Id, itemId, Clock.GetUtcNow().UtcDateTime);
         if (version == loadVersion)
         {
             stats = loadedStats;
             depth = loadedDepth;
+            snapshotHistory = loadedHistory;
             isLoading = false;
+            await LoadHistoryAsync();
+        }
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        var faction = factions.FirstOrDefault(entry => entry.Name == selectedFaction);
+        if (!timeZoneResolved || isLoading || snapshotHistory is null || faction is null)
+        {
+            return;
+        }
+
+        var version = ++historyVersion;
+        isHistoryLoading = true;
+        var hours = await LocalAuctionHistory.LoadAsync(Analytics, faction.Id, ItemId, snapshotHistory,
+            browserTimeZone ?? TimeZoneInfo.Utc, lookback, dayMode);
+        if (version == historyVersion)
+        {
+            historyHours = hours;
+            isHistoryLoading = false;
         }
     }
 

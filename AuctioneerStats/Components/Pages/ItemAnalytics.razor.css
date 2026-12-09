@@ -1,3 +1,29 @@
+.item-heading,
+.item-history-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.75rem;
+}
+
+.item-timezone {
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    padding: 0.25rem 0.5rem;
+    color: var(--text-muted);
+}
+
+.item-freshness-warning {
+    background: var(--bg-card);
+    border-inline-start: 0.25rem solid var(--accent-gold);
+    color: var(--accent-gold);
+    padding: 0.75rem 1rem;
+}
+
+.item-history {
+    margin-block: 1.5rem;
+}
+
 .liquidity-depth {
     margin-block: 1.5rem;
 }

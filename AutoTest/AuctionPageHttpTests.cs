@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using AuctioneerStats.Components.Pages;
 using AuctioneerStats.Data;
 using AuctioneerStats.Data.Entities;
 using AuctioneerStats.Services;
@@ -195,6 +196,57 @@ public sealed class AuctionPageHttpTests
         var catalogOnly = await GetPageAsync(client, "/item/101");
         Assert.Contains("No listings are available for liquidity depth in the selected faction.", catalogOnly);
         Assert.DoesNotContain("depth-table", catalogOnly);
+    }
+
+    [Fact]
+    public async Task ItemHistoryUsesTheLatestEligibleSnapshotAndShowsIndependentFreshness()
+    {
+        var now = new DateTime(2025, 1, 13, 23, 30, 0, DateTimeKind.Utc);
+        await using var app = new InMemoryAuctionApp(configure: builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<TimeProvider>(new FixedTimeProvider(now))));
+        using var client = app.CreateHttpsClient();
+        await using var scope = app.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        await using var db = await services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync();
+        db.ItemData.AddRange(
+            new ItemData { ItemId = 100, Name = "Wool Cloth", Class = "Trade Goods", SubClass = "Cloth" },
+            new ItemData { ItemId = 101, Name = "Linen Cloth", Class = "Trade Goods", SubClass = "Cloth" },
+            new ItemData { ItemId = 102, Name = "Silk Cloth", Class = "Trade Goods", SubClass = "Cloth" });
+        await db.SaveChangesAsync();
+        var importer = services.GetRequiredService<IScanImportService>();
+        await ArbitrageAnalyticsServiceTests.ImportListingsAsync(importer, now.AddDays(-4), "_Alliance", [(101, 5, 1)]);
+        await ArbitrageAnalyticsServiceTests.ImportListingsAsync(importer, now.AddDays(-3), "_Alliance", [(100, 10, 1)]);
+        await ArbitrageAnalyticsServiceTests.ImportListingsAsync(importer, now, "_Alliance", [(103, 1, 1)]);
+        await ArbitrageAnalyticsServiceTests.ImportListingsAsync(importer, now.AddDays(1), "_Alliance", [(101, 5, 1)]);
+
+        var recent = await GetPageAsync(client, "/item/100?faction=_Alliance");
+        Assert.Contains("Timezone: UTC (fallback)", recent);
+        Assert.Matches("""<option value="ThirtyDays"[^>]*\bselected>30d</option>""", recent);
+        Assert.Matches("""<option value="AllDays"[^>]*\bselected>All Days</option>""", recent);
+        Assert.DoesNotContain("item-freshness-warning", recent);
+        var stale = await GetPageAsync(client, "/item/101?faction=_Alliance");
+        Assert.Contains("This item has not been seen in a scan in the last three days.", stale);
+        var never = await GetPageAsync(client, "/item/102?faction=_Alliance");
+        Assert.Contains("This item has never been seen in a scan for the selected faction.", never);
+
+        var analytics = services.GetRequiredService<IArbitrageAnalyticsService>();
+        var factionId = await db.Factions.Where(faction => faction.Name == "_Alliance").Select(faction => faction.Id)
+            .SingleAsync();
+        var history = await analytics.GetItemSnapshotHistoryAsync(factionId, 100, now);
+        Assert.NotNull(history);
+        Assert.Equal(now.AddDays(-3), history.LatestUtc);
+        var hours = await LocalAuctionHistory.LoadAsync(analytics, factionId, 100, history,
+            TimeZoneInfo.FindSystemTimeZoneById("Europe/Stockholm"), HistoryLookback.ThirtyDays, HistoryDayMode.AllDays);
+        var slots = hours.SelectMany(hour => hour.Slots).ToArray();
+        Assert.Equal(720, slots.Length);
+        Assert.Equal(new DateOnly(2024, 12, 13), slots.Min(slot => slot.LocalDate));
+        Assert.Equal(new DateOnly(2025, 1, 11), slots.Max(slot => slot.LocalDate));
+        Assert.Single(slots, slot => slot.Statistics is not null);
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     private static void AssertDepthVolume(Match row, int units, int cumulativeUnits, int percent, int cost)

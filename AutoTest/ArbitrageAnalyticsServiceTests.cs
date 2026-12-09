@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text;
+using AuctioneerStats.Components.Pages;
 using AuctioneerStats.Data;
 using AuctioneerStats.Services;
 using AuctioneerStats.Services.Models;
@@ -16,6 +17,57 @@ public sealed class ArbitrageAnalyticsServiceTests
     private const int ItemId = 100;
     private static readonly TimeSpan SevenDays = TimeSpan.FromDays(7);
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(15);
+
+    [Fact]
+    public async Task BrowserIntervalsKeepRepeatedHoursAndReuseOnlyExactUtcCacheKeys()
+    {
+        await using var app = new InMemoryAuctionApp();
+        await using var scope = app.Services.CreateAsyncScope();
+        var (analytics, importer, database) = ResolveServices(scope);
+        await using var db = database;
+        var startUtc = new DateTime(2025, 10, 26, 0, 0, 0, DateTimeKind.Utc);
+        await ImportAsync(importer, startUtc, 10);
+        await ImportAsync(importer, startUtc.AddHours(1), 20);
+        var factionId = await AllianceIdAsync(db);
+        var history = await analytics.GetItemSnapshotHistoryAsync(factionId, ItemId, startUtc.AddDays(1));
+        Assert.NotNull(history);
+
+        Task<IReadOnlyList<LocalAuctionHour>> LoadAsync(string zoneId, HistoryLookback lookback, HistoryDayMode dayMode) =>
+            LocalAuctionHistory.LoadAsync(analytics, factionId, ItemId, history, TimeZoneInfo.FindSystemTimeZoneById(zoneId),
+                lookback, dayMode);
+
+        var stockholm = await LoadAsync("Europe/Stockholm", HistoryLookback.All, HistoryDayMode.Compare);
+        var repeatedHour = stockholm.Single(hour => hour.DayGroup == HistoryDayGroup.Weekend && hour.Hour == 2);
+        Assert.Collection(repeatedHour.Slots,
+            slot =>
+            {
+                Assert.Equal(new UtcStatisticsSlot(startUtc, startUtc.AddHours(1)), slot.UtcBounds);
+                Assert.Equal(1, slot.Statistics?.SnapshotCount);
+                Assert.Equal(10, slot.Statistics?.MinUnitPrice);
+            },
+            slot =>
+            {
+                Assert.Equal(new UtcStatisticsSlot(startUtc.AddHours(1), startUtc.AddHours(2)), slot.UtcBounds);
+                Assert.Equal(1, slot.Statistics?.SnapshotCount);
+                Assert.Equal(20, slot.Statistics?.MinUnitPrice);
+            });
+        Assert.Null(Assert.Single(stockholm.Single(hour => hour.DayGroup == HistoryDayGroup.Weekend && hour.Hour == 3)
+            .Slots).Statistics);
+        await AssertCacheCountsAsync(db, slots: 2, summaries: 0);
+
+        var kolkata = await LoadAsync("Asia/Kolkata", HistoryLookback.ThirtyDays, HistoryDayMode.Weekends);
+        Assert.Contains(kolkata.Single(hour => hour.Hour == 5).Slots, slot =>
+            slot.UtcBounds.StartUtc == startUtc.AddMinutes(-30) && slot.Statistics?.SnapshotCount == 1);
+        await AssertCacheCountsAsync(db, slots: 4, summaries: 0);
+
+        var weekdays = await LoadAsync("Europe/Paris", HistoryLookback.SevenDays, HistoryDayMode.Weekdays);
+        Assert.All(weekdays.SelectMany(hour => hour.Slots), slot => Assert.Null(slot.Statistics));
+        var paris = await LoadAsync("Europe/Paris", HistoryLookback.SevenDays, HistoryDayMode.AllDays);
+        Assert.Equal(repeatedHour.Slots.Select(slot => slot.Statistics),
+            paris.Single(hour => hour.Hour == 2).Slots.Where(slot => slot.Statistics is not null)
+                .Select(slot => slot.Statistics));
+        await AssertCacheCountsAsync(db, slots: 4, summaries: 0);
+    }
 
     [Fact]
     public async Task LiquidityUsesLatestEligibleItemAndFactionSnapshot()

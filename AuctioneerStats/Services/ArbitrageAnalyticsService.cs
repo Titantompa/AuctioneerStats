@@ -17,8 +17,14 @@ public interface IArbitrageAnalyticsService
     Task<IReadOnlyList<LiquidityDepthLevel>> GetLiquidityDepthAsync(int factionId, int itemId,
         CancellationToken cancellationToken = default);
 
+    Task<ItemSnapshotHistory?> GetItemSnapshotHistoryAsync(int factionId, int itemId, DateTime nowUtc,
+        CancellationToken cancellationToken = default);
+
     Task<AuctionSlotStatistics?> GetSlotStatisticsAsync(int factionId, int itemId, UtcStatisticsSlot slot,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyDictionary<UtcStatisticsSlot, AuctionSlotStatistics>> GetSlotStatisticsAsync(int factionId,
+        int itemId, IReadOnlyList<UtcStatisticsSlot> slots, CancellationToken cancellationToken = default);
 
     Task<ScreenerSummary?> GetScreenerSummaryAsync(int factionId, int itemId, UtcStatisticsSlot lookback,
         CancellationToken cancellationToken = default);
@@ -101,54 +107,111 @@ public sealed class ArbitrageAnalyticsService(
             liquidityDepthOptions.Value.MaxLevels);
     }
 
-    public async Task<AuctionSlotStatistics?> GetSlotStatisticsAsync(int factionId, int itemId, UtcStatisticsSlot slot,
+    public async Task<ItemSnapshotHistory?> GetItemSnapshotHistoryAsync(int factionId, int itemId, DateTime nowUtc,
         CancellationToken cancellationToken = default)
     {
-        ValidateBounds(slot, nameof(slot));
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        var cutoff = nowUtc.AddDays(-3);
+        var bounds = await EligibleListings(context, factionId, itemId).GroupBy(entry => entry.ItemId)
+            .Select(entries => new
+            {
+                Earliest = entries.Min(entry => entry.LastScannedTimestamp),
+                Latest = entries.Max(entry => entry.LastScannedTimestamp),
+                Recent = entries.Max(entry => entry.LastScannedTimestamp >= cutoff &&
+                    entry.LastScannedTimestamp <= nowUtc ? 1 : 0)
+            }).SingleOrDefaultAsync(cancellationToken);
+        return bounds is null ? null : new ItemSnapshotHistory(bounds.Earliest, bounds.Latest, bounds.Recent == 1);
+    }
+
+    public async Task<AuctionSlotStatistics?> GetSlotStatisticsAsync(int factionId, int itemId, UtcStatisticsSlot slot,
+        CancellationToken cancellationToken = default) =>
+        (await GetSlotStatisticsAsync(factionId, itemId, [slot], cancellationToken)).GetValueOrDefault(slot);
+
+    public async Task<IReadOnlyDictionary<UtcStatisticsSlot, AuctionSlotStatistics>> GetSlotStatisticsAsync(
+        int factionId, int itemId, IReadOnlyList<UtcStatisticsSlot> slots, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        foreach (var slot in slots)
+        {
+            ValidateBounds(slot, nameof(slots));
+        }
+
+        var requested = slots.Where(slot => slot.StartUtc < slot.EndUtc).ToHashSet();
+        if (requested.Count == 0)
+        {
+            return new Dictionary<UtcStatisticsSlot, AuctionSlotStatistics>();
+        }
+
+        var startUtc = requested.Min(slot => slot.StartUtc);
+        var endUtc = requested.Max(slot => slot.EndUtc);
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
         var cache = context.ItemTimeSlotStatCaches.AsNoTracking().Where(row => row.FactionId == factionId &&
-            row.ItemId == itemId && row.StartUtc == slot.StartUtc && row.EndUtc == slot.EndUtc);
-        var cached = await cache.SingleOrDefaultAsync(cancellationToken);
-        if (cached is not null)
+            row.ItemId == itemId && row.StartUtc >= startUtc && row.StartUtc < endUtc && row.EndUtc <= endUtc);
+
+        async Task<Dictionary<UtcStatisticsSlot, AuctionSlotStatistics>> ReadCacheAsync() =>
+            (await cache.ToArrayAsync(cancellationToken)).Select(ToSlotStatistics)
+                .Where(summary => requested.Contains(summary.Slot)).ToDictionary(summary => summary.Slot);
+
+        var results = await ReadCacheAsync();
+        if (results.Count == requested.Count)
         {
-            return ToSlotStatistics(cached);
+            return results;
         }
 
         // SQLite takes its write lock here. Recheck the cache and read observations under the same lock as imports.
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-        cached = await cache.SingleOrDefaultAsync(cancellationToken);
-        if (cached is not null)
+        results = await ReadCacheAsync();
+        var missing = requested.Where(slot => !results.ContainsKey(slot)).ToArray();
+        if (missing.Length == 0)
         {
-            return ToSlotStatistics(cached);
+            return results;
         }
 
-        var listings = await EligibleListings(context, factionId, itemId)
-            .Where(entry => entry.LastScannedTimestamp >= slot.StartUtc && entry.LastScannedTimestamp < slot.EndUtc)
+        var firstMissing = missing.Min(slot => slot.StartUtc);
+        var lastMissing = missing.Max(slot => slot.EndUtc);
+        var listings = EligibleListings(context, factionId, itemId);
+        var timestamps = await listings.Where(entry => entry.LastScannedTimestamp >= firstMissing &&
+                entry.LastScannedTimestamp < lastMissing)
+            .Select(entry => entry.LastScannedTimestamp).Distinct().OrderBy(timestamp => timestamp)
             .ToArrayAsync(cancellationToken);
-        var snapshots = AuctionStatisticsCalculator.CalculateSnapshots(listings, factionId, itemId);
-        var statistics = AuctionStatisticsCalculator.CalculateSlots(snapshots, [slot]).SingleOrDefault();
-        if (statistics is null)
+        var occupied = missing.Where(slot =>
         {
-            return null;
+            var index = Array.BinarySearch(timestamps, slot.StartUtc);
+            index = index < 0 ? ~index : index;
+            return index < timestamps.Length && timestamps[index] < slot.EndUtc;
+        }).ToArray();
+        if (occupied.Length == 0)
+        {
+            return results;
         }
 
-        cached = new ItemTimeSlotStatCache
+        var firstOccupied = occupied.Min(slot => slot.StartUtc);
+        var lastOccupied = occupied.Max(slot => slot.EndUtc);
+        var observations = await listings
+            .Where(entry => entry.LastScannedTimestamp >= firstOccupied && entry.LastScannedTimestamp < lastOccupied)
+            .ToArrayAsync(cancellationToken);
+        var snapshots = AuctionStatisticsCalculator.CalculateSnapshots(observations, factionId, itemId);
+        foreach (var statistics in AuctionStatisticsCalculator.CalculateSlots(snapshots, occupied))
         {
-            FactionId = factionId,
-            ItemId = itemId,
-            StartUtc = slot.StartUtc,
-            EndUtc = slot.EndUtc,
-            MinUnitPrice = ToWholeCopper(statistics.MinUnitPrice),
-            P5UnitPrice = ToWholeCopper(statistics.P5UnitPrice),
-            P25UnitPrice = ToWholeCopper(statistics.P25UnitPrice),
-            MedianUnitPrice = ToWholeCopper(statistics.MedianUnitPrice),
-            SnapshotCount = statistics.SnapshotCount,
-            AvgListedUnits = statistics.AvgListedUnits
-        };
-        context.ItemTimeSlotStatCaches.Add(cached);
+            var cached = new ItemTimeSlotStatCache
+            {
+                FactionId = factionId,
+                ItemId = itemId,
+                StartUtc = statistics.Slot.StartUtc,
+                EndUtc = statistics.Slot.EndUtc,
+                MinUnitPrice = ToWholeCopper(statistics.MinUnitPrice),
+                P5UnitPrice = ToWholeCopper(statistics.P5UnitPrice),
+                P25UnitPrice = ToWholeCopper(statistics.P25UnitPrice),
+                MedianUnitPrice = ToWholeCopper(statistics.MedianUnitPrice),
+                SnapshotCount = statistics.SnapshotCount,
+                AvgListedUnits = statistics.AvgListedUnits
+            };
+            context.ItemTimeSlotStatCaches.Add(cached);
+            results.Add(statistics.Slot, ToSlotStatistics(cached));
+        }
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return ToSlotStatistics(cached);
+        return results;
     }
 
     public Task<ScreenerSummary?> GetScreenerSummaryAsync(int factionId, int itemId, UtcStatisticsSlot lookback,
