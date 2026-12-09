@@ -67,12 +67,14 @@ public sealed class AuctioneerParser(ILogger<AuctioneerParser> logger) : IAuctio
 
         var (fileVersion, scans) = ReadScanHeader(lua, assignment.Index + assignment.Length);
         var records = new List<ParsedAuctionRecord>();
+        var coveredFactions = new HashSet<string>(StringComparer.Ordinal);
         foreach (var faction in ReadTable(lua, scans.Index))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var factionName = faction.Name
                 ?? throw new InvalidDataException("Expected a faction name in the scans table.");
             var ropes = ReadRequiredTable(lua, faction.Value.Index, "ropes");
+            coveredFactions.Add(factionName);
             var ropeNumber = 0;
             foreach (var rope in ReadTable(lua, ropes.Index))
             {
@@ -101,7 +103,7 @@ public sealed class AuctioneerParser(ILogger<AuctioneerParser> logger) : IAuctio
             }
         }
 
-        return new ParsedScan(fileVersion, records);
+        return new ParsedScan(fileVersion, records) { CoveredFactions = coveredFactions };
     }
 
     private static (string FileVersion, Match Scans) ReadScanHeader(string text, int start)

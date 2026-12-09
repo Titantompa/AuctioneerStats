@@ -7,15 +7,11 @@ public static class DatabaseInitializer
     public static async Task InitializeAsync(AppDbContext context, CancellationToken cancellationToken = default)
     {
         var database = context.Database;
-        if ((await database.GetPendingMigrationsAsync(cancellationToken)).Any())
+        var applied = (await database.GetAppliedMigrationsAsync(cancellationToken)).ToArray();
+        if (!applied.SequenceEqual(database.GetMigrations().Take(applied.Length)))
         {
-            // Validate the migration snapshot before replacing the database.
-            if (database.HasPendingModelChanges())
-            {
-                throw new InvalidOperationException("Create a migration for the current model before replacing the database.");
-            }
-
-            await database.EnsureDeletedAsync(cancellationToken);
+            throw new InvalidOperationException(
+                "The database migration history does not match the supported migration chain. The existing database was preserved.");
         }
 
         await database.MigrateAsync(cancellationToken);

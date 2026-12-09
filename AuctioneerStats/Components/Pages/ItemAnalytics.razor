@@ -8,6 +8,7 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IArbitrageAnalyticsService Analytics
+@inject IntradayAuctionService Intraday
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject ILogger<ItemAnalytics> Logger
@@ -22,25 +23,25 @@
     </header>
     <p>@item.Class · @item.SubClass</p>
     <p><a href="@($"https://www.wowhead.com/forever/item={ItemId}")" target="_blank" rel="noopener">View on Wowhead</a></p>
-    <label>
-        Faction
-        <select value="@selectedFaction" @onchange="FactionChanged">
-            @if (factions.All(faction => faction.Name != selectedFaction))
-            {
-                <option value="@selectedFaction">@selectedFaction.TrimStart('_')</option>
-            }
-            @foreach (var faction in factions)
-            {
-                <option value="@faction.Name">@faction.Name.TrimStart('_')</option>
-            }
-        </select>
-    </label>
+    @if (factions.Count > 0)
+    {
+        <label>
+            Faction
+            <select value="@selectedFaction" @onchange="FactionChanged">
+                @foreach (var faction in factions)
+                {
+                    <option value="@faction.Name">@faction.Name.TrimStart('_')</option>
+                }
+            </select>
+        </label>
+    }
 
     @if (!isLoading && snapshotHistory?.SeenInLastThreeDays != true)
     {
         <p class="item-freshness-warning" role="status">
             @(snapshotHistory is null
-                ? "This item has never been seen in a scan for the selected faction."
+                ? (selectedFaction is null ? "This item has never been seen in a scan."
+                    : "This item has never been seen in a scan for the selected faction.")
                 : "This item has not been seen in a scan in the last three days.")
         </p>
     }
@@ -95,6 +96,10 @@
             @if (isHistoryLoading)
             {
                 <p role="status">Loading auction history…</p>
+            }
+            else
+            {
+                <IntradayAuctionChart Data="@historyChart" />
             }
         </section>
 
@@ -160,15 +165,14 @@
 
     private ItemData? item;
     private List<Faction> factions = [];
-    private string selectedFaction = "_Alliance";
+    private string? selectedFaction;
     private AuctionItemStatistics? stats;
     private IReadOnlyList<LiquidityDepthLevel> depth = [];
     private ItemSnapshotHistory? snapshotHistory;
     private TimeZoneInfo? browserTimeZone;
     private HistoryLookback lookback = HistoryLookback.ThirtyDays;
     private HistoryDayMode dayMode = HistoryDayMode.AllDays;
-    private IReadOnlyList<LocalAuctionHour> historyHours = [];
-    private bool timeZoneResolved;
+    private IntradayChartData? historyChart;
     private bool isLoading;
     private bool isHistoryLoading;
     private int loadVersion;
@@ -198,7 +202,8 @@
         }
 
         factions = availableFactions;
-        selectedFaction = Faction ?? factions.FirstOrDefault()?.Name ?? "_Alliance";
+        selectedFaction = factions.FirstOrDefault(faction => faction.Name == Faction)?.Name
+            ?? factions.FirstOrDefault()?.Name;
         await LoadStatsAsync();
     }
 
@@ -226,7 +231,11 @@
             Logger.LogWarning(exception, "Could not resolve the browser timezone for item history.");
         }
 
-        timeZoneResolved = true;
+        if (browserTimeZone is null)
+        {
+            return;
+        }
+
         var historyLoad = LoadHistoryAsync();
         StateHasChanged();
         await historyLoad;
@@ -235,8 +244,11 @@
 
     private async Task FactionChanged(ChangeEventArgs args)
     {
-        selectedFaction = args.Value?.ToString() ?? "_Alliance";
-        await LoadStatsAsync();
+        if (args.Value is string name && factions.Any(faction => faction.Name == name))
+        {
+            selectedFaction = name;
+            await LoadStatsAsync();
+        }
     }
 
     private async Task LoadStatsAsync()
@@ -246,7 +258,7 @@
         var faction = factions.FirstOrDefault(entry => entry.Name == selectedFaction);
         isLoading = true;
         ++historyVersion;
-        historyHours = [];
+        historyChart = null;
         isHistoryLoading = false;
         var loadedStats = faction is null ? null : await Analytics.GetItemStatsAsync(faction.Id, itemId);
         var loadedDepth = faction is null ? [] : await Analytics.GetLiquidityDepthAsync(faction.Id, itemId);
@@ -266,18 +278,36 @@
     private async Task LoadHistoryAsync()
     {
         var faction = factions.FirstOrDefault(entry => entry.Name == selectedFaction);
-        if (!timeZoneResolved || isLoading || snapshotHistory is null || faction is null)
+        if (isLoading || faction is null)
         {
             return;
         }
 
         var version = ++historyVersion;
+        var itemId = ItemId;
+        var timeZone = browserTimeZone ?? TimeZoneInfo.Utc;
+        var selectedLookback = lookback;
+        var selectedDayMode = dayMode;
+        var history = snapshotHistory;
         isHistoryLoading = true;
-        var hours = await LocalAuctionHistory.LoadAsync(Analytics, faction.Id, ItemId, snapshotHistory,
-            browserTimeZone ?? TimeZoneInfo.Utc, lookback, dayMode);
+        if (selectedLookback == HistoryLookback.All || history is null)
+        {
+            var coverage = await Intraday.GetCoverageBoundsAsync(faction.Id);
+            history = coverage is { } bounds ? new ItemSnapshotHistory(bounds.Earliest, bounds.Latest, false) : null;
+        }
+
+        IntradayChartData? chart = null;
+        if (version == historyVersion && history is not null)
+        {
+            var (start, end) = LocalAuctionHistory.GetLocalDateRange(history, timeZone, selectedLookback);
+            var hours = LocalAuctionHistory.GroupSlots(start, end, timeZone, selectedDayMode);
+            var distributions = await Intraday.GetDistributionsAsync(faction.Id, itemId,
+                hours.Select(hour => hour.Slots.Select(slot => slot.UtcBounds).ToArray()).ToArray());
+            chart = IntradayChartData.Create(hours, distributions);
+        }
         if (version == historyVersion)
         {
-            historyHours = hours;
+            historyChart = chart;
             isHistoryLoading = false;
         }
     }

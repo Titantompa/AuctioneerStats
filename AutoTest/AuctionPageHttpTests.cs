@@ -227,7 +227,9 @@ public sealed class AuctionPageHttpTests
         var stale = await GetPageAsync(client, "/item/101?faction=_Alliance");
         Assert.Contains("This item has not been seen in a scan in the last three days.", stale);
         var never = await GetPageAsync(client, "/item/102?faction=_Alliance");
-        Assert.Contains("This item has never been seen in a scan for the selected faction.", never);
+        Assert.Contains("This item has never been seen in a scan.", never);
+        Assert.DoesNotContain("value=\"_Alliance\"", never);
+        Assert.Contains("No successful scans were observed for this view.", never);
 
         var analytics = services.GetRequiredService<IArbitrageAnalyticsService>();
         var factionId = await db.Factions.Where(faction => faction.Name == "_Alliance").Select(faction => faction.Id)
@@ -242,6 +244,41 @@ public sealed class AuctionPageHttpTests
         Assert.Equal(new DateOnly(2024, 12, 13), slots.Min(slot => slot.LocalDate));
         Assert.Equal(new DateOnly(2025, 1, 11), slots.Max(slot => slot.LocalDate));
         Assert.Single(slots, slot => slot.Statistics is not null);
+    }
+
+    [Fact]
+    public async Task ItemChartDistinguishesZeroSupplyAndMissingHoursAndSelectsOnlyListedFactions()
+    {
+        await using var app = new InMemoryAuctionApp();
+        using var client = app.CreateHttpsClient();
+        await using var scope = app.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        await using var db = await services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync();
+        db.ItemData.AddRange(
+            new ItemData { ItemId = 100, Name = "Wool Cloth" },
+            new ItemData { ItemId = 101, Name = "Linen Cloth" });
+        await db.SaveChangesAsync();
+        var importer = services.GetRequiredService<IScanImportService>();
+        var time = new DateTime(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc);
+        await ArbitrageAnalyticsServiceTests.ImportListingsAsync(importer, time, "_Alliance",
+            [(100, 100, 1), (100, 500_000, 1)]);
+        await ArbitrageAnalyticsServiceTests.ImportListingsAsync(importer, time.AddHours(-1), "_Alliance", [(101, 100, 0)]);
+        await ArbitrageAnalyticsServiceTests.ImportListingsAsync(importer, time, "_Horde", [(200, 200, 1)]);
+
+        var html = await GetPageAsync(client, "/item/100?faction=_Horde");
+        Assert.Contains("value=\"_Alliance\"", html);
+        Assert.DoesNotContain("value=\"_Horde\"", html);
+        Assert.Contains("Smoothed P50 (median)", html);
+        Assert.Contains("Average listed units per snapshot", html);
+        Assert.Contains("07:00, 0 average listed units", html);
+        Assert.Contains("08:00, 2 average listed units", html);
+        Assert.Contains("09:00, no successful scan", html);
+        Assert.Contains("Listings above the price axis are included in hourly totals.", html);
+        Assert.Matches("""<circle[^>]* cy="127"[^>]* class="price-dot p50"[^>]*>""", html);
+        Assert.Contains("depth-table", html);
+
+        var zero = await GetPageAsync(client, "/item/101");
+        Assert.Contains("Successful scans observed zero listed units for this item in this view.", zero);
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider

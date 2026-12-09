@@ -31,7 +31,7 @@
 ### Auction Scan History
 
 - Each imported file represents a view of the auction house at its UTC scan time. `ImportedFile.LatestScannedAt` stores that time, and `AuctionEntry.LastScannedTimestamp` copies it onto each listing in the file. `AuctionEntry.ScannedTimestamp` records when the individual listing was scanned.
-- For price and supply statistics, each import contributes one snapshot per faction and item with eligible listings. Use `ImportedFileId` to identify the snapshot and the file's scan time to place it in the time series. A WoW auction that appears in multiple imports contributes to each import's snapshot. Distinct imports at the same scan time count separately.
+- For snapshot and slot price statistics, each import contributes one snapshot per faction and item with eligible listings. The intraday chart also includes successful snapshots covering the faction with zero eligible listings for the item. Use `ImportedFileId` to identify the snapshot and the file's scan time to place it in the time series. A WoW auction that appears in multiple imports contributes to each import's snapshot. Distinct imports at the same scan time count separately.
 - UTC slots include their start and exclude their end. A scan on a shared boundary belongs to the slot that starts at that time. [Snapshot and UTC slot statistics](STEP3-1.md)
 
 ### Median Across Observations
@@ -47,11 +47,13 @@
 - Keep Data Protection keys in memory. Use small synthetic inputs and the app's registered services to prepare data when the workflow has no HTTP endpoint. Reuse the test host setup from [AuctionPageHttpTests.cs](../AutoTest/AuctionPageHttpTests.cs) as the suite grows.
 - Use file-backed integration tests for database replacement and WAL. Use browser tests for behavior that depends on Blazor interactivity or JavaScript.
 
-### Database Replacement Policy
+<a id="database-replacement-policy"></a>
+
+### Database Migration Policy
 
 - Include an EF Core migration in every step that changes the SQLite schema. Apply the migrations through app startup.
-- Until the project explicitly switches to data-preserving migrations, a pending migration at startup replaces the entire configured SQLite database and applies the current schema to the fresh database. A startup with all migrations applied preserves existing data. The replacement is limited to SQLite. Data Protection keys and any separately stored files stay in place.
-- Switch to data-preserving migrations only after an explicit project decision to retain existing database data.
+- Starting with Step 3.10, apply pending migrations in place for databases on the supported migration chain. Preserve existing auction, import, and catalog data. An older migration can invalidate derived caches when its schema changes.
+- If the applied migration history does not match the supported chain, stop startup and leave the database intact.
 
 ## 4. Timezone & Timestamp Handling Rule
 

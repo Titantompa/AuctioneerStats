@@ -108,6 +108,21 @@ namespace AuctioneerStats.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AuctioneerStats.Data.Entities.FactionScanCoverage", b =>
+                {
+                    b.Property<int>("FactionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ImportedFileId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("FactionId", "ImportedFileId");
+
+                    b.HasIndex("ImportedFileId");
+
+                    b.ToTable("FactionScanCoverages");
+                });
+
             modelBuilder.Entity("AuctioneerStats.Data.Entities.ImportedFile", b =>
                 {
                     b.Property<int>("Id")
@@ -299,6 +314,25 @@ namespace AuctioneerStats.Data.Migrations
                     b.Navigation("ImportedFile");
 
                     b.Navigation("ItemData");
+                });
+
+            modelBuilder.Entity("AuctioneerStats.Data.Entities.FactionScanCoverage", b =>
+                {
+                    b.HasOne("AuctioneerStats.Data.Entities.Faction", "Faction")
+                        .WithMany()
+                        .HasForeignKey("FactionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AuctioneerStats.Data.Entities.ImportedFile", "ImportedFile")
+                        .WithMany()
+                        .HasForeignKey("ImportedFileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Faction");
+
+                    b.Navigation("ImportedFile");
                 });
 
             modelBuilder.Entity("AuctioneerStats.Data.Entities.ItemTimeSlotStatCache", b =>

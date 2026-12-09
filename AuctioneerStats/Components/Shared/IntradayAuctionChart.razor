@@ -1,0 +1,51 @@
+@using AuctioneerStats.Components.Pages
+
+@if (Data is null || !Data.Groups.Any(group => group.Hours.Any(hour => hour.Observed)))
+{
+    <p>No successful scans were observed for this view.</p>
+}
+else if (Data.BandEdges.Length == 0)
+{
+    <p>Successful scans observed zero listed units for this item in this view.</p>
+}
+else
+{
+    <div class="chart-legend">
+        <span><i class="curve-key curve-p5"></i>Smoothed P5</span>
+        <span><i class="curve-key curve-p50"></i>Smoothed P50 (median)</span>
+        <span><i class="zero-key"></i>Zero listed units</span>
+        <span><i class="missing-key"></i>No scan</span>
+        <span class="volume-key tabular-nums">
+            Average listed units per snapshot
+            <span class="volume-range" aria-label="@($"0 to {FormatUnits(Data.MaxAverageUnits)} units")">
+                <span>0</span><i></i><span>@FormatUnits(Data.MaxAverageUnits)</span>
+            </span>
+        </span>
+    </div>
+    @if (Data.Groups.Any(group => group.Hours.Any(hour => hour.AverageUnitsAboveRange > 0)))
+    {
+        <p>Listings above the price axis are included in hourly totals.</p>
+    }
+    @foreach (var group in Data.Groups)
+    {
+        <figure @key="group.DayGroup" class="intraday-figure">
+            <figcaption>@GroupName(group.DayGroup)</figcaption>
+            <IntradayAuctionPlot Group="@group" Chart="@Data" />
+        </figure>
+    }
+}
+
+@code {
+    [Parameter] public IntradayChartData? Data { get; set; }
+
+    internal static string FormatUnits(decimal units) => units is > 0 and < 0.01m
+        ? "<0.01"
+        : units.ToString("#,0.##");
+
+    private static string GroupName(HistoryDayGroup group) => group switch
+    {
+        HistoryDayGroup.Weekday => "Weekdays",
+        HistoryDayGroup.Weekend => "Weekends",
+        _ => "All days"
+    };
+}

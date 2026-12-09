@@ -69,7 +69,8 @@ public sealed class ScanImportServiceTests(TestDbContextFactory databaseFactory)
         Assert.Equal(2, entries.Length);
         Assert.Equal(alliance.Id, entries[0].FactionId);
         Assert.Equal("_Horde", entries[1].Faction.Name);
-        Assert.False(await database.Factions.AnyAsync(faction => faction.Name == "_Neutral"));
+        Assert.Equal(new[] { "_Alliance", "_Horde", "_Neutral" }, await database.FactionScanCoverages
+            .OrderBy(coverage => coverage.Faction.Name).Select(coverage => coverage.Faction.Name).ToArrayAsync());
         Assert.Equal(200, entries[0].BuyoutPrice);
         Assert.Equal(200, entries[0].Price);
         Assert.Equal(300, entries[1].Price);
@@ -84,7 +85,7 @@ public sealed class ScanImportServiceTests(TestDbContextFactory databaseFactory)
     }
 
     [Fact]
-    public async Task ScanWithOnlyZeroBuyoutsSucceedsWithoutCreatingAuctionsOrFactions()
+    public async Task ScanWithOnlyZeroBuyoutsRecordsCoverageWithoutCreatingAuctions()
     {
         await using var database = await databaseFactory.CreateAsync();
         const long timestamp = 1795924718;
@@ -103,7 +104,25 @@ public sealed class ScanImportServiceTests(TestDbContextFactory databaseFactory)
         Assert.Equal(0, file.RecordsImported);
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(timestamp).UtcDateTime, file.LatestScannedAt);
         Assert.False(await database.AuctionEntries.AnyAsync());
-        Assert.False(await database.Factions.AnyAsync());
+        var coverage = await database.FactionScanCoverages.Include(row => row.Faction).SingleAsync();
+        Assert.Equal("_Alliance", coverage.Faction.Name);
+        Assert.Equal(file.Id, coverage.ImportedFileId);
+    }
+
+    [Fact]
+    public async Task EmptyFactionRopesRecordCoverageWithUnknownScanTime()
+    {
+        await using var database = await databaseFactory.CreateAsync();
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("""
+            AucScanData = { Version = 1.4, scans = { ["_Alliance"] = { ropes = {} } } }
+            """));
+        await CreateService(database).ImportFileAsync(stream, "EmptyFaction.lua");
+
+        var coverage = await database.FactionScanCoverages.Include(row => row.Faction)
+            .Include(row => row.ImportedFile).SingleAsync();
+        Assert.Equal("_Alliance", coverage.Faction.Name);
+        Assert.True(coverage.ImportedFile.Succeeded);
+        Assert.Null(coverage.ImportedFile.LatestScannedAt);
     }
 
     [Fact]

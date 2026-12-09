@@ -1,0 +1,166 @@
+@using System.Globalization
+@using AuctioneerStats.Components.Pages
+
+<div class="intraday-plot">
+    <svg viewBox="0 0 640 264" role="group" aria-label="Hourly unit buyout prices and listed supply">
+        <defs>
+            <pattern id="@missingPatternId" width="6" height="6" patternUnits="userSpaceOnUse">
+                <rect width="6" height="6" class="missing-base" />
+                <path d="M-1 1L1 -1M0 6L6 0M5 7L7 5" class="missing-stripe" />
+            </pattern>
+        </defs>
+        <foreignObject x="2" y="0" width="620" height="27">
+            <div class="axis-title" xmlns="http://www.w3.org/1999/xhtml">Unit buyout price</div>
+        </foreignObject>
+        @foreach (var price in PriceTicks())
+        {
+            <foreignObject x="0" y="@F(Y(price) - 13)" width="100" height="26">
+                <div class="price-tick" xmlns="http://www.w3.org/1999/xhtml">
+                    <WowMoney TotalCopper="@decimal.Ceiling(price)" />
+                </div>
+            </foreignObject>
+        }
+        @for (var index = 0; index < Group.Hours.Length; index++)
+        {
+            var hour = index;
+            var data = Group.Hours[hour];
+            var x = X(hour);
+            <g class="plot-hour" tabindex="0" role="group" aria-label="@HourLabel(hour, data)"
+               @onfocus="() => focusedHour = hour" @onblur="() => focusedHour = null"
+               @onmouseleave="ClearPointer">
+                @if (data.Observed)
+                {
+                    <rect x="@F(x)" y="@Top" width="@F(ColumnWidth)" height="@Height" class="observed-column"
+                          @onmouseenter="() => SetPointer(hour, null)" />
+                    @for (var band = 0; band < Chart.BandEdges.Length - 1; band++)
+                    {
+                        var bandIndex = band;
+                        var y = SinglePrice ? Top : Y(Chart.BandEdges[band + 1]);
+                        var lowerY = SinglePrice ? Top + Height : Y(Chart.BandEdges[band]);
+                        <rect x="@F(x)" y="@F(y)" width="@F(ColumnWidth)" height="@F(lowerY - y)"
+                              class="volume-cell" fill-opacity="@F(data.AverageUnits[band] / Chart.MaxAverageUnits)"
+                              @onmouseenter="() => SetPointer(hour, bandIndex)" />
+                    }
+                }
+                else
+                {
+                    <rect x="@F(x)" y="@Top" width="@F(ColumnWidth)" height="@Height"
+                          fill="@($"url(#{missingPatternId})")" @onmouseenter="() => SetPointer(hour, null)" />
+                }
+                <rect x="@F(x)" y="@Top" width="@F(ColumnWidth)" height="@Height" class="column-outline" />
+            </g>
+        }
+        @foreach (var price in PriceTicks())
+        {
+            <line x1="@Left" x2="@F(X(24))" y1="@F(Y(price))" y2="@F(Y(price))" class="plot-gridline" />
+        }
+        @foreach (var (curve, style) in Curves())
+        {
+            <path d="@CurvePath(curve)" class="@($"price-curve {style}")" />
+            @foreach (var dot in curve.Dots)
+            {
+                <circle cx="@F(X(dot.Hour))" cy="@F(Y(dot.Price))" r="@(style == "p5" ? 4 : 2)"
+                        class="@($"price-dot {style}")" />
+            }
+        }
+        @for (var hour = 0; hour <= 24; hour += 4)
+        {
+            <foreignObject x="@F(TickLabelX(hour))" y="230" width="56" height="33">
+                <div class="time-tick" xmlns="http://www.w3.org/1999/xhtml">@ClockLabel(hour)</div>
+            </foreignObject>
+        }
+    </svg>
+    @if ((pointerHour ?? focusedHour) is { } activeHour)
+    {
+        var hour = Group.Hours[activeHour];
+        <div class="plot-tooltip tabular-nums" role="tooltip">
+            <strong>@ClockLabel(activeHour)</strong>
+            @if (!hour.Observed)
+            {
+                <div>No successful scan</div>
+            }
+            else
+            {
+                <div>Average listed units <strong>@IntradayAuctionChart.FormatUnits(hour.AverageTotalUnits)</strong></div>
+                @if (pointerBand is { } band)
+                {
+                    <div>
+                        <WowMoney TotalCopper="@decimal.Ceiling(Chart.BandEdges[band])" />
+                        @if (decimal.Ceiling(Chart.BandEdges[band]) != decimal.Ceiling(Chart.BandEdges[band + 1]))
+                        {
+                            <span>–</span>
+                            <WowMoney TotalCopper="@decimal.Ceiling(Chart.BandEdges[band + 1])" />
+                        }
+                        <strong>@IntradayAuctionChart.FormatUnits(hour.AverageUnits[band])</strong> units
+                    </div>
+                }
+                @if (hour.AverageUnitsAboveRange > 0)
+                {
+                    <div>Average above chart range <strong>@IntradayAuctionChart.FormatUnits(hour.AverageUnitsAboveRange)</strong></div>
+                }
+                @if (hour.P5 is { } p5 && hour.P50 is { } p50)
+                {
+                    <div>P5 <WowMoney TotalCopper="@decimal.Ceiling(p5)" /></div>
+                    <div>P50 (median) <WowMoney TotalCopper="@decimal.Ceiling(p50)" /></div>
+                    <p class="percentile-explanation">
+                        Count listed units from cheapest to most expensive.
+                        P5 is the price at the 5% mark. P50 is the halfway price.
+                    </p>
+                }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IntradayChartGroup Group { get; set; } = null!;
+    [Parameter, EditorRequired] public IntradayChartData Chart { get; set; } = null!;
+
+    private const int Left = 104;
+    private const int Top = 30;
+    private const int Height = 194;
+    private const decimal ColumnWidth = 514m / 24;
+    private readonly string missingPatternId = $"no-scan-{Guid.NewGuid():N}";
+    private int? pointerHour;
+    private int? pointerBand;
+    private int? focusedHour;
+
+    private bool SinglePrice => Chart.BandEdges[0] == Chart.BandEdges[^1];
+
+    private void SetPointer(int hour, int? band)
+    {
+        pointerHour = hour;
+        pointerBand = band;
+    }
+
+    private void ClearPointer()
+    {
+        pointerHour = null;
+        pointerBand = null;
+    }
+
+    private IEnumerable<decimal> PriceTicks()
+    {
+        return Enumerable.Range(0, 5)
+            .Select(index => index == 4 ? Chart.MaxPrice : Chart.MinPrice + (Chart.MaxPrice - Chart.MinPrice) * index / 4)
+            .GroupBy(decimal.Ceiling).Select(tick => tick.Last());
+    }
+
+    private (IntradayPriceCurve Curve, string Style)[] Curves() => [(Group.P5Curve, "p5"), (Group.P50Curve, "p50")];
+
+    private string CurvePath(IntradayPriceCurve curve) => string.Join(" ", curve.Segments.Select(segment =>
+        segment.IsStraight
+            ? $"M{Coordinates(segment.Start)} L{Coordinates(segment.End)}"
+            : $"M{Coordinates(segment.Start)} C{Coordinates(segment.Control1)} {Coordinates(segment.Control2)} {Coordinates(segment.End)}"));
+
+    private string Coordinates(CurvePoint point) => $"{F(X(point.Hour))} {F(Y(point.Price))}";
+    private static decimal TickLabelX(int hour) => Math.Min(584, X(hour) - 28);
+    private static decimal X(decimal hour) => Left + hour * ColumnWidth;
+    private decimal Y(decimal price) => Top + Height * ((Chart.MaxPrice - price) / (Chart.MaxPrice - Chart.MinPrice));
+
+    private static string F(decimal value) => value.ToString("0.#####", CultureInfo.InvariantCulture);
+    private static string ClockLabel(int hour) => $"{hour:00}:00";
+    private static string HourLabel(int hour, IntradayChartHour data) => data.Observed
+        ? $"{ClockLabel(hour)}, {IntradayAuctionChart.FormatUnits(data.AverageTotalUnits)} average listed units"
+        : $"{ClockLabel(hour)}, no successful scan";
+}

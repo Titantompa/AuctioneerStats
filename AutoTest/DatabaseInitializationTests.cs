@@ -15,7 +15,70 @@ namespace AutoTest;
 public sealed class DatabaseInitializationTests
 {
     [Fact]
-    public async Task AppStartupReplacesPreCatalogDatabaseAndPreservesCatalogOnRestart()
+    public async Task CoverageMigrationKeepsScansCatalogAndCachesFromThePreviousSchema()
+    {
+        var directory = Directory.CreateTempSubdirectory("auctioneer-stats-tests-");
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(directory.FullName, "auctionstats.db"),
+            ForeignKeys = true
+        }.ToString();
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connectionString).Options;
+        var timestamp = new DateTime(2026, 12, 6, 8, 0, 0, DateTimeKind.Utc);
+        var end = timestamp.AddHours(1);
+        var fingerprint = new string('A', 64);
+
+        try
+        {
+            await using (var previous = new AppDbContext(options))
+            {
+                await previous.Database.MigrateAsync("20261207070203_AddItemDatabase");
+                await previous.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO Factions (Id, Name) VALUES (1, '_Alliance');
+                    INSERT INTO ItemData (ItemId, Name, Class, SubClass) VALUES (25, 'Worn Shortsword', 'Weapon', 'Sword');
+                    INSERT INTO ImportedItemDatabases (Fingerprint, Timestamp, NumItems) VALUES ({fingerprint}, {timestamp}, 1);
+                    INSERT INTO ImportedFiles (Id, FileHash, OriginalFileName, FileSizeBytes, ImportedAt,
+                        LatestScannedAt, RecordsImported, Succeeded)
+                    VALUES (1, {fingerprint}, 'old.lua', 200, {timestamp}, {timestamp}, 2, 1),
+                           (2, NULL, 'failed.lua', 100, {timestamp}, NULL, 0, 0);
+                    INSERT INTO AuctionEntries (FactionId, ImportedFileId, ItemId, ItemDataId, ItemName, ItemType,
+                        ItemSubType, ItemLevel, Quantity, Price, BuyoutPrice, ScannedTimestamp, LastScannedTimestamp)
+                    VALUES (1, 1, 25, 25, 'Worn Shortsword', 2, 7, 1, 1, 100, 100, {timestamp}, {timestamp}),
+                           (1, 1, 25, 25, 'Worn Shortsword', 2, 7, 1, 1, 200, 200, {timestamp}, {timestamp});
+                    INSERT INTO ItemTimeSlotStatCaches (FactionId, ItemId, StartUtc, EndUtc, MinUnitPrice,
+                        P5UnitPrice, P25UnitPrice, MedianUnitPrice, SnapshotCount, AvgListedUnits)
+                    VALUES (1, 25, {timestamp}, {end}, 100, 100, 100, 100, 1, 2);
+                    INSERT INTO ScreenerSlotStatCaches (FactionId, ItemId, StartUtc, EndUtc,
+                        LowestHourlyP5UnitPrice, HighestHourlyP5UnitPrice, SpreadPercentage)
+                    VALUES (1, 25, {timestamp}, {end}, 100, 100, '0.0');
+                    """);
+            }
+
+            await using var app = new FileBackedAuctionApp(directory.FullName);
+            var factory = app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+            await using var current = await factory.CreateDbContextAsync();
+            Assert.Empty(await current.Database.GetPendingMigrationsAsync());
+            Assert.Equal(2, await current.ImportedFiles.CountAsync());
+            Assert.Equal(2, await current.AuctionEntries.CountAsync(entry => entry.ItemDataId == 25));
+            Assert.Equal("Worn Shortsword", (await current.ItemData.SingleAsync()).Name);
+            Assert.Equal(fingerprint, (await current.ImportedItemDatabases.SingleAsync()).Fingerprint);
+            Assert.Equal(100, (await current.ItemTimeSlotStatCaches.SingleAsync()).P5UnitPrice);
+            Assert.Equal(100, (await current.ScreenerSlotStatCaches.SingleAsync()).LowestHourlyP5UnitPrice);
+            var coverage = await current.FactionScanCoverages.Include(row => row.ImportedFile).SingleAsync();
+            Assert.Equal(1, coverage.FactionId);
+            Assert.Equal(1, coverage.ImportedFileId);
+            Assert.Equal(timestamp, coverage.ImportedFile.LatestScannedAt);
+        }
+        finally
+        {
+            await using var cleanup = new AppDbContext(options);
+            await cleanup.Database.EnsureDeletedAsync();
+            directory.Delete();
+        }
+    }
+
+    [Fact]
+    public async Task AppStartupUpgradesPreCatalogDatabaseAndPreservesDataOnRestart()
     {
         var directory = Directory.CreateTempSubdirectory("auctioneer-stats-tests-");
         var connectionString = new SqliteConnectionStringBuilder
@@ -32,7 +95,7 @@ public sealed class DatabaseInitializationTests
             await using (var outdated = new AppDbContext(options))
             {
                 await outdated.Database.MigrateAsync("20261206162956_SplitScreenerSlotStatCache");
-                Assert.EndsWith("_AddItemDatabase", Assert.Single(await outdated.Database.GetPendingMigrationsAsync()));
+                Assert.Contains("20261207070203_AddItemDatabase", await outdated.Database.GetPendingMigrationsAsync());
                 await outdated.Database.ExecuteSqlInterpolatedAsync($"""
                     INSERT INTO Factions (Id, Name) VALUES (1, '_Alliance');
                     INSERT INTO ImportedFiles (Id, FileHash, OriginalFileName, FileSizeBytes, ImportedAt, RecordsImported, Succeeded)
@@ -49,8 +112,12 @@ public sealed class DatabaseInitializationTests
                 var factory = app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
                 await using var context = await factory.CreateDbContextAsync();
                 Assert.Empty(await context.Database.GetPendingMigrationsAsync());
-                Assert.False(await context.AuctionEntries.AnyAsync());
-                Assert.False(await context.ImportedFiles.AnyAsync());
+                var existing = await context.AuctionEntries.SingleAsync();
+                var coverage = await context.FactionScanCoverages.Include(row => row.ImportedFile).SingleAsync();
+                Assert.Equal(existing.FactionId, coverage.FactionId);
+                Assert.Equal(existing.ImportedFileId, coverage.ImportedFileId);
+                Assert.Equal(timestamp, coverage.ImportedFile.LatestScannedAt);
+                Assert.Equal(DateTimeKind.Utc, coverage.ImportedFile.LatestScannedAt!.Value.Kind);
                 Assert.False(await context.ItemData.AnyAsync());
                 Assert.False(await context.ImportedItemDatabases.AnyAsync());
 
@@ -107,7 +174,7 @@ public sealed class DatabaseInitializationTests
                 var factory = app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
                 await using var context = await factory.CreateDbContextAsync();
                 Assert.Empty(await context.Database.GetPendingMigrationsAsync());
-                Assert.False(await context.Factions.AnyAsync());
+                Assert.Equal("_Horde", await context.Factions.Select(faction => faction.Name).SingleAsync());
                 Assert.False(await context.ItemTimeSlotStatCaches.AnyAsync());
                 Assert.False(await context.ScreenerSlotStatCaches.AnyAsync());
 
@@ -168,7 +235,7 @@ public sealed class DatabaseInitializationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task StartupReplacesAnOutdatedDatabaseAndPreservesTheCurrentDatabase(bool withRetiredMigrations)
+    public async Task StartupPreservesDataAndRejectsRetiredMigrationHistory(bool withRetiredMigrations)
     {
         var directory = Directory.CreateTempSubdirectory("auctioneer-stats-tests-");
         var connectionString = new SqliteConnectionStringBuilder
@@ -205,10 +272,18 @@ public sealed class DatabaseInitializationTests
 
             await using (var rebuilt = new AppDbContext(options))
             {
+                if (withRetiredMigrations)
+                {
+                    await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseInitializer.InitializeAsync(rebuilt));
+                    Assert.Equal("old data", await rebuilt.Database.SqlQueryRaw<string>(
+                        "SELECT Value FROM LegacyData").SingleAsync());
+                    return;
+                }
+
                 await DatabaseInitializer.InitializeAsync(rebuilt);
                 Assert.Empty(await rebuilt.Database.GetPendingMigrationsAsync());
-                Assert.Equal(0, await rebuilt.Database.SqlQueryRaw<int>(
-                    "SELECT COUNT(*) AS Value FROM sqlite_master WHERE name = 'LegacyData'").SingleAsync());
+                Assert.Equal("old data", await rebuilt.Database.SqlQueryRaw<string>(
+                    "SELECT Value FROM LegacyData").SingleAsync());
                 Assert.Equal("wal", await rebuilt.Database.SqlQueryRaw<string>(
                     "SELECT journal_mode AS Value FROM pragma_journal_mode").SingleAsync());
                 rebuilt.Factions.Add(new Faction { Name = "_Alliance" });

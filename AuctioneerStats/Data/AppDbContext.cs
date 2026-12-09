@@ -16,6 +16,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<Faction> Factions => Set<Faction>();
     public DbSet<ImportedFile> ImportedFiles => Set<ImportedFile>();
+    public DbSet<FactionScanCoverage> FactionScanCoverages => Set<FactionScanCoverage>();
     public DbSet<AuctionEntry> AuctionEntries => Set<AuctionEntry>();
     public DbSet<ItemData> ItemData => Set<ItemData>();
     public DbSet<ImportedItemDatabase> ImportedItemDatabases => Set<ImportedItemDatabase>();
@@ -43,6 +44,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(file => file.EarliestScannedAt).HasConversion(UtcDateTime);
             entity.Property(file => file.LatestScannedAt).HasConversion(UtcDateTime);
             entity.HasIndex(file => file.FileHash).IsUnique().HasFilter("\"Succeeded\" = 1");
+        });
+
+        modelBuilder.Entity<FactionScanCoverage>(entity =>
+        {
+            entity.HasKey(coverage => new { coverage.FactionId, coverage.ImportedFileId });
+            entity.HasOne(coverage => coverage.Faction).WithMany()
+                .HasForeignKey(coverage => coverage.FactionId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(coverage => coverage.ImportedFile).WithMany()
+                .HasForeignKey(coverage => coverage.ImportedFileId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<AuctionEntry>(entity =>

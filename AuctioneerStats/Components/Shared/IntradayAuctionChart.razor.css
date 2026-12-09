@@ -1,0 +1,42 @@
+.chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .55rem 1rem;
+    font-size: .85rem;
+}
+
+.chart-legend > span, .volume-range {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+}
+
+.chart-legend i {
+    display: inline-block;
+    width: 1.15rem;
+    height: .7rem;
+}
+
+.chart-legend .curve-key {
+    height: .15rem;
+}
+
+.curve-p5 { background: #fbbf24; }
+.curve-p50 { background: repeating-linear-gradient(90deg, #f5f3ff 0 4px, transparent 4px 7px); }
+.zero-key { background: #17243b; border: 1px solid #576981; }
+.missing-key { background: repeating-linear-gradient(135deg, #0b1220 0 3px, #475569 3px 4px); }
+
+.volume-range i {
+    width: 3.5rem;
+    background: linear-gradient(90deg, #17243b, #22d3ee);
+}
+
+.intraday-figure {
+    margin: 1.25rem 0 0;
+}
+
+.intraday-figure figcaption {
+    font-weight: 600;
+    margin-bottom: .35rem;
+}

@@ -72,7 +72,7 @@ public sealed class ScanImportService(
                 file.FileVersion = scan.FileVersion;
             }
 
-            return await SaveImportAsync(context, file, scan.Records, cancellationToken, reportProgress);
+            return await SaveImportAsync(context, file, scan, cancellationToken, reportProgress);
         }
         catch (Exception)
         {
@@ -110,7 +110,7 @@ public sealed class ScanImportService(
         .SingleOrDefaultAsync(cancellationToken);
 
     private static async Task<ImportResult> SaveImportAsync(AppDbContext context, ImportedFile file,
-        IReadOnlyList<ParsedAuctionRecord> records, CancellationToken cancellationToken,
+        ParsedScan scan, CancellationToken cancellationToken,
         Func<ScanImportProgress, Task>? reportProgress)
     {
         // SQLite serializes writers. Recheck after taking the write transaction in case another import finished.
@@ -121,6 +121,7 @@ public sealed class ScanImportService(
             return new ImportResult(ImportStatus.Duplicate, 0, duplicate);
         }
 
+        var records = scan.Records;
         var auctionsToImport = records.Where(record => record.BuyoutPrice != 0).ToArray();
         if (reportProgress is not null)
         {
@@ -131,7 +132,9 @@ public sealed class ScanImportService(
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         var factions = await context.Factions.ToDictionaryAsync(faction => faction.Name, StringComparer.Ordinal,
             cancellationToken);
-        foreach (var factionName in importedFactions)
+        var coveredFactions = importedFactions.Concat(scan.CoveredFactions.Where(
+            name => name is "_Alliance" or "_Neutral" or "_Horde")).Distinct(StringComparer.Ordinal);
+        foreach (var factionName in coveredFactions)
         {
             if (!factions.ContainsKey(factionName))
             {
@@ -139,6 +142,11 @@ public sealed class ScanImportService(
                 factions.Add(factionName, faction);
                 context.Factions.Add(faction);
             }
+            context.FactionScanCoverages.Add(new FactionScanCoverage
+            {
+                Faction = factions[factionName],
+                ImportedFile = file
+            });
         }
 
         var lastScanned = records.Select(record => (DateTime?)record.ScannedTimestamp).Max();

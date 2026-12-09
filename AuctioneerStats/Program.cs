@@ -45,6 +45,7 @@ builder.Services.AddOptions<LiquidityDepthOptions>()
     .Validate(options => options.MaxLevels > 0, "LiquidityDepth:MaxLevels must be a positive integer.")
     .ValidateOnStart();
 builder.Services.AddScoped<IArbitrageAnalyticsService, ArbitrageAnalyticsService>();
+builder.Services.AddScoped<IntradayAuctionService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ScanUploadUpdates>();
 builder.Services.AddRazorComponents()
