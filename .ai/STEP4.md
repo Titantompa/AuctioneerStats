@@ -6,9 +6,11 @@ Show an item only when it exists in the current `ItemData` catalog and has a sav
 
 ## Item Metadata Import
 
-- Extend the existing manual [item database import](STEP3-6.md) and apply an in-place `ExpandItemDataMetadata` migration. Keep the current mappings for item ID, name, class label, and subclass label. Import `item_level` and `quality` by header name into nullable numeric fields. Require both headers and keep valid items with blank or invalid values, storing null for unknown metadata.
+- Extend the existing manual [item database import](STEP3-6.md). Keep the current mappings for item ID, name, class label, and subclass label. Require the `item_level` and `quality` headers and resolve both columns by name. Store item level as a required integer and quality as a nullable integer. Keep items with blank or invalid quality and store null for unknown quality.
+- If a catalog item has a missing, blank, or invalid `item_level`, fail the entire import and report the item ID and invalid field. Preserve the active catalog, auction links, and catalog import record on failure.
 - Use `ItemData` for names, class and subclass display labels, item levels, and quality. Match the scan's `AuctionEntry.ItemId` to `ItemData.ItemId` and reuse `AuctionEntry.ItemDataId` to store the link. Keep saved auction rows and their item IDs when a reference row is absent or removed.
-- On the first manual import after migration, download and process the full CSV even if its bytes are unchanged. Resume normal ETag revalidation after the first successful metadata import.
+- Apply the `ExpandItemDataMetadata` migration in place. Within the migration, delete every `ItemData` row and clear `ImportedItemDatabases` before adding the required item-level column. The existing foreign key sets `AuctionEntry.ItemDataId` to null while preserving saved auction rows, their scanned item IDs, and upload history.
+- The first manual import after migration downloads and processes the full CSV, even if its bytes are unchanged. That import restores the catalog and relinks matching auctions. Resume normal ETag revalidation after the first successful import.
 
 ## Item Visibility and Reference Data
 
@@ -25,7 +27,8 @@ Show an item only when it exists in the current `ItemData` catalog and has a sav
 ## Acceptance Checks
 
 - Verify that a linked item appears in the screener for its scanned faction and opens its detail page. Verify that an item present in just one source is excluded from lookup and the tracked item count and returns `404` on the item route.
-- Verify that migration preserves existing uploads and that the first manual import backfills the new reference metadata with an unchanged item CSV. Verify that names, class and subclass labels, item level, and quality come from `ItemData`, including after another scan is imported.
+- Verify that migration clears the catalog and its import record, clears auction links, and preserves existing auctions and upload history. Verify that the first manual import sends no `If-None-Match` header, restores the catalog from an unchanged item CSV, and relinks matching auctions. Verify that names, class and subclass labels, item level, and quality come from `ItemData`, including after another scan is imported.
+- Verify that a missing, blank, or invalid item level fails the entire import with an error identifying the item and preserves the catalog, links, and import record. Verify that blank or invalid quality is stored as null.
 - Verify that adding, updating, or removing a reference row changes item visibility or metadata as applicable while preserving saved auction history.
 - Verify that the screener and item page render an empty square styled by `ItemData.Quality`, that Artifact uses rose while unknown quality uses slate, and that item links preserve the selected faction. [Integration test conventions](CONTEXT.md#integration-tests)
 
