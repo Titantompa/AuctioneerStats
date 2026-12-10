@@ -10,11 +10,11 @@ Build a collapsible WoW Auction House-style category browser (`/browse`) organiz
 Extend `IItemLookupService` and `ItemLookupService` for the category tree. Reuse the class and subclass lookup from Step 3.4 for the selected category. [Item lookup and screener analytics](STEP3-4.md)
 
 - **`GetCategoryTreeAsync(int factionId, bool onlyActiveSupply)`:**
-  - Queries `ItemCatalogs` joined with latest snapshot supply metrics for `(factionId)`.
+  - Queries eligible `ItemData` rows with saved listings in the selected faction and uses the latest snapshot supply metrics for `(factionId)`. [Step 4 item eligibility](STEP4.md#item-visibility-and-reference-data)
   - Groups items into a hierarchical DTO (`CategoryNodeDto` -> `SubCategoryNodeDto`):
     - Parent: `ItemType` (sorted alphabetically, with total distinct item count and active listing count).
     - Child: `ItemSubType` (sorted alphabetically, with distinct item count).
-- Use the item lookup service for matching item IDs and display metadata, including `IconName` and `Quality` from `ItemCatalogs`. Fetch `MinUnitPrice`, `TotalUnitsAvailable`, and **Intra-Day Spread %** from `IArbitrageAnalyticsService` in one batch using the faction ID and matching item IDs. Apply **In Stock Only** to the resulting table rows.
+- Use the item lookup service for matching item IDs and display metadata, including quality from the linked `ItemData`. Fetch `MinUnitPrice`, `TotalUnitsAvailable`, and **Intra-Day Spread %** from `IArbitrageAnalyticsService` in one batch using the faction ID and matching item IDs. Apply **In Stock Only** to the resulting table rows.
 
 ### 2. Category Browser Page (`Components/Pages/BrowseCategories.razor` at `/browse`)
 Use `@rendermode InteractiveServer` with a responsive two-column layout using vanilla CSS utility classes:
@@ -41,7 +41,7 @@ Use `@rendermode InteractiveServer` with a responsive two-column layout using va
 - Add **Browse** (`/browse`) to the top navigation bar alongside **Dashboard** (`/`), **Crafting** (`/crafting`), and **Upload Scan** (`/upload`).
 
 ## Out of Scope (Do NOT Implement Yet)
-- **No Schema Migrations:** Do not add new tables or columns; derive the hierarchy directly from `ItemCatalogs.ItemType` and `ItemCatalogs.ItemSubType`.
+- **No Schema Migrations:** Derive the hierarchy from the imported `ItemData` class and subclass IDs and labels.
 - **No Drag-and-Drop or Custom Folder Tagging:** Keep the tree strictly driven by WoW's native item type/subtype metadata.
 
 ## Output Instructions

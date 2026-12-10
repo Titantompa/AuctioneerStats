@@ -26,7 +26,7 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>` a
   - `RemoveFavoriteAsync(int favoriteId)`
 - **Outlier-Resistant, Volatility-Aware Peak & Trough Detection (`GetFavoritesWithTimingAsync`):**
   - Accepts `int factionId` and `int lookbackDays = 30`.
-  - Loads all `FavoriteItems` for `(factionId)` joined with `ItemCatalogs` (`ItemName`, `IconName`, `Quality`, `ItemType`, `ItemSubType`) and latest snapshot `MinUnitPrice` & `TotalUnitsAvailable`.
+  - Loads `FavoriteItems` for `(factionId)` that meet [Step 4 item eligibility](STEP4.md#item-visibility-and-reference-data), with name, type, subtype, and quality from `ItemData` and latest snapshot `MinUnitPrice` and `TotalUnitsAvailable`.
   - Loads the UTC **`P5UnitPrice`** grid through `ArbitrageAnalyticsService`. The Blazor presentation layer projects the grid to the user's timezone, selects the current weekday or weekend profile, and passes its price and sample-count values to the peak/trough calculation.
   - **Step A — Cross-Hour Outlier Stripping (Modified Z-Score / MAD):**
     - Across all populated hours in the 24-hour **`P5UnitPrice`** curve, compute the daily median clearing price ($\tilde{P}$) and **Median Absolute Deviation** ($\text{MAD} = \text{median}(|P_{5,h} - \tilde{P}|)$).
