@@ -17,7 +17,7 @@ public sealed class StartupHttpTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DashboardStartsWithBattleNetUserSchemaInWalMode(bool hasBaseline)
+    public async Task DashboardStartsWithCurrentSchemaInWalMode(bool hasBaseline)
     {
         if (hasBaseline)
         {
@@ -60,7 +60,8 @@ public sealed class StartupHttpTests : IDisposable
         await using var context = await factory.CreateDbContextAsync();
         Assert.Collection(await context.Database.GetAppliedMigrationsAsync(),
             migration => Assert.Equal(BaselineMigration, migration),
-            migration => Assert.EndsWith("_AddBattleNetUser", migration));
+            migration => Assert.EndsWith("_AddBattleNetUser", migration),
+            migration => Assert.EndsWith("_AddAuditEvent", migration));
 
         await context.Database.OpenConnectionAsync();
         await using var command = context.Database.GetDbConnection().CreateCommand();
@@ -70,10 +71,13 @@ public sealed class StartupHttpTests : IDisposable
         Assert.Equal(1L, await command.ExecuteScalarAsync());
         command.CommandText = """
             SELECT name FROM sqlite_schema
-            WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '__EF*';
+            WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '__EF*'
+            ORDER BY name;
             """;
         await using (var tables = await command.ExecuteReaderAsync())
         {
+            Assert.True(await tables.ReadAsync());
+            Assert.Equal("AuditEvent", tables.GetString(0));
             Assert.True(await tables.ReadAsync());
             Assert.Equal("BattleNetUser", tables.GetString(0));
             Assert.False(await tables.ReadAsync());

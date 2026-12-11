@@ -3,14 +3,14 @@
 
 ## 1. Current Status
 
-- **Last Completed Step:** [Step 1.2](STEP1-2.md)
+- **Last Completed Step:** [Step 1.3](STEP1-3.md)
 - **Solution / Project Name:** `WoWAHStats`
-- **Build & Run Status:** .NET 10 solution builds. File-backed startup and in-memory SQLite integration tests pass in `AutoTest`, including simulated Battle.net sign-in and SignalR circuit protection.
+- **Build & Run Status:** .NET 10 Release build and all 26 tests pass. The live EU Titles Index returned HTTP 200 with an application token and namespace `static-forever-eu`.
 
 ## 2. Configuration
 
 - `Storage:DataDirectory` uses `./data` relative to the app content root in development and `/var/lib/wowahstats` in production. Holds `wowahstats.db` and Data Protection keys in `keys/`.
-- `ClientID` and `ClientSecret` in the web app's .NET User Secrets select the shared OAuth registration in development. A complete `BattleNet:ClientId` and `BattleNet:ClientSecret` pair takes precedence when configured.
+- `ClientID` and `ClientSecret` in the web app's .NET User Secrets select the OAuth registration shared by sign-in and the importer. A complete `BattleNet:ClientId` and `BattleNet:ClientSecret` pair takes precedence when configured.
 - `BattleNet:AllowedGuilds` matches character IDs from the regional WoW: Forever account profile to guild rosters. The default is EU ruleset `15`, guild `moonglade-tea-co`.
 - `BattleNet:UserIdHashSecret` supplies the HMAC-SHA256 key for account IDs. Set a deployment-specific secret before the first deployed sign-in and keep it stable.
 - The OAuth registration uses the public HTTPS callback at `/oauth2redirect`. The app uses the scheme forwarded by the trusted loopback proxy. The development HTTP profile uses `http://localhost:5070/oauth2redirect`.
@@ -18,7 +18,8 @@
 ## 3. Database Schema
 
 - `AppDbContext.BattleNetUsers` maps to `BattleNetUser` with one required `TEXT` primary key, `Id`, derived from the Battle.net subject by HMAC-SHA256.
-- Startup applies `20261211130446_InitialBaseline` followed by `20261211133019_AddBattleNetUser`.
+- `AppDbContext.AuditEvents` maps to `AuditEvent` with an auto-incrementing integer key, `TimestampUtc` (`DateTimeOffset`), `Origin`, and `Message`.
+- Startup applies `20261211130446_InitialBaseline`, `20261211133019_AddBattleNetUser`, and `20261211164652_AddAuditEvent`.
 - `DatabaseInitializer.InitializeAsync` validates migration history and enables WAL for file-backed SQLite. Shared in-memory test databases apply the same migrations.
 
 ## 4. Services & Background Workers
@@ -26,7 +27,8 @@
 - `IDbContextFactory<AppDbContext>` (singleton) creates SQLite contexts with foreign keys enabled.
 - `BattleNetOAuthHandler` exchanges the authorization code and verifies guild membership with `BattleNetApi`. `BattleNetAccounts` creates and deletes local accounts.
 - `BattleNetSessions` holds access tokens, expiry, and last successful verification time in memory. HTTP authentication and Blazor circuit guards share the 15-minute on-demand guild check. Session revocation disconnects associated Blazor connections.
-- The web host registers Data Protection, static SSR with Interactive Server support, and systemd integration. No background workers are registered.
+- The web host registers `BattleNetConnectivityWorker` from `Importer`. It checks the EU Titles Index on startup and every five minutes with a fresh application token and writes UTC audit events with origin `Importer`. Token material is discarded after each attempt.
+- The web host registers Data Protection, static SSR with Interactive Server support, and systemd integration.
 
 ## 5. UI Pages & Routes
 
@@ -46,7 +48,8 @@
 - `AutoTest/StartupHttpTests.cs` covers the dashboard, fresh and baseline database startup, WAL, restart, and unsupported databases.
 - `AutoTest/BattleNetAuthenticationTests.cs` covers sign-in, guild checks, proxy callback URLs, session expiry, account deletion, and circuit revocation using simulated Battle.net responses.
 - `AutoTest/BattleNetUserTests.cs` covers duplicate keys and deletion using the per-test migrated SQLite databases from `AutoTest/Utils/TestDbContextFactory.cs`.
+- `AutoTest/ImporterConnectivityTests.cs` covers application credential selection, the Titles Index request, and the audit trail for successful and failed checks.
 
 ## 7. Known Constraints / Pending Decisions
 
-- Live Battle.net verification requires a manual sign-in with the configured client registration. Scan parsing and upload handling are pending.
+- Live guild membership verification requires a manual sign-in with the configured client registration. Scan parsing and upload handling are pending.

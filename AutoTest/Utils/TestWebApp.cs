@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.Xml.Linq;
 using Core.Data;
+using Importer;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
@@ -19,7 +20,7 @@ using WoWAHStats.Authentication;
 
 namespace AutoTest.Utils;
 
-internal class TestWebApp(string dataDirectory, InMemoryKeyRepository? keyRepository = null)
+internal class TestWebApp(string dataDirectory, InMemoryKeyRepository? keyRepository = null, bool runImporter = false)
     : WebApplicationFactory<Program>
 {
     private readonly InMemoryKeyRepository _keys = keyRepository ?? new();
@@ -66,7 +67,14 @@ internal class TestWebApp(string dataDirectory, InMemoryKeyRepository? keyReposi
             }
         });
         builder.ConfigureServices(services =>
-            services.PostConfigure<KeyManagementOptions>(options => options.XmlRepository = _keys));
+        {
+            services.PostConfigure<KeyManagementOptions>(options => options.XmlRepository = _keys);
+            if (!runImporter)
+            {
+                var importer = services.Single(service => service.ImplementationType == typeof(BattleNetConnectivityWorker));
+                services.Remove(importer);
+            }
+        });
     }
 }
 

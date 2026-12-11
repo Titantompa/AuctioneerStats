@@ -131,7 +131,7 @@ internal static class BattleNetAuthentication
         });
     }
 
-    private static (string ClientId, string ClientSecret)? ReadClientCredentials(IConfiguration configuration)
+    internal static (string ClientId, string ClientSecret)? ReadClientCredentials(IConfiguration configuration)
     {
         var clientId = configuration["BattleNet:ClientId"];
         var clientSecret = configuration["BattleNet:ClientSecret"];

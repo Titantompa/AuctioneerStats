@@ -1,4 +1,5 @@
 using Core.Data;
+using Importer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -32,6 +33,21 @@ builder.Services.AddDbContextFactory<AppDbContext>(options => options.UseSqlite(
 builder.Services.AddRazorComponents().AddInteractiveServerComponents()
     .AddHubOptions(options => options.AddFilter<BattleNetHubFilter>());
 builder.AddBattleNetAuthentication();
+builder.Services.AddOptions<BattleNetImporterOptions>()
+    .Configure<IConfiguration>((options, configuration) =>
+    {
+        var credentials = BattleNetAuthentication.ReadClientCredentials(configuration);
+        options.ClientId = credentials?.ClientId;
+        options.ClientSecret = credentials?.ClientSecret;
+    });
+builder.Services.AddHttpClient(BattleNetConnectivityWorker.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false
+    })
+    .RemoveAllLoggers();
+builder.Services.AddHostedService<BattleNetConnectivityWorker>();
 
 var app = builder.Build();
 
