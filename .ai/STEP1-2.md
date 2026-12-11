@@ -26,6 +26,14 @@ Add Battle.net OAuth sign-in to the Blazor web app and use guild membership to c
 
   > We use your Battle.net account information to verify guild membership at sign-in and periodically while you use WoW AH Stats. We keep your Battle.net access token in server memory for your session and discard your Battle.net identifiers and profile information after each check. We store a pseudonymous key to recognize your account on future sign-ins. You can delete your WoW AH Stats account from your account page.
 
+## Follow-up for Step 1.4
+
+- Extend guild verification to collect every distinct region and ruleset pair for which the account has a verified match in `BattleNet:AllowedGuilds`. A match grants eligibility and the check continues through the remaining configured domains. Multiple matching guilds within one domain contribute one pair.
+- Store the pairs in `BattleNetUserDomains` with `UserId`, `Region`, and `Ruleset`. Normalize the region code and store the numeric ruleset ID. Use the three fields as a composite key and make `UserId` a foreign key to `BattleNetUser.Id` with cascading delete. Add the table with an in-place EF Core migration before enabling the [Step 1.4 importer](STEP1-4.md).
+- Save verified pairs when creating the local account and update them on later sign-ins and periodic guild checks. Remove a pair when verification establishes that the user no longer matches an allowed guild in that domain. Preserve the last verified pair when an upstream failure leaves membership unresolved. Existing accounts populate their pairs on their next successful verification.
+- Update the privacy policy on the sign-in and privacy pages to disclose that the app saves the region and ruleset of verified guild matches to choose which auction data to import. Continue to discard raw account and character identifiers, guild rosters, and profile payloads after verification.
+- Test multiple matching domains, duplicate matches within a domain, membership changes and temporary failures, and cascading deletion. [Step 1.4](STEP1-4.md) reads the saved pairs when each import starts.
+
 ## WoW: Forever API Verification
 
 WoW: Forever uses rulesets where Retail uses realms. Build the profile namespace as `profile-forever-{region}` and use the matching regional API host. Verify the account character list, guild membership lookup, and ruleset ID during implementation. The community report identifies EU Roleplay PvP as ruleset `15` and lists the observed static build as `1.60.1_70399`. [WoW: Forever API observations](https://us.forums.blizzard.com/en/blizzard/t/wow-forever-api-what-works-so-far-plus-a-ts-client/60334)

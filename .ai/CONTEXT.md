@@ -34,6 +34,10 @@
 - For snapshot and slot price statistics, each import contributes one snapshot per faction and item with eligible listings. The intraday chart also includes successful snapshots covering the faction with zero eligible listings for the item. Use `ImportedFileId` to identify the snapshot and the file's scan time to place it in the time series. A WoW auction that appears in multiple imports contributes to each import's snapshot. Distinct imports at the same scan time count separately.
 - UTC slots include their start and exclude their end. A scan on a shared boundary belongs to the slot that starts at that time. [Snapshot and UTC slot statistics](STEP3-1.md)
 
+### Downloaded Data Retention
+
+- Timestamp all persisted downloaded data in UTC, directly or through its parent import record. Each download expires after 30 days. The hourly cleanup deletes data that expires by its next scheduled run. [Step 1.6](STEP1-6.md)
+
 ### Median Across Observations
 
 - Sort the observations by the value being aggregated. For an odd count, use the middle value.
@@ -95,7 +99,7 @@ Apply `MainLayout` to routed pages through the `RouteView` in `Components/Routes
 - Routable pages use the router default through their `@page` directive. A page that needs a different layout can use `@layout` to name it.
 
 ## 8. AI Execution Rules
-- **Step Order:** Complete [Step 1](STEP1.md), [Step 1.1](STEP1-1.md), [Step 1.2](STEP1-2.md), [Step 1.3](STEP1-3.md), then [Step 2](STEP2.md) and its follow-ups. Continue in roadmap order through Step 8. Finish each step and record its implementation in `STATE.md` before starting the next one.
+- **Step Order:** Complete [Step 1](STEP1.md), [Step 1.1](STEP1-1.md), [Step 1.2](STEP1-2.md), [Step 1.3](STEP1-3.md), [Step 1.4](STEP1-4.md), [Step 1.5](STEP1-5.md), [Step 1.6](STEP1-6.md), then [Step 2](STEP2.md) and its follow-ups. Continue in roadmap order through Step 8. Finish each step and record its implementation in `STATE.md` before starting the next one.
 - **Step Location:** All step specifications are in `.ai/STEP*.md` files within the repository root. Read `.ai/STEP[N].md` to understand what that step delivers; do not infer requirements from other sources.
 - **Token Efficiency:** Output complete code only for new files or specific sections being modified. Summarize unchanged code clearly.
 - **State Tracking:** At the end of every step, update `STATE.md` to reflect the CURRENT implementation state (not a template): list actual entities in `AppDbContext`, actual services registered, actual routes defined, and actual config keys used—not placeholders or "to be added" entries.
