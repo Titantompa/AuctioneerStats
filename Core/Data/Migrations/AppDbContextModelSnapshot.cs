@@ -15,6 +15,16 @@ namespace Core.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.12");
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetUser", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("BattleNetUser", (string)null);
+                });
 #pragma warning restore 612, 618
         }
     }

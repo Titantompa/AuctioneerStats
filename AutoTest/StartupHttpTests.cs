@@ -18,13 +18,29 @@ namespace AutoTest;
 
 public sealed class StartupHttpTests : IDisposable
 {
+    private const string BaselineMigration = "20261211130446_InitialBaseline";
     private readonly DirectoryInfo _storage = Directory.CreateTempSubdirectory("wowahstats-tests-");
 
     private string DatabasePath => Path.Combine(_storage.FullName, "wowahstats.db");
 
-    [Fact]
-    public async Task DashboardStartsWithEmptyBaselineInWalMode()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DashboardStartsWithBattleNetUserSchemaInWalMode(bool hasBaseline)
     {
+        if (hasBaseline)
+        {
+            var connectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = DatabasePath,
+                ForeignKeys = true,
+                Pooling = false
+            }.ToString();
+            var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connectionString).Options;
+            await using var baselineContext = new AppDbContext(options);
+            await baselineContext.Database.MigrateAsync(BaselineMigration);
+        }
+
         await using var app = new AppFactory(_storage.FullName);
         using var client = app.CreateClient(new() { BaseAddress = new("https://localhost") });
         var dashboard = await client.GetStringAsync("/");
@@ -49,8 +65,9 @@ public sealed class StartupHttpTests : IDisposable
 
         var factory = app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using var context = await factory.CreateDbContextAsync();
-        var migration = Assert.Single(await context.Database.GetAppliedMigrationsAsync());
-        Assert.EndsWith("_InitialBaseline", migration);
+        Assert.Collection(await context.Database.GetAppliedMigrationsAsync(),
+            migration => Assert.Equal(BaselineMigration, migration),
+            migration => Assert.EndsWith("_AddBattleNetUser", migration));
 
         await context.Database.OpenConnectionAsync();
         await using var command = context.Database.GetDbConnection().CreateCommand();
@@ -59,10 +76,15 @@ public sealed class StartupHttpTests : IDisposable
         command.CommandText = "PRAGMA foreign_keys;";
         Assert.Equal(1L, await command.ExecuteScalarAsync());
         command.CommandText = """
-            SELECT COUNT(*) FROM sqlite_schema
+            SELECT name FROM sqlite_schema
             WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '__EF*';
             """;
-        Assert.Equal(0L, await command.ExecuteScalarAsync());
+        await using (var tables = await command.ExecuteReaderAsync())
+        {
+            Assert.True(await tables.ReadAsync());
+            Assert.Equal("BattleNetUser", tables.GetString(0));
+            Assert.False(await tables.ReadAsync());
+        }
 
         await using var restartedApp = new AppFactory(_storage.FullName);
         using var restartedClient = restartedApp.CreateClient(new() { BaseAddress = new("https://localhost") });
