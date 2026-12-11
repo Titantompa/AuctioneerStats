@@ -25,7 +25,7 @@ Allow users to save recurring material-to-product relationships in SQLite:
 ### 2. Crafting Arbitrage Service (`Services/CraftingArbitrageService.cs`)
 Register as a scoped or transient service. Inject `IArbitrageAnalyticsService` for UTC profiles backed by `ItemHourlyStatCache` and `IDbContextFactory<AppDbContext>` for recipe data.
 - **Recipe CRUD (`GetRecipesAsync`, `SaveRecipeAsync`, `DeleteRecipeAsync`):**
-  - Enrich recipe inputs and outputs with `ItemName`, `IconName`, and `Quality` from `ItemCatalogs`.
+  - Enrich visible recipe inputs and outputs with item name and quality from `ItemData`. Apply [Step 4 item eligibility](STEP4.md#item-visibility-and-reference-data) to items displayed or selected for analysis.
 - **Intra-Day Dependency Analysis (`AnalyzeDependencyAsync`):**
   - Accepts `FactionId`, `OutputItemId`, `OutputQuantity`, `VendorCostCopper`, a list of `(InputItemId, Quantity)`, and `LookbackDays` (`7`, `30`, `0`).
   - Fetches the UTC profiles for the output item and every input ingredient using `IArbitrageAnalyticsService`. The Blazor page projects the profiles into the user's **All Days**, **Weekdays**, or **Weekends** view before passing the aligned price values to the calculation.
@@ -43,7 +43,7 @@ Register as a scoped or transient service. Inject `IArbitrageAnalyticsService` f
 - Build `Crafting.razor` (`@rendermode InteractiveServer`) with:
   - **Faction**, **Lookback (`7d` / `30d` / `All`)**, **Day Split (`All Days` / `Weekdays` / `Weekends`)**, and browser **Timezone** detection (matching `ItemAnalytics.razor`).
   - **Two Ways to Select Dependencies:**
-    1. **Quick Ad-Hoc Comparison Bar:** Pick an Input Item (searchable dropdown from `ItemCatalogs`), Input Qty, Output Item, Output Qty, and optional Vendor Cost—and analyze immediately without saving.
+    1. **Quick Ad-Hoc Comparison Bar:** Pick an Input Item and Output Item using the item lookup service for the selected faction. Enter the input and output quantities and optional vendor cost to analyze immediately without saving.
     2. **Saved Recipes Sidebar / Bar:** Load, save, or delete reusable recipes (displaying `<WowItemBadge Size="sm" />` for ingredients and output).
   - **Summary Callout Cards:**
     - **Best Hour to Buy Inputs** (`<WowMoney>` P5 material cost + local hour)

@@ -1,68 +1,40 @@
-# Step 4: WoW Item Icons, Lazy Local Disk Cache & `<WowItemBadge>` UI
+# Step 4 — Scanned Items and Quality Badges
 
 ## Goal
-Extract item icon texture names and item quality from `Auc-ScanData.lua`, store them in a normalized `ItemCatalog` table, serve icons through a lazy local disk cache (`/icons/{iconName}.jpg` stored in `{DataDirectory}/icons/`), and render authentic WoW item icons with quality-colored borders across the UI.
 
-## Requirements
+Show an item only when it exists in the current `ItemData` catalog and has a saved auction listing from an imported scan. Use `ItemData` as the source of item metadata. Render each item's quality using a colored name and an empty bordered square. Defer item icon lookup and image loading until after [Step 8](STEP8.md).
 
-### 1. Item Metadata Table (`Data/ItemCatalog.cs` & `AppDbContext.cs`)
-Create a normalized lookup table keyed by `ItemId`:
-- **`ItemCatalog`**:
-  - `ItemId` (`int`, PK, `ValueGeneratedNever` — matches WoW `item:<id>`)
-  - `Name` (`string`, required)
-  - `ItemType` (`string`, required)
-  - `ItemSubType` (`string`, required)
-  - `ItemLevel` (`int`)
-  - `Quality` (`int` — `0`=Poor, `1`=Common, `2`=Uncommon, `3`=Rare, `4`=Epic, `5`=Legendary)
-  - `IconName` (`string?` — normalized lowercase icon slug without path or extension, e.g., `"inv_fabric_netherweave"`)
-- Create and apply an EF Core migration (`AddItemCatalog`).
+## Item Metadata Import
 
-### 2. Update Parser & Import Pipeline (`AuctioneerParser.cs` & `ScanImportService.cs`)
-- In `AuctioneerParser.cs`, extract two additional fields from each `ropes` tuple:
-  - **Index 10 (`Texture`):** Extract the filename after the last `\` or `/`, strip any file extension, and convert to lowercase (e.g., `"Interface\\Icons\\INV_Misc_Herb_07"` -> `"inv_misc_herb_07"`).
-  - **Index 12 (`Quality`):** Parse as `int` (default to `1` if `nil` or missing).
-- In `ScanImportService.cs`, during scan import, upsert distinct items from the parsed batch into `ItemCatalogs` (inserting new `ItemId`s and updating `IconName`/`Quality` if previously null).
+- Extend the existing manual [item database import](STEP3-6.md). Keep the current mappings for item ID, name, class label, and subclass label. Require the `item_level` and `quality` headers and resolve both columns by name. Store item level as a required integer and quality as a nullable integer. Keep items with blank or invalid quality and store null for unknown quality.
+- If a catalog item has a missing, blank, or invalid `item_level`, fail the entire import and report the item ID and invalid field. Preserve the active catalog, auction links, and catalog import record on failure.
+- Require the `subclass` header and accept empty values, including an omitted trailing field. Store an empty string without logging an error, and show only the class label when the subclass is blank.
+- Use `ItemData` for names, class and subclass display labels, item levels, and quality. Match the scan's `AuctionEntry.ItemId` to `ItemData.ItemId` and reuse `AuctionEntry.ItemDataId` to store the link. Keep saved auction rows and their item IDs when a reference row is absent or removed.
+- Apply the `ExpandItemDataMetadata` migration in place. Within the migration, delete every `ItemData` row and clear `ImportedItemDatabases` before adding the required item-level column. The existing foreign key sets `AuctionEntry.ItemDataId` to null while preserving saved auction rows, their scanned item IDs, and upload history.
+- The first manual import after migration downloads and processes the full CSV, even if its bytes are unchanged. That import restores the catalog and relinks matching auctions. Resume normal ETag revalidation after the first successful import.
 
-### 3. Verified Lazy Local Disk Icon Cache (`Services/IconCacheService.cs` & Minimal API Endpoint)
-Store cached `.jpg` icons in `{Storage:DataDirectory}/icons/` (create the directory on startup in `Program.cs` alongside `{DataDirectory}/keys`):
-- **Bundle a default fallback image** at `wwwroot/images/inv_misc_questionmark.jpg` (or generate a clean fallback image if missing) so missing icons never return broken images.
-- **`IconCacheService` (Singleton, injecting `IDbContextFactory<AppDbContext>` and `IHttpClientFactory`):**
-  - Register a named `HttpClient` (`"WowIconClient"`) with a 10-second timeout.
-  - Maintain a thread-safe in-memory allowlist (`ConcurrentDictionary<string, byte>`) of valid `IconName` slugs present in `ItemCatalogs` (always pre-populated with `"inv_misc_questionmark"`).
-  - Lazily populate this allowlist from `ItemCatalogs` on first check, and expose `RegisterAllowedIcons(IEnumerable<string> iconNames)` so `ScanImportService` updates the allowlist whenever new items are imported.
-  - Validate `iconName` with a strict compiled regex (`^[a-z0-9_-]{1,64}$`) to prevent path traversal; if invalid, return `null` (endpoint responds `400 Bad Request`).
-  - **Database Verification:** Check the allowlist; if `iconName` does not exist in `ItemCatalogs`, reject the request without touching disk or making any outbound HTTP request (endpoint responds `404 Not Found`).
-  - Check if `{DataDirectory}/icons/{iconName}.jpg` already exists on disk; if so, return its file path immediately.
-  - Use a per-icon `SemaphoreSlim` (`ConcurrentDictionary<string, SemaphoreSlim>`) to coalesce concurrent requests for the same uncached icon.
-  - On cache miss for a verified icon, fetch `https://zamimg.com{iconName}.jpg`, write atomically (write to `.tmp` then `File.Move`), and return the cached path. If upstream returns non-success or times out, fall back to `wwwroot/images/inv_misc_questionmark.jpg`.
-- **Minimal API Endpoint in `Program.cs` (`GET /icons/{iconName}.jpg`):**
-  - Return `TypedResults.BadRequest()` if the slug format is invalid, `TypedResults.NotFound()` if the icon is not associated with any item in `ItemCatalogs`, or `TypedResults.PhysicalFile(path, "image/jpeg")` with `Cache-Control: public, max-age=2592000, immutable` (30-day browser cache).
+## Item Visibility and Reference Data
 
-### 4. Reusable Item Presentation Component (`Components/Shared/WowItemBadge.razor`)
-Create a reusable Blazor component accepting `int ItemId`, `string ItemName`, `string? IconName`, `int Quality = 1`, `string Size = "md"` (`"sm"` = 24px, `"md"` = 32px, `"lg"` = 44px), and `bool LinkToAnalytics = true`:
-- **Image Source:** Point `<img>` to `/icons/{SafeIconName}.jpg` (defaulting to `inv_misc_questionmark` if `IconName` is null/empty).
-- **WoW Quality Styling (Vanilla CSS):**
-  - Rounded border around the icon (`p-0.5 border rounded-md bg-canvas shrink-0`) and item title text color matching WoW item quality:
-    - `0` (Poor): `border-zinc-600 text-zinc-400`
-    - `1` (Common): `border-slate-500 text-slate-100`
-    - `2` (Uncommon): `border-emerald-500 text-emerald-400`
-    - `3` (Rare): `border-sky-500 text-sky-400`
-    - `4` (Epic): `border-purple-500 text-purple-400`
-    - `5` (Legendary): `border-amber-500 text-amber-400`
-- When `LinkToAnalytics` is true, render as an interactive link to `/item/{ItemId}` with subtle hover styling.
+- In `ItemLookupService`, search `ItemData.Name` by case-insensitive substring and return one result per matching row with at least one linked saved listing in the selected faction. The dashboard uses class and subclass labels for display. A listing from any earlier scan qualifies even when the item is absent from the latest faction scan.
+- Apply the same two-source eligibility rule to the dashboard's distinct tracked item count across all factions and to `/item/{ItemId:int}`. The item route returns `404` if either source is absent. Offer factions with saved entries for the item and preserve the Wowhead item link.
+- Keep reference replacement and auction relinking in one transaction. Existing listings become eligible when a matching reference row is added, and cease to be eligible when the row is removed. Apply the same eligibility rule in subsequent item views.
 
-### 5. Integrate `<WowItemBadge>` Across the UI
-Update `ItemLookupService` to enrich its results from `ItemCatalogs` by `ItemId`, including `IconName`, `Quality`, and `ItemLevel`. Use fallback metadata for items without a catalog entry. Render `<WowItemBadge>` in these components.
+## Item Badge
 
-1. **`Components/Pages/Home.razor` (Arbitrage Screener table):** Replace plain text item names in each row with `<WowItemBadge Size="sm" />` paired with the `ItemType / ItemSubType` subtitle.
-2. **`Components/Pages/ItemAnalytics.razor` (Detail Page Header):** Display `<WowItemBadge Size="lg" LinkToAnalytics="false" />` prominently in the page header alongside `ItemLevel` and `ItemId`.
+- Add `Components/Shared/WowItemBadge.razor` with item ID, name, optional quality, size (`sm` 24 px, `md` 32 px, `lg` 44 px), and an optional link to analytics.
+- Render an empty CSS square in the icon slot and mark it `aria-hidden="true"`. Use a rounded border and matching item-name colors. Use gray for Poor (0), slate for Common (1), green for Uncommon (2), blue for Rare (3), purple for Epic (4), amber for Legendary (5), and rose for Artifact (6). Use Common styling when quality is unknown.
+- Use the small linked badge in the dashboard screener with the class and subclass subtitle. Carry the selected faction in the item link. Use the large unlinked badge in the detail header alongside the item level and ID.
 
-## Out of Scope (Do NOT Implement Yet)
-- **No Wowhead Hover Tooltip Scripts:** Do not inject external `power.js` scripts.
-- **No Bulk Pre-Download Background Jobs:** Icons must be fetched strictly on-demand when first rendered in the browser.
+## Acceptance Checks
 
-## Output Instructions
-- Provide the `dotnet ef migrations add AddItemCatalog` CLI command.
-- Provide complete code for `Data/ItemCatalog.cs`, `Services/IconCacheService.cs`, `Components/Shared/WowItemBadge.razor`, and updated sections of `Program.cs`, `AppDbContext.cs`, `AuctioneerParser.cs`, `ScanImportService.cs`, `ItemLookupService.cs`, `Home.razor`, and `ItemAnalytics.razor`.
-- Output the updated `STATE.md` at the end.
+- Verify that a linked item appears in the screener for its scanned faction and opens its detail page. Verify that an item present in just one source is excluded from lookup and the tracked item count and returns `404` on the item route.
+- Verify that migration clears the catalog and its import record, clears auction links, and preserves existing auctions and upload history. Verify that the first manual import sends no `If-None-Match` header, restores the catalog from an unchanged item CSV, and relinks matching auctions. Verify that names, class and subclass labels, item level, and quality come from `ItemData`, including after another scan is imported.
+- Verify that a missing, blank, or invalid item level fails the entire import with an error identifying the item and preserves the catalog, links, and import record. Verify that blank or invalid quality is stored as null.
+- Verify that adding, updating, or removing a reference row changes item visibility or metadata as applicable while preserving saved auction history.
+- Verify that the screener and item page render an empty square styled by `ItemData.Quality`, that Artifact uses rose while unknown quality uses slate, and that item links preserve the selected faction. [Integration test conventions](CONTEXT.md#integration-tests)
+
+## Implementation Handoff
+
+- Generate the migration with `dotnet ef migrations add ExpandItemDataMetadata --project AuctioneerStats/AuctioneerStats.csproj --output-dir Data/Migrations`.
+- Update [STATE.md](STATE.md) after implementing and verifying the step.
 
