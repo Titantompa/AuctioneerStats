@@ -106,7 +106,7 @@ dotnet ef database update
 
 - **Current State:** Is always reflected in `.ai/STATE.me`.
 - **No Tests Yet:** Unit tests will be added in later steps.
-- **Authentication:** Project will be ran in sandbox, so no authentication is required.
+- **Authentication:** Starting in Step 1.2, require Battle.net sign-in and verified guild membership for application access in every environment, including the sandbox. Synthetic users are supported through the automated integration test host.
 - **.NET 10 Features:** Uses C# 14 primary constructors, top-level statements in `Program.cs`.
 
 ## State Tracking Documentation
