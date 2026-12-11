@@ -1,18 +1,9 @@
-using System.Collections.Concurrent;
 using System.Net;
-using System.Xml.Linq;
+using AutoTest.Utils;
 using Core.Data;
-using Microsoft.AspNetCore.DataProtection.KeyManagement;
-using Microsoft.AspNetCore.DataProtection.Repositories;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.EventLog;
 
 namespace AutoTest;
 
@@ -41,8 +32,10 @@ public sealed class StartupHttpTests : IDisposable
             await baselineContext.Database.MigrateAsync(BaselineMigration);
         }
 
-        await using var app = new AppFactory(_storage.FullName);
-        using var client = app.CreateClient(new() { BaseAddress = new("https://localhost") });
+        var keysInMemory = new InMemoryKeyRepository();
+        await using var app = new TestWebApp(_storage.FullName, keysInMemory);
+        using var client = app.CreateHttpsClient();
+        await app.SeedSessionAsync(client);
         var dashboard = await client.GetStringAsync("/");
 
         Assert.Contains("Tracked Items", dashboard);
@@ -86,8 +79,15 @@ public sealed class StartupHttpTests : IDisposable
             Assert.False(await tables.ReadAsync());
         }
 
-        await using var restartedApp = new AppFactory(_storage.FullName);
-        using var restartedClient = restartedApp.CreateClient(new() { BaseAddress = new("https://localhost") });
+        await using var restartedApp = new TestWebApp(_storage.FullName, keysInMemory);
+        using var restartedClient = restartedApp.CreateHttpsClient();
+        restartedClient.DefaultRequestHeaders.Add("Cookie", client.DefaultRequestHeaders.GetValues("Cookie"));
+        using var staleSession = await restartedClient.GetAsync("/");
+        Assert.Equal(HttpStatusCode.Redirect, staleSession.StatusCode);
+        Assert.Equal("/sign-in", staleSession.Headers.Location?.OriginalString);
+
+        restartedClient.DefaultRequestHeaders.Remove("Cookie");
+        await restartedApp.SeedSessionAsync(restartedClient);
         Assert.Contains("Last Scan: Never", await restartedClient.GetStringAsync("/"));
     }
 
@@ -119,7 +119,7 @@ public sealed class StartupHttpTests : IDisposable
         }
 
         var originalDatabase = await File.ReadAllBytesAsync(DatabasePath);
-        await using var app = new AppFactory(_storage.FullName);
+        await using var app = new TestWebApp(_storage.FullName);
         var error = Assert.Throws<InvalidOperationException>(() => app.CreateClient());
         Assert.Contains("does not match the supported migration chain", error.Message);
         Assert.Equal(originalDatabase, await File.ReadAllBytesAsync(DatabasePath));
@@ -136,39 +136,4 @@ public sealed class StartupHttpTests : IDisposable
         _storage.Delete(recursive: true);
     }
 
-    private sealed class AppFactory(string dataDirectory) : WebApplicationFactory<Program>
-    {
-        protected override IHost CreateHost(IHostBuilder builder)
-        {
-            builder.ConfigureHostConfiguration(configuration =>
-                configuration.AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["Storage:DataDirectory"] = dataDirectory
-                }));
-            return base.CreateHost(builder);
-        }
-
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.ConfigureLogging(logging =>
-            {
-                if (OperatingSystem.IsWindows())
-                {
-                    logging.AddFilter<EventLogLoggerProvider>(_ => false);
-                }
-            });
-            builder.ConfigureServices(services =>
-                services.PostConfigure<KeyManagementOptions>(options =>
-                    options.XmlRepository = new InMemoryKeyRepository()));
-        }
-    }
-
-    private sealed class InMemoryKeyRepository : IXmlRepository
-    {
-        private readonly ConcurrentQueue<XElement> _keys = new();
-
-        public IReadOnlyCollection<XElement> GetAllElements() => _keys.ToArray();
-
-        public void StoreElement(XElement element, string friendlyName) => _keys.Enqueue(new XElement(element));
-    }
 }

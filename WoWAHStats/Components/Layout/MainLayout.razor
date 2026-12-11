@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Components.Forms
 
 <header class="site-header">
     <div class="container header-content">
@@ -6,6 +7,12 @@
         <nav class="site-nav" aria-label="Main navigation">
             <NavLink href="/" Match="NavLinkMatch.All">Dashboard</NavLink>
             <NavLink href="/upload">Upload Scan</NavLink>
+            <NavLink href="/account">Account</NavLink>
+            <NavLink href="/privacy">Privacy Policy</NavLink>
+            <form method="post" action="/sign-out">
+                <AntiforgeryToken/>
+                <button type="submit">Sign out</button>
+            </form>
         </nav>
         <span class="scan-status">Last Scan: Never</span>
     </div>

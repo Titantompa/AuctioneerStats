@@ -1,0 +1,27 @@
+@using WoWAHStats.Components.Shared
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Sign in | WoW AH Stats</title>
+    <link rel="stylesheet" href="/css/app.css"/>
+</head>
+<body>
+    <main class="container page-content sign-in">
+        <h1>WoW AH Stats</h1>
+        <p>@Message</p>
+        <a class="primary-button" href="/sign-in/battle-net">Sign in with Battle.net</a>
+
+        <section class="card sign-in-policy" aria-labelledby="privacy-policy-title">
+            <h2 id="privacy-policy-title">Privacy Policy</h2>
+            <PrivacyPolicyText/>
+        </section>
+    </main>
+</body>
+</html>
+
+@code {
+    [Parameter]
+    public string Message { get; set; } = "";
+}

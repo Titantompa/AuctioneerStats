@@ -13,14 +13,7 @@ public sealed class TestDbContextFactory
 {
     public async Task<TestDatabase> CreateDatabaseAsync()
     {
-        var connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = $"wowahstats-tests-{Guid.NewGuid():N}",
-            Mode = SqliteOpenMode.Memory,
-            Cache = SqliteCacheMode.Shared,
-            ForeignKeys = true,
-            Pooling = false
-        }.ToString();
+        var connectionString = CreateConnectionString();
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connectionString).Options;
         var keepAliveConnection = new SqliteConnection(connectionString);
 
@@ -37,6 +30,15 @@ public sealed class TestDbContextFactory
             throw;
         }
     }
+
+    internal static string CreateConnectionString() => new SqliteConnectionStringBuilder
+    {
+        DataSource = $"wowahstats-tests-{Guid.NewGuid():N}",
+        Mode = SqliteOpenMode.Memory,
+        Cache = SqliteCacheMode.Shared,
+        ForeignKeys = true,
+        Pooling = false
+    }.ToString();
 
     public sealed class TestDatabase(DbContextOptions<AppDbContext> options, SqliteConnection keepAliveConnection)
         : IAsyncDisposable

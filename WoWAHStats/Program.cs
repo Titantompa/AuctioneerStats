@@ -1,8 +1,11 @@
 using Core.Data;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using WoWAHStats.Authentication;
 using WoWAHStats.Components;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -26,7 +29,9 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto);
 builder.Services.AddDataProtection().PersistKeysToFileSystem(keyDirectory);
 builder.Services.AddDbContextFactory<AppDbContext>(options => options.UseSqlite(connectionString));
-builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+builder.Services.AddRazorComponents().AddInteractiveServerComponents()
+    .AddHubOptions(options => options.AddFilter<BattleNetHubFilter>());
+builder.AddBattleNetAuthentication();
 
 var app = builder.Build();
 
@@ -46,9 +51,20 @@ if (!app.Environment.IsDevelopment())
 
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
+app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
 
-app.MapStaticAssets();
+app.MapStaticAssets().Add(endpoint =>
+{
+    if (endpoint is RouteEndpointBuilder route && route.RoutePattern.RawText == "css/app.css")
+    {
+        endpoint.Metadata.Add(new AllowAnonymousAttribute());
+    }
+});
+
+app.MapBattleNetAuthentication();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 await app.RunAsync();

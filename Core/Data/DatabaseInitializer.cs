@@ -8,6 +8,14 @@ public static class DatabaseInitializer
     public static async Task InitializeAsync(AppDbContext context, CancellationToken cancellationToken)
     {
         var database = context.Database;
+        var connection = new SqliteConnectionStringBuilder(database.GetDbConnection().ConnectionString);
+        if (connection.Mode == SqliteOpenMode.Memory || connection.DataSource == ":memory:")
+        {
+            // SQLite does not support WAL for in-memory databases.
+            await database.MigrateAsync(cancellationToken);
+            return;
+        }
+
         var databasePath = database.GetDbConnection().DataSource;
         await ValidateMigrationHistoryAsync(databasePath, database.GetMigrations(), cancellationToken);
 
