@@ -1,42 +1,39 @@
 # Project State
-> **Instructions for AI:** Update this file at the end of every step. Keep descriptions terse and factual. Remove obsolete items. Do not include full code blocks here—only schemas, signatures, routes, and config keys. Be specific about which `.ai/STEP*.md` file has been completed!
+> **Instructions for AI:** Update this file at the end of every step. Keep descriptions terse and factual. Remove obsolete items. Include only schemas, signatures, routes, and config keys. Identify the completed step.
 
 ## 1. Current Status
-- **Last Completed Step:** None (Pre-initialization)
+
+- **Last Completed Step:** [Step 1](STEP1.md)
 - **Solution / Project Name:** `WoWAHStats`
-- **Build & Run Status:** Not yet scaffolded
+- **Build & Run Status:** .NET 10 solution builds. Startup, dashboard, and SQLite behavior are covered by file-backed integration tests in `AutoTest`.
 
-## 2. Configuration (`appsettings.json`)
-- `BattleNet:AllowedGuilds` – Guild identities configured by `Region`, `RulesetId`, and `Slug`. The initial entry is EU ruleset `15`, `moonglade-tea-co`. The login flow will consume this list in Step 1.1.
-- `ConnectionStrings:DefaultConnection` – *(Planned: SQLite path)*
-- `Storage:DataDirectory` – *(Planned: `./data` in Dev, `/var/lib/[appname]` in Prod)*
+## 2. Configuration
 
-## 3. Database Schema (`AppDbContext`)
-*No entities created yet.*
-<!-- Format once added:
-- **EntityName** (`TableName`): `Id (int, PK)`, `Name (string)`, `CreatedAt (DateTime)`
--->
+- `Storage:DataDirectory` uses `./data` relative to the app content root in development and `/var/lib/wowahstats` in production. Holds `wowahstats.db` and Data Protection keys in `keys/`.
+- `BattleNet:AllowedGuilds` configures EU ruleset `15` guild `moonglade-tea-co`. No runtime consumer yet.
+
+## 3. Database Schema
+
+- `Core.Data.AppDbContext` has no entities. Startup applies the empty `20261211130446_InitialBaseline` migration.
+- `DatabaseInitializer.InitializeAsync` validates migration history before applying migrations and verifies SQLite WAL mode.
 
 ## 4. Services & Background Workers
-*No services registered yet.*
-<!-- Format once added:
-- `IServiceName` -> `ServiceName` (Lifetime): Brief purpose & key method signatures
--->
 
-## 5. UI Pages & Routes (`/Components/Pages`)
-*No pages created yet.*
-<!-- Format once added:
-- `/route` (`PageName.razor`, RenderMode: Static/InteractiveServer): Brief description
--->
+- `IDbContextFactory<AppDbContext>` (singleton) creates SQLite contexts with foreign keys enabled.
+- The web host registers Data Protection, static SSR with Interactive Server support, and systemd integration. No background workers are registered.
+
+## 5. UI Pages & Routes
+
+- `/` (`Home.razor`, Static SSR) renders the placeholder dashboard metrics and empty state.
+- `/Error` and `/not-found` (Static SSR) render error pages. Both upload links point at `/upload`, which returns 404.
 
 ## 6. Key Files & Folder Map
-*Not yet scaffolded.*
-<!-- Format once added:
-- `Program.cs` – Host setup, systemd, ForwardedHeaders, DB init
-- `Data/AppDbContext.cs` – EF Core context
--->
+
+- `WoWAHStats/Program.cs` configures the host, forwarded headers, storage, and database startup.
+- `Core/Data/` contains the EF Core context, initializer, and migrations.
+- `WoWAHStats/Components/Layout/MainLayout.razor` and `WoWAHStats/wwwroot/css/app.css` provide the shared dark dashboard shell.
+- `AutoTest/StartupHttpTests.cs` covers the dashboard, baseline migration, WAL, restart, and unsupported databases.
 
 ## 7. Known Constraints / Pending Decisions
-- [x] Final app name: `WoWAHStats`
-- [x] ASP.NET Core Identity authentication: Skip for MVP (add in later step)
-- [x] Step 1 scope: scaffolding + vanilla CSS shell with **empty** AppDbContext (no entities yet, KPIs hardcoded to 0)
+
+- Authentication, scan parsing, and upload handling are pending.

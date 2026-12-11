@@ -1,0 +1,164 @@
+:root {
+    color-scheme: dark;
+    --bg-canvas: #0f172a;
+    --bg-card: #1e293b;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #cbd5e1;
+    --accent-gold: #ffa500;
+    --accent-hover: #ffba3d;
+    font-family: system-ui, sans-serif;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--bg-canvas);
+    color: var(--text);
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+    outline: 2px solid var(--accent-gold);
+    outline-offset: 3px;
+}
+
+.container {
+    width: min(100% - 2rem, 68rem);
+    margin-inline: auto;
+}
+
+.site-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: rgb(15 23 42 / 92%);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(12px);
+}
+
+.header-content,
+.site-nav {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+}
+
+.header-content {
+    min-height: 4.25rem;
+    padding-block: 0.75rem;
+}
+
+.brand,
+.site-nav a,
+.primary-button {
+    text-decoration: none;
+}
+
+.brand {
+    color: var(--accent-gold);
+    font-size: 1.125rem;
+    font-weight: 750;
+}
+
+.site-nav {
+    gap: 0.25rem;
+}
+
+.site-nav a {
+    padding: 0.4rem 0.65rem;
+    border-radius: 0.375rem;
+    color: var(--muted);
+}
+
+.site-nav a:hover,
+.site-nav a.active {
+    background: var(--bg-card);
+    color: var(--text);
+}
+
+.scan-status {
+    margin-inline-start: auto;
+    padding: 0.25rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
+.page-content {
+    padding-block: clamp(2rem, 6vw, 4rem);
+}
+
+h1 {
+    margin: 0 0 1.5rem;
+    font-size: clamp(1.875rem, 5vw, 2.5rem);
+    line-height: 1.2;
+}
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: 1rem;
+    margin: 0 0 1.5rem;
+}
+
+.card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+}
+
+.stat-card {
+    padding: 1.25rem;
+}
+
+.stat-card dt {
+    color: var(--muted);
+}
+
+.stat-card dd {
+    margin: 0.25rem 0 0;
+    font-size: 1.875rem;
+    font-weight: 750;
+}
+
+.empty-state {
+    padding: clamp(1.5rem, 5vw, 3rem);
+    text-align: center;
+}
+
+.empty-state h2 {
+    margin: 0;
+    font-size: 1.25rem;
+}
+
+.empty-state p {
+    margin: 0.5rem 0 1.25rem;
+    color: var(--muted);
+}
+
+.primary-button {
+    display: inline-block;
+    padding: 0.65rem 1rem;
+    border-radius: 0.375rem;
+    background: var(--accent-gold);
+    color: var(--bg-canvas);
+    font-weight: 700;
+}
+
+.primary-button:hover {
+    background: var(--accent-hover);
+}
+
+@media (max-width: 34rem) {
+    .site-nav {
+        order: 1;
+        width: 100%;
+    }
+}

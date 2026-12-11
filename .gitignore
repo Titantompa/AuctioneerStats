@@ -147,11 +147,9 @@ http-client.private.env.json
 # Kubernetes Plugin
 .idea/kubernetes/configs/kubeconfig_*
 
-# SQLite database and migrations (auto-generated on startup)
-data/wowahstats.db
-data/*.db-shm
-data/*.db-wal
-data/*.db-journal
+# Local SQLite data and Data Protection keys
+/data/
+/WoWAHStats/data/
 
 # Claude
 .claude/settings.local.json
