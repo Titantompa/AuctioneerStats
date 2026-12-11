@@ -1,12 +1,12 @@
 # Step 1: Project Scaffolding, Infrastructure & Dark Mode Shell
 
 ## Goal
-Scaffold the .NET 10 Blazor Web App (`AuctioneerStats`), configure SQLite + Linux `systemd` self-hosting infrastructure, and build a clean dark-mode dashboard shell.
+Scaffold the .NET 10 Blazor Web App (`WoWAHStats`), configure SQLite + Linux `systemd` self-hosting infrastructure, and build a clean dark-mode dashboard shell.
 
 ## Requirements
 
 ### 1. Project & NuGet Packages
-- Scaffold a new .NET 10 Blazor Web App (`AuctioneerStats`) with `InteractiveServer` support and no authentication yet.
+- Scaffold a new .NET 10 Blazor Web App (`WoWAHStats`) with `InteractiveServer` support and no authentication yet.
 - Install NuGet packages:
   - `Microsoft.EntityFrameworkCore.Sqlite`
   - `Microsoft.EntityFrameworkCore.Design`
@@ -17,17 +17,17 @@ Scaffold the .NET 10 Blazor Web App (`AuctioneerStats`), configure SQLite + Linu
 - Configure `ForwardedHeadersOptions` (`ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto`).
 - Add `Storage:DataDirectory` configuration:
   - `appsettings.Development.json`: `"./data"`
-  - `appsettings.json`: `"/var/lib/auctionstats"`
+  - `appsettings.json`: `"/var/lib/wowahstats"`
 - At startup, ensure `Storage:DataDirectory` and `{DataDirectory}/keys` exist.
 - Configure Data Protection (`builder.Services.AddDataProtection().PersistKeysToFileSystem(...)`) to store keys in `{DataDirectory}/keys`.
-- Register `IDbContextFactory<AppDbContext>` using SQLite at `{DataDirectory}/auctionstats.db`.
+- Register `IDbContextFactory<AppDbContext>` using SQLite at `{DataDirectory}/wowahstats.db`.
 - On startup, apply migrations under the [database replacement policy](CONTEXT.md#database-replacement-policy) and enable WAL mode with `PRAGMA journal_mode=WAL;`.
 
 ### 3. Base UI Shell (`MainLayout.razor` & `Home.razor`)
 - **Theme:** Dark mode by default using inline CSS classes for styling (no external CSS framework).
 - **Top Navbar (`MainLayout.razor`):**
   - Sticky dark header with backdrop blur effect.
-  - Left: **AuctioneerStats** brand title with a warm gold accent.
+  - Left: **WoW AH Stats** brand title with a warm gold accent.
   - Center/Left nav links: **Dashboard** (`/`), **Upload Scan** (`/upload`).
   - Right: Subtle status pill showing `Last Scan: Never`.
 - **Dashboard Placeholder (`Home.razor` at `/`):**

@@ -148,7 +148,7 @@ http-client.private.env.json
 .idea/kubernetes/configs/kubeconfig_*
 
 # SQLite database and migrations (auto-generated on startup)
-data/auctionstats.db
+data/wowahstats.db
 data/*.db-shm
 data/*.db-wal
 data/*.db-journal

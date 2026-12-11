@@ -4,7 +4,7 @@ This file provides guidance to AI models when working with code in this reposito
 
 ## Project Overview
 
-`AuctioneerStats` is a self-hosted ASP.NET Core Blazor Web App that extracts and displays statistics from Auctioneer save files (`Auc-ScanData.lua`). It runs as a systemd service on bare-metal Linux servers.
+`WoWAHStats` is a self-hosted ASP.NET Core Blazor Web App that extracts and displays statistics from Auctioneer save files (`Auc-ScanData.lua`). It runs as a systemd service on bare-metal Linux servers.
 
 ## Tech Stack
 
@@ -13,7 +13,7 @@ Refer to the `.ai/CONTEXT.md` file for technical details.
 ## Project Structure
 
 ```
-AuctioneerStats/
+WoWAHStats/
 \u251c\u2500\u2500 .ai/                    # Agent step files for sequential development
 \u2502   \u251c\u2500\u2500 STATE.md           # Current implementation state summary
 \u2502   \u251c\u2500\u2500 CONTEXT.md         # Architecture rules and coding conventions
@@ -69,7 +69,7 @@ dotnet publish -c Release -r linux-x64 --self-contained true -o ./publish
 **Database Migrations:**
 Migrations are applied automatically on startup via `Database.MigrateAsync()`. For manual migration:
 ```bash
-dotnet ef migrations add <Name> --project Data --startup AuctioneerStats.csproj
+dotnet ef migrations add <Name> --project Data --startup WoWAHStats/WoWAHStats.csproj
 dotnet ef database update
 ```
 

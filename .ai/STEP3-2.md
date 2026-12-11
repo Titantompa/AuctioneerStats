@@ -24,7 +24,7 @@ Add separate durable SQLite caches for whole-slot item statistics and screener s
 Run from the repository root to generate the migration.
 
 ```powershell
-dotnet ef migrations add SplitScreenerSlotStatCache --project AuctioneerStats/AuctioneerStats.csproj --output-dir Data/Migrations
+dotnet ef migrations add SplitScreenerSlotStatCache --project WoWAHStats/WoWAHStats.csproj --output-dir Data/Migrations
 ```
 
 ## xUnit Test Cases

@@ -35,6 +35,6 @@ Show an item only when it exists in the current `ItemData` catalog and has a sav
 
 ## Implementation Handoff
 
-- Generate the migration with `dotnet ef migrations add ExpandItemDataMetadata --project AuctioneerStats/AuctioneerStats.csproj --output-dir Data/Migrations`.
+- Generate the migration with `dotnet ef migrations add ExpandItemDataMetadata --project WoWAHStats/WoWAHStats.csproj --output-dir Data/Migrations`.
 - Update [STATE.md](STATE.md) after implementing and verifying the step.
 

@@ -5,16 +5,16 @@
 - **Language:** C# 14 (`<Nullable>enable</Nullable>`, `<ImplicitUsings>enable</ImplicitUsings>`)
 - **UI Framework:** Blazor Web App (.NET 10) using Static SSR by default and `@rendermode InteractiveServer` (or `InteractiveAuto`) only on components requiring interactivity.
 - **Database:** SQLite with Entity Framework Core 10 (`Microsoft.EntityFrameworkCore.Sqlite`).
-- **No Authentication:** The Web App will be ran in a sandbox, so no authentication is required.
+- **User Access Control:** The Blazor web app uses OAuth to link Battle.net accounts for user access control.
 - **Styling:** Vanilla CSS (defined in `Styles/app.css`, served from `wwwroot/css/app.css`). Dark-mode-first palette using CSS custom properties (`--bg-canvas: #0f172a`, `--bg-card: #1e293b`, `--accent-gold: #FFA500`). Utility classes for spacing, flexbox, typography, and responsive breakpoints. No build tools or external dependencies required.
 
 ## 2. Self-Hosting & Linux Deployment Constraints
 - **Target Environment:** Bare-metal Linux server managed as a `systemd` service.
 - **Systemd Integration:** Include `Microsoft.Extensions.Hosting.Systemd` and call `.UseSystemd()` on the host builder so `systemd` lifecycle notifications (`sd_notify`) and journald logging work natively.
-- **Reverse Proxy:** Runs behind a reverse proxy (Caddy or Nginx). Configure `ForwardedHeadersOptions` (`XForwardedFor` and `XForwardedProto`) and ensure WebSockets are supported for Blazor Interactive Server SignalR circuits.
+- **Reverse Proxy:** Runs behind a nginx reverse proxy. Configure `ForwardedHeadersOptions` (`XForwardedFor` and `XForwardedProto`) and ensure WebSockets are supported for Blazor Interactive Server SignalR circuits.
 - **Data Persistence Paths:** Store the SQLite database file (`.db`), Data Protection keys (`PersistKeysToFileSystem`), and any uploaded files in a configurable data directory (e.g., `/var/lib/<appname>/` in production, `./data/` in development) outside the application binaries.
 - **SQLite Concurrency:** Enable Write-Ahead Logging (`PRAGMA journal_mode=WAL;`) on startup to prevent database lock errors during concurrent reads/writes.
-- **Zero Cloud Dependencies:** No Azure, AWS, or external SaaS dependencies. Use local file storage, SQLite, and `IMemoryCache`.
+- **Local Infrastructure:** Use local file storage, SQLite, and `IMemoryCache`. External integrations cover game data import and Battle.net account linking.
 
 ## 3. Coding Conventions & .NET 10 Patterns
 - **Entry Point:** Modern top-level statements in `Program.cs` (no `Startup.cs`).
@@ -71,16 +71,17 @@
 - **Component Structure:** Keep `@code` blocks concise; extract business logic into injected services. Use `.razor.css` for component-scoped styles when needed.
 
 ## 6. Solution and Project Structure
-Organize into two projects, and by feature to keep files discoverable and minimize context needed per prompt:
-- `/AutioneerStats` - Root project with all functionality
-  - `/Components`
-    - `/Layout` – `MainLayout.razor`, `NavMenu.razor`
-    - `/Pages` – Routable `@page` components grouped by feature
-    - `/Shared` – Reusable UI components
-  - `/Data` – `AppDbContext.cs`, entity models, and `/Migrations`
-  - `/Services` – Business logic, background workers (`BackgroundService`), and data access services
-  - `/wwwroot` – Static assets (CSS, JS, favicons)
-- `/AutoTest` - Project with automated tests, references `AuctioneerStats`
+
+`WoWAHStats.sln` contains four projects with the following responsibilities.
+
+| Project | Responsibility |
+| --- | --- |
+| `AutoTest` | xUnit tests for `Core`, `Importer`, and `WoWAHStats`. |
+| `Core` | Shared application functionality, including statistics calculations, Entity Framework Core classes, and data access. |
+| `Importer` | A `BackgroundService` that periodically imports data from the Battle.net Community API. |
+| `WoWAHStats` | The Blazor web frontend, including OAuth account linking with Battle.net for user access control. |
+
+Organize the web frontend by feature. `WoWAHStats/Components/Layout` contains the shared layout and navigation, `WoWAHStats/Components/Pages` contains routable pages, and `WoWAHStats/Components/Shared` contains reusable UI components. Keep static assets in `WoWAHStats/wwwroot`.
 
 ## 7. Layout Architecture
 
@@ -94,7 +95,7 @@ Apply `MainLayout` to routed pages through the `RouteView` in `Components/Routes
 - Routable pages use the router default through their `@page` directive. A page that needs a different layout can use `@layout` to name it.
 
 ## 8. AI Execution Rules
-- **Step Order:** Steps must be completed sequentially (Step 1 → Step 2 → ... → Step 8). Do not implement Step N+1 features until Step N is complete and `STATE.md` reflects the new state.
+- **Step Order:** Complete [Step 1](STEP1.md), [Step 1.1](STEP1-1.md), [Step 1.2](STEP1-2.md), then [Step 2](STEP2.md) and its follow-ups. Continue in roadmap order through Step 8. Finish each step and record its implementation in `STATE.md` before starting the next one.
 - **Step Location:** All step specifications are in `.ai/STEP*.md` files within the repository root. Read `.ai/STEP[N].md` to understand what that step delivers; do not infer requirements from other sources.
 - **Token Efficiency:** Output complete code only for new files or specific sections being modified. Summarize unchanged code clearly.
 - **State Tracking:** At the end of every step, update `STATE.md` to reflect the CURRENT implementation state (not a template): list actual entities in `AppDbContext`, actual services registered, actual routes defined, and actual config keys used—not placeholders or "to be added" entries.
