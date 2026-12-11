@@ -61,7 +61,10 @@ public sealed class StartupHttpTests : IDisposable
         Assert.Collection(await context.Database.GetAppliedMigrationsAsync(),
             migration => Assert.Equal(BaselineMigration, migration),
             migration => Assert.EndsWith("_AddBattleNetUser", migration),
-            migration => Assert.EndsWith("_AddAuditEvent", migration));
+            migration => Assert.EndsWith("_AddAuditEvent", migration),
+            migration => Assert.EndsWith("_AddBattleNetUserDomains", migration),
+            migration => Assert.EndsWith("_AddAuctionSnapshots", migration),
+            migration => Assert.EndsWith("_AddAuctionImportHistory", migration));
 
         await context.Database.OpenConnectionAsync();
         await using var command = context.Database.GetDbConnection().CreateCommand();
@@ -76,11 +79,14 @@ public sealed class StartupHttpTests : IDisposable
             """;
         await using (var tables = await command.ExecuteReaderAsync())
         {
-            Assert.True(await tables.ReadAsync());
-            Assert.Equal("AuditEvent", tables.GetString(0));
-            Assert.True(await tables.ReadAsync());
-            Assert.Equal("BattleNetUser", tables.GetString(0));
-            Assert.False(await tables.ReadAsync());
+            var names = new List<string>();
+            while (await tables.ReadAsync())
+            {
+                names.Add(tables.GetString(0));
+            }
+
+            Assert.Equal(["AuctionHouseImports", "AuctionHouseIndexEntry", "AuctionHouseIndexes", "AuctionImportCycles", "AuditEvent", "BattleNetUser",
+                "BattleNetUserDomains", "CommodityObservations", "CommoditySnapshots"], names);
         }
 
         await using var restartedApp = new TestWebApp(_storage.FullName, keysInMemory);

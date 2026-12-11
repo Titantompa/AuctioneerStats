@@ -1,0 +1,112 @@
+@page "/import-history"
+@using Core.Data.Entities
+@using WoWAHStats.Services
+@inject AuctionImportHistory History
+
+<PageTitle>Import History | WoW AH Stats</PageTitle>
+
+<h1>Auction house import history</h1>
+<p>Import attempts from the past 30 days. Times are shown in UTC.</p>
+
+@if (_history.Cycles.Count == 0)
+{
+    <p>@(_page == 1 ? "No recorded auction import attempts in the past 30 days." : "No import attempts on this page.")</p>
+}
+else
+{
+    <ol class="cycles" aria-label="Auction import cycles">
+        @foreach (var cycle in _history.Cycles)
+        {
+            <li>
+                <details>
+                    <summary>
+                        <time datetime="@cycle.StartedUtc.ToString("O")">@cycle.StartedUtc.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</time>
+                        <span>@CycleStatus(cycle)</span>
+                    </summary>
+                    @if (cycle.Houses.Count > 0)
+                    {
+                        <div class="table-scroll">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Domain</th>
+                                        <th scope="col">House</th>
+                                        <th scope="col">Result</th>
+                                        <th scope="col">Listings</th>
+                                        <th scope="col">Observations</th>
+                                        <th scope="col">Download</th>
+                                        <th scope="col">Elapsed</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var house in cycle.Houses)
+                                    {
+                                        <tr>
+                                            <td>@house.Region / @house.Ruleset</td>
+                                            <td>@house.HouseName (@house.HouseId)</td>
+                                            <td>@house.Status @HttpStatus(house.HttpStatus)</td>
+                                            <td>@Number(house.ListingsProcessed)</td>
+                                            <td>@Number(house.ObservationsSaved)</td>
+                                            <td>@(house.DownloadBytes is long bytes ? $"{bytes:N0} B" : "—")</td>
+                                            <td>@house.ElapsedMilliseconds.ToString("N0") ms</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else
+                    {
+                        <p>No auction-house requests were recorded for this cycle.</p>
+                    }
+                </details>
+            </li>
+        }
+    </ol>
+}
+
+@if (_page > 1 || _history.HasOlder)
+{
+    <nav class="pagination" aria-label="Import history pages">
+        @if (_page > 1)
+        {
+            <a href="@PageUrl(_page - 1)" rel="prev">Newer</a>
+        }
+        <span>Page @_page</span>
+        @if (_history.HasOlder)
+        {
+            <a href="@PageUrl(_page + 1)" rel="next">Older</a>
+        }
+    </nav>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "page")]
+    public int? Page { get; set; }
+
+    [CascadingParameter]
+    public HttpContext? RequestContext { get; set; }
+
+    private AuctionImportHistory.HistoryPage _history = new([], false);
+    private int _page;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _page = Math.Max(1, Page ?? 1);
+        _history = await History.ReadAsync(_page, RequestContext?.RequestAborted ?? default);
+    }
+
+    private static string CycleStatus(AuctionImportCycle cycle) => cycle.Status switch
+    {
+        AuctionImportCycleStatus.Pending => "Unfinished",
+        AuctionImportCycleStatus.TokenUnavailable => "Token unavailable",
+        AuctionImportCycleStatus.RateLimited => "Rate limited",
+        _ => $"{cycle.Houses.Count(house => house.Status == AuctionHouseImportStatus.Imported)} imported, " +
+             $"{cycle.Houses.Count(house => house.Status == AuctionHouseImportStatus.Unchanged)} unchanged, " +
+             $"{cycle.Houses.Count(house => house.Status == AuctionHouseImportStatus.Failed)} failed"
+    };
+
+    private static string HttpStatus(int? status) => status is null ? "" : $"(HTTP {status})";
+    private static string Number(int? value) => value?.ToString("N0") ?? "—";
+    private static string PageUrl(int page) => page == 1 ? "/import-history" : $"/import-history?page={page}";
+}

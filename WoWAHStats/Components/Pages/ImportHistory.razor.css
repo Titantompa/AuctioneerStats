@@ -1,0 +1,56 @@
+.cycles {
+    list-style: none;
+    padding: 0;
+    border-block-start: 1px solid var(--border);
+}
+
+.cycles > li {
+    border-block-end: 1px solid var(--border);
+    background: var(--bg-card);
+}
+
+.cycles summary {
+    cursor: pointer;
+    padding: .65rem 1rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cycles summary span {
+    margin-inline-start: .75rem;
+}
+
+.cycles p,
+.table-scroll {
+    margin: 0;
+    padding: 0 1rem .75rem;
+}
+
+.table-scroll {
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th,
+td {
+    padding: .4rem .55rem;
+    text-align: left;
+    white-space: nowrap;
+    border-block-start: 1px solid var(--border);
+}
+
+th:nth-child(n+4),
+td:nth-child(n+4) {
+    text-align: right;
+}
+
+.pagination {
+    display: flex;
+    gap: 1rem;
+    align-items: baseline;
+    margin-block: 1rem;
+    font-variant-numeric: tabular-nums;
+}

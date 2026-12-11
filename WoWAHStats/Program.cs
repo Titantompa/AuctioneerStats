@@ -8,6 +8,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using WoWAHStats.Authentication;
 using WoWAHStats.Components;
+using WoWAHStats.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSystemd();
@@ -40,14 +41,15 @@ builder.Services.AddOptions<BattleNetImporterOptions>()
         options.ClientId = credentials?.ClientId;
         options.ClientSecret = credentials?.ClientSecret;
     });
-builder.Services.AddHttpClient(BattleNetConnectivityWorker.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
+builder.Services.AddHttpClient(BattleNetAuctionWorker.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
     {
         AllowAutoRedirect = false,
         UseCookies = false
     })
     .RemoveAllLoggers();
-builder.Services.AddHostedService<BattleNetConnectivityWorker>();
+builder.Services.AddHostedService<BattleNetAuctionWorker>();
+builder.Services.AddScoped<AuctionImportHistory>();
 
 var app = builder.Build();
 

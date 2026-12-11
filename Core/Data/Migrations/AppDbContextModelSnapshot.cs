@@ -17,6 +17,118 @@ namespace Core.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.12");
 
+            modelBuilder.Entity("Core.Data.Entities.AuctionHouseImport", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("CycleId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("DownloadBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("ElapsedMilliseconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("HouseId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("HouseName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("HttpStatus")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("ListingsProcessed")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("ObservationsSaved")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Region")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Ruleset")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CycleId");
+
+                    b.ToTable("AuctionHouseImports");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.AuctionHouseIndex", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("DownloadedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Region")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Ruleset")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DownloadedUtc");
+
+                    b.HasIndex("Region", "Ruleset", "DownloadedUtc");
+
+                    b.ToTable("AuctionHouseIndexes");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.AuctionHouseIndexEntry", b =>
+                {
+                    b.Property<long>("IndexId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("HouseId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("IndexId", "HouseId");
+
+                    b.ToTable("AuctionHouseIndexEntry");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.AuctionImportCycle", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("FinishedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("StartedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StartedUtc", "Id");
+
+                    b.ToTable("AuctionImportCycles");
+                });
+
             modelBuilder.Entity("Core.Data.Entities.AuditEvent", b =>
                 {
                     b.Property<long>("Id")
@@ -47,6 +159,132 @@ namespace Core.Data.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("BattleNetUser", (string)null);
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetUserDomain", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Region")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Ruleset")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("UserId", "Region", "Ruleset");
+
+                    b.HasIndex("Region", "Ruleset");
+
+                    b.ToTable("BattleNetUserDomains", (string)null);
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.CommodityObservation", b =>
+                {
+                    b.Property<long>("SnapshotId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("UnitPriceCopper")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Quantity")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("SnapshotId", "ItemId", "UnitPriceCopper");
+
+                    b.ToTable("CommodityObservations");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.CommoditySnapshot", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("DownloadedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ETag")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("HouseId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("HouseName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Region")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Ruleset")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("UpstreamSnapshotUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DownloadedUtc");
+
+                    b.HasIndex("Region", "HouseId", "DownloadedUtc");
+
+                    b.ToTable("CommoditySnapshots");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.AuctionHouseImport", b =>
+                {
+                    b.HasOne("Core.Data.Entities.AuctionImportCycle", null)
+                        .WithMany("Houses")
+                        .HasForeignKey("CycleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.AuctionHouseIndexEntry", b =>
+                {
+                    b.HasOne("Core.Data.Entities.AuctionHouseIndex", null)
+                        .WithMany("Houses")
+                        .HasForeignKey("IndexId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetUserDomain", b =>
+                {
+                    b.HasOne("Core.Data.Entities.BattleNetUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.CommodityObservation", b =>
+                {
+                    b.HasOne("Core.Data.Entities.CommoditySnapshot", null)
+                        .WithMany("Observations")
+                        .HasForeignKey("SnapshotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.AuctionHouseIndex", b =>
+                {
+                    b.Navigation("Houses");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.AuctionImportCycle", b =>
+                {
+                    b.Navigation("Houses");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.CommoditySnapshot", b =>
+                {
+                    b.Navigation("Observations");
                 });
 #pragma warning restore 612, 618
         }

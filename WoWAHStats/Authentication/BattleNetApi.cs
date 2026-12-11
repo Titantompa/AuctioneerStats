@@ -22,6 +22,15 @@ internal enum GuildCheck
     Unavailable
 }
 
+internal readonly record struct GuildDomain(string Region, int Ruleset);
+
+internal sealed record GuildVerification(HashSet<GuildDomain> Matches, HashSet<GuildDomain> Unresolved, bool TokenRejected = false)
+{
+    public GuildCheck Result => Matches.Count > 0 ? GuildCheck.Member
+        : TokenRejected ? GuildCheck.TokenRejected
+        : Unresolved.Count > 0 ? GuildCheck.Unavailable : GuildCheck.NotMember;
+}
+
 internal sealed class BattleNetApi(IHttpClientFactory clients, IOptions<BattleNetSettings> settings)
 {
     public const string ClientName = "BattleNet";
@@ -33,10 +42,12 @@ internal sealed class BattleNetApi(IHttpClientFactory clients, IOptions<BattleNe
         return user?.Subject;
     }
 
-    public async Task<GuildCheck> CheckGuildsAsync(string token, CancellationToken cancellationToken)
+    public async Task<GuildVerification> VerifyGuildsAsync(string token, CancellationToken cancellationToken)
     {
         using var client = clients.CreateClient(ClientName);
-        var unavailable = false;
+        var matches = new HashSet<GuildDomain>();
+        var unresolved = new HashSet<GuildDomain>();
+        var tokenRejected = false;
         foreach (var region in settings.Value.AllowedGuilds.GroupBy(guild => guild.Region))
         {
             var origin = $"https://{region.Key}.api.blizzard.com";
@@ -46,21 +57,21 @@ internal sealed class BattleNetApi(IHttpClientFactory clients, IOptions<BattleNe
             {
                 var account = await GetAsync<AccountProfile>(
                     client, $"{origin}/profile/user/wow{profileNamespace}", token, cancellationToken);
-                if (account is null)
+                if (account?.Accounts is null)
                 {
-                    unavailable = true;
-                    continue;
+                    throw new BattleNetRequestException(GuildCheck.Unavailable);
                 }
 
-                characterIds = (account.Accounts ?? [])
+                characterIds = account.Accounts
                     .SelectMany(account => account?.Characters ?? [])
                     .Select(character => character?.Id ?? 0)
                     .Where(id => id > 0)
                     .ToHashSet();
             }
-            catch (BattleNetRequestException error) when (error.Result == GuildCheck.Unavailable)
+            catch (BattleNetRequestException error)
             {
-                unavailable = true;
+                tokenRejected |= error.Result == GuildCheck.TokenRejected;
+                unresolved.UnionWith(region.Select(guild => new GuildDomain(region.Key, guild.RulesetId)));
                 continue;
             }
 
@@ -71,6 +82,12 @@ internal sealed class BattleNetApi(IHttpClientFactory clients, IOptions<BattleNe
 
             foreach (var allowed in region)
             {
+                var domain = new GuildDomain(region.Key, allowed.RulesetId);
+                if (matches.Contains(domain))
+                {
+                    continue;
+                }
+
                 try
                 {
                     var path = $"{origin}/data/wow/guild/{Uri.EscapeDataString(allowed.Slug)}";
@@ -82,7 +99,7 @@ internal sealed class BattleNetApi(IHttpClientFactory clients, IOptions<BattleNe
 
                     if (guild.Ruleset is null || guild.Ruleset.Id <= 0 || guild.Id <= 0)
                     {
-                        unavailable = true;
+                        unresolved.Add(domain);
                         continue;
                     }
 
@@ -95,23 +112,25 @@ internal sealed class BattleNetApi(IHttpClientFactory clients, IOptions<BattleNe
                         client, $"{path}/roster{profileNamespace}", token, cancellationToken);
                     if (roster?.Guild?.Id != guild.Id || roster.Guild.Slug != allowed.Slug || roster.Members is null)
                     {
-                        unavailable = true;
+                        unresolved.Add(domain);
                         continue;
                     }
 
                     if (roster.Members.Any(member => member?.Character is { } character && characterIds.Contains(character.Id)))
                     {
-                        return GuildCheck.Member;
+                        matches.Add(domain);
+                        unresolved.Remove(domain);
                     }
                 }
-                catch (BattleNetRequestException error) when (error.Result == GuildCheck.Unavailable)
+                catch (BattleNetRequestException error)
                 {
-                    unavailable = true;
+                    tokenRejected |= error.Result == GuildCheck.TokenRejected;
+                    unresolved.Add(domain);
                 }
             }
         }
 
-        return unavailable ? GuildCheck.Unavailable : GuildCheck.NotMember;
+        return new GuildVerification(matches, unresolved, tokenRejected);
     }
 
     private static async Task<T?> GetAsync<T>(

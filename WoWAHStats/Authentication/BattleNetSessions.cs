@@ -9,7 +9,7 @@ internal enum SessionAccess
     Unavailable
 }
 
-internal sealed class BattleNetSessions(BattleNetApi api, TimeProvider clock) : IDisposable
+internal sealed class BattleNetSessions(BattleNetApi api, BattleNetAccounts accounts, TimeProvider clock) : IDisposable
 {
     public const string SessionClaim = "wowahstats:session";
     private static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(15);
@@ -126,7 +126,9 @@ internal sealed class BattleNetSessions(BattleNetApi api, TimeProvider clock) : 
         try
         {
             // Only session revocation can cancel the shared check.
-            result = await api.CheckGuildsAsync(session.Token, session.RevocationToken);
+            var verification = await api.VerifyGuildsAsync(session.Token, session.RevocationToken);
+            await accounts.UpdateDomainsAsync(session.UserId, verification, session.RevocationToken);
+            result = verification.Result;
         }
         catch (BattleNetRequestException error)
         {

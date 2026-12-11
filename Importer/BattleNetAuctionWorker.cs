@@ -1,0 +1,338 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Core.Data;
+using Core.Data.Entities;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Importer;
+
+public sealed class BattleNetImporterOptions
+{
+    public string? ClientId { get; set; }
+    public string? ClientSecret { get; set; }
+}
+
+public sealed class BattleNetAuctionWorker(
+    IHttpClientFactory clients,
+    IOptions<BattleNetImporterOptions> options,
+    IDbContextFactory<AppDbContext> contexts,
+    TimeProvider clock,
+    ILogger<BattleNetAuctionWorker> logger) : BackgroundService
+{
+    public const string ClientName = "BattleNetImporter";
+    private const string TokenEndpoint = "https://oauth.battle.net/token";
+    private static readonly TimeSpan Interval = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan Retention = TimeSpan.FromDays(30);
+    private DateTimeOffset _retryAfterUtc;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(Interval, clock);
+        do
+        {
+            try
+            {
+                await ImportAsync(stoppingToken);
+            }
+            catch (Exception error) when (error is DbUpdateException or SqliteException)
+            {
+                logger.LogError(error, "The auction import cycle could not complete its SQLite operations.");
+            }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    private async Task ImportAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+        var domains = await db.BattleNetUserDomains.Select(domain => new { domain.Region, domain.Ruleset })
+            .Distinct().OrderBy(domain => domain.Region).ThenBy(domain => domain.Ruleset).ToListAsync(cancellationToken);
+        if (domains.Count == 0 || clock.GetUtcNow() < _retryAfterUtc)
+        {
+            return;
+        }
+
+        var cycle = new AuctionImportCycle { StartedUtc = clock.GetUtcNow().UtcDateTime };
+        db.AuctionImportCycles.Add(cycle);
+        await db.SaveChangesAsync(cancellationToken);
+        using var client = clients.CreateClient(ClientName);
+        var token = await GetTokenAsync(client, cancellationToken);
+        if (token is null)
+        {
+            var status = clock.GetUtcNow() < _retryAfterUtc
+                ? AuctionImportCycleStatus.RateLimited
+                : AuctionImportCycleStatus.TokenUnavailable;
+            await FinishCycleAsync(db, cycle, status, cancellationToken);
+            return;
+        }
+
+        client.DefaultRequestHeaders.Authorization = token;
+        try
+        {
+            var indexes = new List<AuctionHouseIndex>();
+            foreach (var domain in domains)
+            {
+                var index = await GetIndexAsync(db, client, domain.Region, domain.Ruleset, cancellationToken);
+                if (index is not null)
+                {
+                    indexes.Add(index);
+                }
+
+                if (clock.GetUtcNow() < _retryAfterUtc)
+                {
+                    await FinishCycleAsync(db, cycle, AuctionImportCycleStatus.RateLimited, cancellationToken);
+                    return;
+                }
+            }
+
+            var fetchedHouses = new HashSet<(string Region, int HouseId)>();
+            foreach (var index in indexes)
+            {
+                foreach (var house in BattleNetAuctions.SelectHouses(index))
+                {
+                    if (index.DownloadedUtc > clock.GetUtcNow().UtcDateTime - Retention
+                        && fetchedHouses.Add((index.Region, house.Id)))
+                    {
+                        var attempt = new AuctionHouseImport
+                        {
+                            CycleId = cycle.Id,
+                            Region = index.Region,
+                            Ruleset = index.Ruleset,
+                            HouseId = house.Id,
+                            HouseName = house.Name
+                        };
+                        await ImportHouseAsync(db, client, attempt, cancellationToken);
+                    }
+
+                    if (clock.GetUtcNow() < _retryAfterUtc)
+                    {
+                        await FinishCycleAsync(db, cycle, AuctionImportCycleStatus.RateLimited, cancellationToken);
+                        return;
+                    }
+                }
+            }
+
+            await FinishCycleAsync(db, cycle, AuctionImportCycleStatus.Completed, cancellationToken);
+        }
+        finally
+        {
+            client.DefaultRequestHeaders.Authorization = null;
+            await AuditAsync("Discarded Battle.net token material locally.", cancellationToken);
+        }
+    }
+
+    private async Task FinishCycleAsync(
+        AppDbContext db, AuctionImportCycle cycle, AuctionImportCycleStatus status, CancellationToken cancellationToken)
+    {
+        db.Attach(cycle);
+        cycle.Status = status;
+        cycle.FinishedUtc = clock.GetUtcNow().UtcDateTime;
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<AuthenticationHeaderValue?> GetTokenAsync(HttpClient client, CancellationToken cancellationToken)
+    {
+        var credentials = options.Value;
+        if (credentials.ClientId is null || credentials.ClientSecret is null)
+        {
+            await AuditAsync("Battle.net token acquisition failed because OAuth credentials are missing.", cancellationToken);
+            return null;
+        }
+
+        await AuditAsync("Requesting a Battle.net application access token.", cancellationToken);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, TokenEndpoint);
+            var credentialsBytes = Encoding.UTF8.GetBytes($"{credentials.ClientId}:{credentials.ClientSecret}");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(credentialsBytes));
+            request.Content = new FormUrlEncodedContent([new("grant_type", "client_credentials")]);
+            using var response = await SendAsync(client, request, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            var accessToken = (await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken))?.AccessToken;
+
+            if (string.IsNullOrWhiteSpace(accessToken))
+            {
+                await AuditAsync("Battle.net token acquisition failed. The response contained no access token.", cancellationToken);
+                return null;
+            }
+
+            var authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            await AuditAsync("Obtained a Battle.net application access token.", cancellationToken);
+            return authorization;
+        }
+        catch (Exception error) when (IsDownloadFailure(error, cancellationToken))
+        {
+            await AuditAsync($"Battle.net token acquisition failed{FailureSuffix(error)}.", cancellationToken);
+            return null;
+        }
+    }
+
+    private async Task<AuctionHouseIndex?> GetIndexAsync(
+        AppDbContext db, HttpClient client, string region, int ruleset, CancellationToken cancellationToken)
+    {
+        var saved = await db.AuctionHouseIndexes.AsNoTracking().Include(index => index.Houses)
+            .Where(index => index.Region == region && index.Ruleset == ruleset)
+            .OrderByDescending(index => index.DownloadedUtc).ThenByDescending(index => index.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (saved is not null && saved.DownloadedUtc > clock.GetUtcNow().UtcDateTime.AddDays(-1))
+        {
+            return saved;
+        }
+
+        var target = $"{region}/{ruleset}";
+        try
+        {
+            using var request = CreateRequest(region, ruleset, "");
+            using var response = await SendAsync(client, request, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            var downloadedUtc = clock.GetUtcNow().UtcDateTime;
+            var index = new AuctionHouseIndex
+            {
+                Region = region,
+                Ruleset = ruleset,
+                DownloadedUtc = downloadedUtc,
+                Houses = await BattleNetAuctions.ReadIndexAsync(response.Content, cancellationToken)
+            };
+            db.AuctionHouseIndexes.Add(index);
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            await AuditAsync($"Downloaded the Battle.net auction-house index for {target} ({index.Houses.Count} houses).", cancellationToken);
+            return index;
+        }
+        catch (Exception error) when (IsDownloadFailure(error, cancellationToken))
+        {
+            if (saved is not null && saved.DownloadedUtc > clock.GetUtcNow().UtcDateTime - Retention)
+            {
+                await AuditAsync($"Auction-house index download for {target} failed{FailureSuffix(error)}. Using the saved index.", cancellationToken);
+                return saved;
+            }
+
+            await AuditAsync($"Auction-house index download for {target} failed{FailureSuffix(error)}. No eligible index is available.", cancellationToken);
+            return null;
+        }
+    }
+
+    private async Task ImportHouseAsync(
+        AppDbContext db, HttpClient client, AuctionHouseImport attempt, CancellationToken cancellationToken)
+    {
+        var (region, ruleset, houseId) = (attempt.Region, attempt.Ruleset, attempt.HouseId);
+        var target = $"{region}/{ruleset}/{houseId}";
+        var started = clock.GetTimestamp();
+        var cutoff = clock.GetUtcNow().UtcDateTime - Retention;
+        var latest = await db.CommoditySnapshots.AsNoTracking()
+            .Where(snapshot => snapshot.Region == region && snapshot.HouseId == houseId && snapshot.Ruleset == ruleset
+                && snapshot.DownloadedUtc > cutoff)
+            .OrderByDescending(snapshot => snapshot.DownloadedUtc).ThenByDescending(snapshot => snapshot.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        string message;
+        try
+        {
+            using var request = CreateRequest(region, ruleset, $"{houseId}/commodities");
+            if (EntityTagHeaderValue.TryParse(latest?.ETag, out var etag))
+            {
+                request.Headers.IfNoneMatch.Add(etag);
+            }
+            request.Headers.IfModifiedSince = latest?.UpstreamSnapshotUtc;
+            var hasValidator = request.Headers.IfNoneMatch.Count > 0 || request.Headers.IfModifiedSince.HasValue;
+
+            using var response = await SendAsync(client, request, cancellationToken);
+            attempt.HttpStatus = (int)response.StatusCode;
+            attempt.DownloadBytes = response.StatusCode == HttpStatusCode.NotModified
+                ? 0
+                : (await response.Content.ReadAsStreamAsync(cancellationToken)).Length;
+            if (response.StatusCode == HttpStatusCode.NotModified && hasValidator)
+            {
+                attempt.Status = AuctionHouseImportStatus.Unchanged;
+                attempt.ListingsProcessed = 0;
+                attempt.ObservationsSaved = 0;
+                message = $"Battle.net commodities for {target} were unchanged.";
+            }
+            else
+            {
+                response.EnsureSuccessStatusCode();
+                var downloadedUtc = clock.GetUtcNow().UtcDateTime;
+                var (listingCount, observations) = await BattleNetAuctions.ReadObservationsAsync(
+                    response.Content, request.RequestUri!, cancellationToken);
+                db.CommoditySnapshots.Add(new CommoditySnapshot
+                {
+                    Region = region,
+                    Ruleset = ruleset,
+                    HouseId = houseId,
+                    HouseName = attempt.HouseName,
+                    DownloadedUtc = downloadedUtc,
+                    UpstreamSnapshotUtc = response.Content.Headers.LastModified?.UtcDateTime,
+                    ETag = response.Headers.ETag?.ToString(),
+                    Observations = observations
+                });
+                attempt.Status = AuctionHouseImportStatus.Imported;
+                attempt.ListingsProcessed = listingCount;
+                attempt.ObservationsSaved = observations.Count;
+                message = $"Imported Battle.net commodities for {target} ({observations.Count} observations).";
+            }
+        }
+        catch (Exception error) when (IsDownloadFailure(error, cancellationToken))
+        {
+            attempt.Status = AuctionHouseImportStatus.Failed;
+            attempt.ObservationsSaved = 0;
+            message = $"Battle.net commodity download for {target} failed{FailureSuffix(error)}.";
+        }
+
+        attempt.ElapsedMilliseconds = (long)clock.GetElapsedTime(started).TotalMilliseconds;
+        db.AuctionHouseImports.Add(attempt);
+        await db.SaveChangesAsync(cancellationToken);
+        db.ChangeTracker.Clear();
+        await AuditAsync(message, cancellationToken);
+    }
+
+    private static HttpRequestMessage CreateRequest(string region, int ruleset, string suffix) =>
+        new(HttpMethod.Get, $"https://{region}.api.blizzard.com/data/wow/ruleset/{ruleset}/auctions/{suffix}?namespace=dynamic-forever-{region}");
+
+    private async Task<HttpResponseMessage> SendAsync(
+        HttpClient client, HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var response = await client.SendAsync(request, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.TooManyRequests
+            || response.StatusCode == HttpStatusCode.ServiceUnavailable && response.Headers.RetryAfter is not null)
+        {
+            var now = clock.GetUtcNow();
+            var retryAfter = response.Headers.RetryAfter;
+            _retryAfterUtc = retryAfter?.Date ?? now.Add(retryAfter?.Delta ?? Interval);
+        }
+
+        return response;
+    }
+
+    private static bool IsDownloadFailure(Exception error, CancellationToken cancellationToken) =>
+        error is HttpRequestException or JsonException or FormatException or OverflowException
+        || error is OperationCanceledException && !cancellationToken.IsCancellationRequested;
+
+    private static string FailureSuffix(Exception error) => error switch
+    {
+        HttpRequestException { StatusCode: { } status } => $" (HTTP {(int)status})",
+        JsonException or OverflowException => " (malformed response)",
+        OperationCanceledException => " (timeout)",
+        _ => ""
+    };
+
+    private async Task AuditAsync(string message, CancellationToken cancellationToken)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        context.AuditEvents.Add(new AuditEvent
+        {
+            TimestampUtc = clock.GetUtcNow(),
+            Origin = "Importer",
+            Message = message
+        });
+        await context.SaveChangesAsync(cancellationToken);
+    }
+
+    private sealed record TokenResponse([property: JsonPropertyName("access_token")] string? AccessToken);
+}

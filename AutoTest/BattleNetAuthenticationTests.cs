@@ -56,7 +56,7 @@ public sealed class BattleNetAuthenticationTests : IDisposable
     }
 
     [Fact]
-    public async Task CallbackStoresOnlyTheDerivedAccountAndExpiresTheSessionWithTheToken()
+    public async Task CallbackStoresTheDerivedAccountAndVerifiedDomainAndExpiresTheSessionWithTheToken()
     {
         await using var app = new AuthTestApp(_storage.FullName) { Provider = { LifetimeSeconds = 120 } };
         using var client = app.CreateHttpsClient();
@@ -79,8 +79,10 @@ public sealed class BattleNetAuthenticationTests : IDisposable
         var expectedId = Convert.ToHexString(HMACSHA256.HashData(
             Encoding.UTF8.GetBytes(HashSecret), Encoding.UTF8.GetBytes(Subject)));
         Assert.Equal([expectedId], await ReadUsersAsync(app));
+        Assert.Equal([("eu", 15)], await ReadDomainsAsync(app));
         Assert.Contains("Tracked Items", await client.GetStringAsync("/"));
         Assert.Contains("We store a pseudonymous key", await client.GetStringAsync("/privacy"));
+        Assert.Contains("region and ruleset of each verified guild match", await client.GetStringAsync("/privacy"));
         Assert.Contains("Delete my account", await client.GetStringAsync("/account"));
 
         app.Clock.Advance(TimeSpan.FromSeconds(120));
@@ -88,6 +90,38 @@ public sealed class BattleNetAuthenticationTests : IDisposable
         AssertRedirect(expired, "/sign-in");
         Assert.Null(app.Services.GetRequiredService<BattleNetSessions>().GetUserId(sessionClaim.Value));
         Assert.Equal(1, app.Provider.ProfileRequests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task RechecksRemoveDisprovedDomainsKeepUnresolvedDomainsAndCascadeOnAccountDeletion(HttpStatusCode failure)
+    {
+        await using var app = new AuthTestApp(_storage.FullName, includeMoreGuilds: true);
+        using var client = app.CreateHttpsClient();
+
+        using var callback = await SignInAsync(client);
+        AssertRedirect(callback, "/");
+        Assert.Equal([("eu", 2), ("eu", 15)], await ReadDomainsAsync(app));
+        Assert.Equal(1, app.Provider.ProfileRequests);
+
+        app.Provider.NormalRosterStatus = failure;
+        using var laterSignIn = await SignInAsync(client);
+        AssertRedirect(laterSignIn, "/");
+        Assert.Equal([("eu", 2), ("eu", 15)], await ReadDomainsAsync(app));
+
+        app.Clock.Advance(TimeSpan.FromMinutes(15));
+        app.Provider.IsMember = false;
+        app.Provider.NormalRosterStatus = HttpStatusCode.ServiceUnavailable;
+        using var unavailable = await client.GetAsync("/");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+        Assert.Equal([("eu", 2)], await ReadDomainsAsync(app));
+
+        app.Provider.NormalRosterStatus = HttpStatusCode.OK;
+        Assert.Contains("Tracked Items", await client.GetStringAsync("/"));
+        using var deleted = await PostAccountFormAsync(client, "/account/delete");
+        AssertRedirect(deleted, "/sign-in?deleted=true");
+        Assert.Empty(await ReadDomainsAsync(app));
     }
 
     [Fact]
@@ -419,6 +453,15 @@ public sealed class BattleNetAuthenticationTests : IDisposable
         return await db.BattleNetUsers.Select(user => user.Id).ToArrayAsync();
     }
 
+    private static async Task<(string Region, int Ruleset)[]> ReadDomainsAsync(TestWebApp app)
+    {
+        var factory = app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var db = await factory.CreateDbContextAsync();
+        var domains = await db.BattleNetUserDomains.OrderBy(domain => domain.Region)
+            .ThenBy(domain => domain.Ruleset).ToListAsync();
+        return domains.Select(domain => (domain.Region, domain.Ruleset)).ToArray();
+    }
+
     private static void AssertRedirect(HttpResponseMessage response, string path)
     {
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
@@ -428,7 +471,8 @@ public sealed class BattleNetAuthenticationTests : IDisposable
     public void Dispose() => _storage.Delete(recursive: true);
 
     private sealed class AuthTestApp(
-        string dataDirectory, string environment = "Production", bool usePrefixedCredentials = false) : TestWebApp(dataDirectory)
+        string dataDirectory, string environment = "Production", bool usePrefixedCredentials = false,
+        bool includeMoreGuilds = false) : TestWebApp(dataDirectory)
     {
         private readonly SqliteConnection _keepAlive = new(TestDbContextFactory.CreateConnectionString());
         public TestClock Clock { get; } = new();
@@ -437,13 +481,23 @@ public sealed class BattleNetAuthenticationTests : IDisposable
         protected override IHost CreateHost(IHostBuilder builder)
         {
             _keepAlive.Open();
-            builder.ConfigureHostConfiguration(configuration =>
-                configuration.AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    [usePrefixedCredentials ? "BattleNet:ClientId" : "ClientID"] = "synthetic-client",
-                    [usePrefixedCredentials ? "BattleNet:ClientSecret" : "ClientSecret"] = "synthetic-client-secret",
-                    ["BattleNet:UserIdHashSecret"] = HashSecret
-                }));
+            var settings = new Dictionary<string, string?>
+            {
+                [usePrefixedCredentials ? "BattleNet:ClientId" : "ClientID"] = "synthetic-client",
+                [usePrefixedCredentials ? "BattleNet:ClientSecret" : "ClientSecret"] = "synthetic-client-secret",
+                ["BattleNet:UserIdHashSecret"] = HashSecret
+            };
+            if (includeMoreGuilds)
+            {
+                settings["BattleNet:AllowedGuilds:1:Region"] = " EU ";
+                settings["BattleNet:AllowedGuilds:1:RulesetId"] = "15";
+                settings["BattleNet:AllowedGuilds:1:Slug"] = "another-rp-guild";
+                settings["BattleNet:AllowedGuilds:2:Region"] = "EU";
+                settings["BattleNet:AllowedGuilds:2:RulesetId"] = "2";
+                settings["BattleNet:AllowedGuilds:2:Slug"] = "normal-guild";
+            }
+
+            builder.ConfigureHostConfiguration(configuration => configuration.AddInMemoryCollection(settings));
             return base.CreateHost(builder);
         }
 
@@ -486,6 +540,7 @@ public sealed class BattleNetAuthenticationTests : IDisposable
         public bool IsMember { get; set; } = true;
         public int Ruleset { get; set; } = 15;
         public HttpStatusCode ProfileStatus { get; set; } = HttpStatusCode.OK;
+        public HttpStatusCode NormalRosterStatus { get; set; } = HttpStatusCode.OK;
         public Func<CancellationToken, Task>? OnProfile { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -536,6 +591,24 @@ public sealed class BattleNetAuthenticationTests : IDisposable
                         guild = new { id = 100, slug = "moonglade-tea-co" },
                         members = new[] { new { character = new { id = IsMember ? 42 : 43 } } }
                     });
+                case "/data/wow/guild/another-rp-guild":
+                    return Json(new { id = 101, slug = "another-rp-guild", ruleset = new { id = 15 } });
+                case "/data/wow/guild/another-rp-guild/roster":
+                    return Json(new
+                    {
+                        guild = new { id = 101, slug = "another-rp-guild" },
+                        members = new[] { new { character = new { id = IsMember ? 42 : 43 } } }
+                    });
+                case "/data/wow/guild/normal-guild":
+                    return Json(new { id = 102, slug = "normal-guild", ruleset = new { id = 2 } });
+                case "/data/wow/guild/normal-guild/roster":
+                    return NormalRosterStatus == HttpStatusCode.OK
+                        ? Json(new
+                        {
+                            guild = new { id = 102, slug = "normal-guild" },
+                            members = new[] { new { character = new { id = 42 } } }
+                        })
+                        : new HttpResponseMessage(NormalRosterStatus);
                 default:
                     throw new InvalidOperationException($"Unexpected Battle.net request to {uri.AbsolutePath}");
             }

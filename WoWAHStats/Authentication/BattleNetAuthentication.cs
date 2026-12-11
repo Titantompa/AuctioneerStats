@@ -26,7 +26,9 @@ internal static class BattleNetAuthentication
             ? CookieSecurePolicy.SameAsRequest
             : CookieSecurePolicy.Always;
 
-        services.AddOptions<BattleNetSettings>().BindConfiguration("BattleNet");
+        services.AddOptions<BattleNetSettings>().BindConfiguration("BattleNet")
+            .PostConfigure(settings => settings.AllowedGuilds = settings.AllowedGuilds
+                .Select(guild => guild with { Region = guild.Region?.Trim().ToLowerInvariant() ?? "" }).ToArray());
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<BattleNetApi>();
         services.AddSingleton<BattleNetSessions>();
@@ -118,14 +120,14 @@ internal static class BattleNetAuthentication
             return Results.Redirect(SignInPath);
         }).AllowAnonymous();
 
-        app.MapPost("/account/delete", async (HttpContext http, IAntiforgery antiforgery, BattleNetAccounts accounts) =>
+        app.MapPost("/account/delete", async (HttpContext http, IAntiforgery antiforgery, BattleNetAccounts accounts, BattleNetSessions sessions) =>
         {
             if (!await antiforgery.IsRequestValidAsync(http))
             {
                 return Results.BadRequest();
             }
 
-            await accounts.DeleteAsync(BattleNetSessions.GetId(http.User), http.RequestAborted);
+            await accounts.DeleteAsync(sessions, BattleNetSessions.GetId(http.User), http.RequestAborted);
             await http.SignOutAsync(CookieScheme);
             return Results.Redirect($"{SignInPath}?deleted=true");
         });

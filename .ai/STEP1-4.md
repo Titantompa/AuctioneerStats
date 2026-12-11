@@ -38,12 +38,18 @@ The reported Forever ruleset IDs are PVP (`1`), Normal (`2`), RP (`3`), Hardcore
 - Each index download and commodity snapshot expires 30 days after its UTC download timestamp. New snapshots, unchanged responses, and changes to import targets leave earlier snapshots on their original expiry schedule. [Step 1.6](STEP1-6.md) removes expired data and data that would expire before the next hourly run.
 - Add an in-place EF Core migration in `Core`.
 
+## Import history
+
+- Record import cycles and per-house attempts in dedicated tables. Capture the region, ruleset, house, outcome, HTTP status, listings processed, observations saved, downloaded bytes, and elapsed processing time. Keep `AuditEvent` as a text log.
+- Add a protected `/import-history` page linked from the main menu. Show the last 30 days of cycles newest first, 50 per page, with expandable per-house results. Start recording structured history with the new migration.
+
 ## Acceptance
 
 - With simulated Battle.net responses and migrated SQLite, verify index discovery before the first commodity request for a new domain, daily index refresh, fallback to a saved index younger than 30 days on refresh failure, and skipping imports when the saved index is expired or missing.
 - Verify that the house mapping selects the requested ruleset's houses, that repeated appearances of the same regional house cause one fetch per cycle, and that the commodity job runs every 30 minutes.
 - Verify that two observations of the same item and unit price at different snapshot times are stored independently and that an empty snapshot is distinguishable from a failed fetch.
 - During implementation, verify the live index and commodities response shapes, shared-house behavior, and available HTTP validators.
+- Verify that the history page requires sign-in, paginates cycles, excludes cycles older than 30 days, and shows persisted house metrics.
 
 ## Scope boundary
 

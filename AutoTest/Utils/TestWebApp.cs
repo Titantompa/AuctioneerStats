@@ -37,7 +37,8 @@ internal class TestWebApp(string dataDirectory, InMemoryKeyRepository? keyReposi
         var now = clock.GetUtcNow();
         var expiresAt = now.AddHours(1);
         var accounts = Services.GetRequiredService<BattleNetAccounts>();
-        var sessionId = await accounts.SignInAsync("synthetic-user", "synthetic-token", expiresAt, now, default);
+        var sessions = Services.GetRequiredService<BattleNetSessions>();
+        var sessionId = await accounts.SignInAsync(sessions, "synthetic-user", "synthetic-token", expiresAt, now, new([], []), default);
         var options = Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
             .Get(BattleNetAuthentication.CookieScheme);
         var identity = new ClaimsIdentity([new Claim(BattleNetSessions.SessionClaim, sessionId!)],
@@ -71,7 +72,7 @@ internal class TestWebApp(string dataDirectory, InMemoryKeyRepository? keyReposi
             services.PostConfigure<KeyManagementOptions>(options => options.XmlRepository = _keys);
             if (!runImporter)
             {
-                var importer = services.Single(service => service.ImplementationType == typeof(BattleNetConnectivityWorker));
+                var importer = services.Single(service => service.ImplementationType == typeof(BattleNetAuctionWorker));
                 services.Remove(importer);
             }
         });

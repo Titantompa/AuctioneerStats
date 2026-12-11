@@ -73,14 +73,15 @@ internal sealed class BattleNetOAuthHandler(
 
         var userId = Convert.ToHexString(HMACSHA256.HashData(
             Encoding.UTF8.GetBytes(settings.Value.UserIdHashSecret), Encoding.UTF8.GetBytes(subject)));
-        var guildCheck = await api.CheckGuildsAsync(token, cancellationToken);
-        if (guildCheck != GuildCheck.Member)
+        var verification = await api.VerifyGuildsAsync(token, cancellationToken);
+        if (verification.Result != GuildCheck.Member)
         {
-            throw new BattleNetRequestException(guildCheck);
+            await accounts.UpdateDomainsAsync(userId, verification, cancellationToken);
+            throw new BattleNetRequestException(verification.Result);
         }
 
         var sessionId = await accounts.SignInAsync(
-            userId, token, properties.ExpiresUtc!.Value, TimeProvider.GetUtcNow(), cancellationToken);
+            sessions, userId, token, properties.ExpiresUtc!.Value, TimeProvider.GetUtcNow(), verification, cancellationToken);
         if (sessionId is null)
         {
             throw new BattleNetRequestException(GuildCheck.TokenRejected);
