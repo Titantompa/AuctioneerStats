@@ -11,6 +11,7 @@
 
 - `Storage:DataDirectory` uses `./data` relative to the app content root in development and `/var/lib/wowahstats` in production. Holds `wowahstats.db` and Data Protection keys in `keys/`.
 - `BattleNet:AllowedGuilds` configures EU ruleset `15` guild `moonglade-tea-co`. No runtime consumer yet.
+- `BattleNet:UserIdHashSecret` is declared in both web app appsettings files. No runtime consumer yet.
 
 ## 3. Database Schema
 
