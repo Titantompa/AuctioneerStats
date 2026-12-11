@@ -16,8 +16,9 @@ public sealed class ItemDatabaseImportService(
     ILogger<ItemDatabaseImportService> logger) : IDisposable
 {
     private const string CatalogUrl = "https://gblaku.github.io/wow-forever-kb/api/items.csv";
-    private const string InsertItemsSql = """INSERT INTO "ItemData" ("ItemId", "Name", "Class", "SubClass") VALUES""";
-    private static readonly string[] RequiredColumns = ["id", "name", "item_class", "subclass"];
+    private const string InsertItemsSql =
+        """INSERT INTO "ItemData" ("ItemId", "Name", "Class", "SubClass", "ItemLevel", "Quality") VALUES""";
+    private static readonly string[] RequiredColumns = ["id", "name", "item_class", "subclass", "item_level", "quality"];
     private readonly SemaphoreSlim importGate = new(1, 1);
 
     public async Task<ItemDatabaseImportResult> ImportAsync(CancellationToken cancellationToken = default)
@@ -74,8 +75,8 @@ public sealed class ItemDatabaseImportService(
             var deleteStarted = Stopwatch.GetTimestamp();
             await context.ItemData.ExecuteDeleteAsync(cancellationToken);
             var insertStarted = Stopwatch.GetTimestamp();
-            await SqliteBatchInsert.ExecuteAsync(context, InsertItemsSql, 4, items,
-                item => [item.ItemId, item.Name, item.Class, item.SubClass], cancellationToken);
+            await SqliteBatchInsert.ExecuteAsync(context, InsertItemsSql, 6, items,
+                item => [item.ItemId, item.Name, item.Class, item.SubClass, item.ItemLevel, item.Quality], cancellationToken);
 
             var relinkStarted = Stopwatch.GetTimestamp();
             await context.AuctionEntries
@@ -131,7 +132,9 @@ public sealed class ItemDatabaseImportService(
             throw new InvalidDataException($"Missing required CSV columns: {string.Join(", ", missing)}.");
         }
 
-        var lastRequiredPosition = positions.Max();
+        var (idPosition, namePosition, classPosition, subClassPosition, levelPosition, qualityPosition) =
+            (positions[0], positions[1], positions[2], positions[3], positions[4], positions[5]);
+        var lastRequiredLabelPosition = Math.Max(namePosition, classPosition);
         var ids = new HashSet<int>();
         var items = new List<ItemData>();
         using var csv = OpenCsv(reader);
@@ -148,8 +151,8 @@ public sealed class ItemDatabaseImportService(
                 continue;
             }
 
-            if (fields is null || fields.Length <= positions[0] ||
-                !int.TryParse(fields[positions[0]], NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
+            if (fields is null || fields.Length <= idPosition ||
+                !TryReadInteger(fields[idPosition], out var id))
             {
                 continue;
             }
@@ -159,16 +162,32 @@ public sealed class ItemDatabaseImportService(
                 throw new InvalidDataException($"The item catalog CSV repeats item ID {id}.");
             }
 
-            if (fields.Length <= lastRequiredPosition || string.IsNullOrWhiteSpace(fields[positions[1]]))
+            if (fields.Length <= levelPosition || !TryReadInteger(fields[levelPosition], out var itemLevel))
+            {
+                throw new InvalidDataException($"Item {id} has a missing or invalid item_level field.");
+            }
+
+            if (fields.Length <= lastRequiredLabelPosition || string.IsNullOrWhiteSpace(fields[namePosition]))
             {
                 continue;
             }
 
-            var itemClass = fields[positions[2]];
-            var subClass = fields[positions[3]];
-            LogBlankCategory(id, "item_class", itemClass);
-            LogBlankCategory(id, "subclass", subClass);
-            items.Add(new ItemData { ItemId = id, Name = fields[positions[1]], Class = itemClass, SubClass = subClass });
+            var itemClass = fields[classPosition];
+            var subClass = subClassPosition < fields.Length ? fields[subClassPosition] : "";
+            if (string.IsNullOrWhiteSpace(itemClass))
+            {
+                logger.LogError("Item {ItemId} has a blank item_class column.", id);
+            }
+            items.Add(new ItemData
+            {
+                ItemId = id,
+                Name = fields[namePosition],
+                Class = itemClass,
+                SubClass = string.IsNullOrWhiteSpace(subClass) ? "" : subClass,
+                ItemLevel = itemLevel,
+                Quality = fields.Length > qualityPosition && TryReadInteger(fields[qualityPosition], out var quality) &&
+                    quality is >= 0 and <= 6 ? quality : null
+            });
         }
 
         if (items.Count == 0)
@@ -179,19 +198,14 @@ public sealed class ItemDatabaseImportService(
         return items;
     }
 
+    private static bool TryReadInteger(string field, out int value) =>
+        int.TryParse(field, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+
     private static TextFieldParser OpenCsv(TextReader reader)
     {
         var csv = new TextFieldParser(reader) { TrimWhiteSpace = false };
         csv.SetDelimiters(",");
         return csv;
-    }
-
-    private void LogBlankCategory(int itemId, string column, string value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            logger.LogError("Item {ItemId} has a blank {Column} column.", itemId, column);
-        }
     }
 
     public void Dispose() => importGate.Dispose();

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using AuctioneerStats.Components.Pages;
@@ -41,7 +42,7 @@ public sealed class AuctionPageHttpTests
     }
 
     [Fact]
-    public async Task DashboardSearchesCatalogByNameBeforeAnyScan()
+    public async Task CatalogItemsWithoutScansAreHidden()
     {
         await using var app = new InMemoryAuctionApp();
         using var client = app.CreateHttpsClient();
@@ -67,10 +68,8 @@ public sealed class AuctionPageHttpTests
         Assert.DoesNotContain("screener-table", blankSearch);
 
         var filtered = await GetPageAsync(client, "/?search=wOoL&category=Trade+Goods&subclass=Cloth");
-        Assert.Contains("Wool Cloth", filtered);
-        Assert.Contains("Wool Dye", filtered);
-        Assert.Contains("Wool Tonic", filtered);
-        Assert.DoesNotContain("Silk Cloth", filtered);
+        Assert.Matches("<dt>Tracked Items</dt>\\s*<dd>0</dd>", filtered);
+        Assert.DoesNotContain("screener-table", filtered);
         Assert.Contains("value=\"wOoL\"", filtered);
         var noMatches = await GetPageAsync(client, "/?search=missing");
         Assert.Contains("No items match the active filters.", noMatches);
@@ -138,8 +137,8 @@ public sealed class AuctionPageHttpTests
         Assert.Contains("/item/100?faction=_Alliance", alliance);
         Assert.Contains("value=\"_Horde\" selected", hordeBySupply);
         Assert.Contains("value=\"supply\" selected", hordeBySupply);
-        Assert.Matches("/item/101\\?faction=_Horde.*?/item/100\\?faction=_Horde", hordeBySpread);
-        Assert.Matches("/item/100\\?faction=_Horde.*?/item/101\\?faction=_Horde", hordeBySupply);
+        Assert.Matches("(?s)/item/101\\?faction=_Horde.*?/item/100\\?faction=_Horde", hordeBySpread);
+        Assert.Matches("(?s)/item/100\\?faction=_Horde.*?/item/101\\?faction=_Horde", hordeBySupply);
         Assert.Contains("Recent uploads", upload);
         Assert.Contains("newer.lua", upload);
         Assert.Contains("older.lua", upload);
@@ -193,9 +192,8 @@ public sealed class AuctionPageHttpTests
 
         var horde = await GetPageAsync(client, "/item/100?faction=_Horde");
         Assert.Matches("""(?s)<th scope="row"[^>]*>\s*<span[^>]*>\s*<span class="currency-copper">2c</span>.*?width: 100%.*?4c</span>""", horde);
-        var catalogOnly = await GetPageAsync(client, "/item/101");
-        Assert.Contains("No listings are available for liquidity depth in the selected faction.", catalogOnly);
-        Assert.DoesNotContain("depth-table", catalogOnly);
+        using var catalogOnly = await client.GetAsync("/item/101");
+        Assert.Equal(HttpStatusCode.NotFound, catalogOnly.StatusCode);
     }
 
     [Fact]
@@ -226,10 +224,10 @@ public sealed class AuctionPageHttpTests
         Assert.DoesNotContain("item-freshness-warning", recent);
         var stale = await GetPageAsync(client, "/item/101?faction=_Alliance");
         Assert.Contains("This item has not been seen in a scan in the last three days.", stale);
-        var never = await GetPageAsync(client, "/item/102?faction=_Alliance");
-        Assert.Contains("This item has never been seen in a scan.", never);
-        Assert.DoesNotContain("value=\"_Alliance\"", never);
-        Assert.Contains("No successful scans were observed for this view.", never);
+        using var catalogOnly = await client.GetAsync("/item/102?faction=_Alliance");
+        Assert.Equal(HttpStatusCode.NotFound, catalogOnly.StatusCode);
+        using var scanOnly = await client.GetAsync("/item/103?faction=_Alliance");
+        Assert.Equal(HttpStatusCode.NotFound, scanOnly.StatusCode);
 
         var analytics = services.GetRequiredService<IArbitrageAnalyticsService>();
         var factionId = await db.Factions.Where(faction => faction.Name == "_Alliance").Select(faction => faction.Id)

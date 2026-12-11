@@ -1,5 +1,9 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using AuctioneerStats.Data;
 using AuctioneerStats.Data.Entities;
+using AuctioneerStats.Services;
 using AutoTest.Utils;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.Hosting;
@@ -15,7 +19,7 @@ namespace AutoTest;
 public sealed class DatabaseInitializationTests
 {
     [Fact]
-    public async Task CoverageMigrationKeepsScansCatalogAndCachesFromThePreviousSchema()
+    public async Task StartupMigrationsPreserveScansAndCachesAndRequireAFullCatalogImport()
     {
         var directory = Directory.CreateTempSubdirectory("auctioneer-stats-tests-");
         var connectionString = new SqliteConnectionStringBuilder
@@ -26,7 +30,9 @@ public sealed class DatabaseInitializationTests
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connectionString).Options;
         var timestamp = new DateTime(2026, 12, 6, 8, 0, 0, DateTimeKind.Utc);
         var end = timestamp.AddHours(1);
-        var fingerprint = new string('A', 64);
+        const string csv = "id,name,item_class,subclass,item_level,quality\n25,Worn Shortsword,Weapon,Sword,2,1\n";
+        const string etag = "\"catalog\"";
+        var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(csv)));
 
         try
         {
@@ -36,7 +42,8 @@ public sealed class DatabaseInitializationTests
                 await previous.Database.ExecuteSqlInterpolatedAsync($"""
                     INSERT INTO Factions (Id, Name) VALUES (1, '_Alliance');
                     INSERT INTO ItemData (ItemId, Name, Class, SubClass) VALUES (25, 'Worn Shortsword', 'Weapon', 'Sword');
-                    INSERT INTO ImportedItemDatabases (Fingerprint, Timestamp, NumItems) VALUES ({fingerprint}, {timestamp}, 1);
+                    INSERT INTO ImportedItemDatabases (Fingerprint, Timestamp, NumItems, Etag)
+                    VALUES ({fingerprint}, {timestamp}, 1, {etag});
                     INSERT INTO ImportedFiles (Id, FileHash, OriginalFileName, FileSizeBytes, ImportedAt,
                         LatestScannedAt, RecordsImported, Succeeded)
                     VALUES (1, {fingerprint}, 'old.lua', 200, {timestamp}, {timestamp}, 2, 1),
@@ -54,20 +61,35 @@ public sealed class DatabaseInitializationTests
                     """);
             }
 
-            await using var app = new FileBackedAuctionApp(directory.FullName);
+            var source = new ItemDatabaseImportTests.StubCatalog();
+            source.Enqueue(ItemDatabaseImportTests.Csv(csv, etag));
+            source.Enqueue(new HttpResponseMessage(HttpStatusCode.NotModified));
+            await using var app = new FileBackedAuctionApp(directory.FullName, source);
             var factory = app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
             await using var current = await factory.CreateDbContextAsync();
             Assert.Empty(await current.Database.GetPendingMigrationsAsync());
-            Assert.Equal(2, await current.ImportedFiles.CountAsync());
-            Assert.Equal(2, await current.AuctionEntries.CountAsync(entry => entry.ItemDataId == 25));
-            Assert.Equal("Worn Shortsword", (await current.ItemData.SingleAsync()).Name);
-            Assert.Equal(fingerprint, (await current.ImportedItemDatabases.SingleAsync()).Fingerprint);
+            Assert.Equal(new[] { "old.lua", "failed.lua" }, await current.ImportedFiles.OrderBy(file => file.Id)
+                .Select(file => file.OriginalFileName).ToArrayAsync());
+            Assert.Equal(2, await current.AuctionEntries.CountAsync(entry => entry.ItemId == 25 && entry.ItemDataId == null));
+            Assert.Empty(await current.ItemData.ToArrayAsync());
+            Assert.Empty(await current.ImportedItemDatabases.ToArrayAsync());
             Assert.Equal(100, (await current.ItemTimeSlotStatCaches.SingleAsync()).P5UnitPrice);
             Assert.Equal(100, (await current.ScreenerSlotStatCaches.SingleAsync()).LowestHourlyP5UnitPrice);
             var coverage = await current.FactionScanCoverages.Include(row => row.ImportedFile).SingleAsync();
             Assert.Equal(1, coverage.FactionId);
             Assert.Equal(1, coverage.ImportedFileId);
             Assert.Equal(timestamp, coverage.ImportedFile.LatestScannedAt);
+
+            var importer = app.Services.GetRequiredService<ItemDatabaseImportService>();
+            Assert.Equal(ItemDatabaseImportStatus.Imported, (await importer.ImportAsync()).Status);
+            Assert.Null(Assert.Single(source.Validators));
+            Assert.Equal(2, await current.AuctionEntries.CountAsync(entry => entry.ItemId == 25 && entry.ItemDataId == 25));
+            var item = await current.ItemData.SingleAsync();
+            Assert.Equal(("Worn Shortsword", "Weapon", "Sword", 2, (int?)1),
+                (item.Name, item.Class, item.SubClass, item.ItemLevel, item.Quality));
+            Assert.Equal(fingerprint, (await current.ImportedItemDatabases.SingleAsync()).Fingerprint);
+            Assert.Equal(ItemDatabaseImportStatus.NotModified, (await importer.ImportAsync()).Status);
+            Assert.Equal(new[] { null, etag }, source.Validators);
         }
         finally
         {
@@ -302,14 +324,21 @@ public sealed class DatabaseInitializationTests
         }
     }
 
-    private sealed class FileBackedAuctionApp(string dataDirectory) : WebApplicationFactory<Program>
+    private sealed class FileBackedAuctionApp(string dataDirectory, HttpMessageHandler? catalog = null)
+        : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseSetting("Storage:DataDirectory", dataDirectory);
             builder.UseSetting("Logging:EventLog:LogLevel:Default", "None");
             builder.ConfigureTestServices(services =>
-                services.PostConfigure<KeyManagementOptions>(options => options.XmlRepository = new InMemoryKeyRepository()));
+            {
+                services.PostConfigure<KeyManagementOptions>(options => options.XmlRepository = new InMemoryKeyRepository());
+                if (catalog is not null)
+                {
+                    services.AddHttpClient(nameof(ItemDatabaseImportService)).ConfigurePrimaryHttpMessageHandler(() => catalog);
+                }
+            });
         }
     }
 }

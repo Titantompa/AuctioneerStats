@@ -51,7 +51,33 @@
     else if (rows.Count == 0) { <p>No items match the active filters.</p> }
     else {
     <div class="table-scroll"><table class="screener-table"><thead><tr><th>Item</th><th>Min unit</th><th>Available</th><th>P5 low</th><th>P5 high</th><th>Spread</th></tr></thead><tbody>
-    @foreach(var row in rows) { <tr><td><a href="@($"/item/{row.Item.ItemId}?faction={Uri.EscapeDataString(selectedFaction)}")">@row.Item.ItemName</a><small>@row.Item.SubClass</small></td><td>@if(row.Stats is { } stats){<WowMoney Copper="@decimal.ToInt64(decimal.Ceiling(stats.MinUnitPrice))"/>}else{<span>—</span>}</td><td class="tabular-nums">@(row.Stats?.TotalUnitsAvailable.ToString("N0") ?? "—")</td><td>@if(row.Stats is { } low && low.ScreenerSummary.LowestHourlyP5UnitPrice is { } p5low){<WowMoney Copper="@p5low"/>}else{<span>—</span>}</td><td>@if(row.Stats is { } high && high.ScreenerSummary.HighestHourlyP5UnitPrice is { } p5high){<WowMoney Copper="@p5high"/>}else{<span>—</span>}</td><td>@if(row.Stats?.ScreenerSummary.SpreadPercentage is { } spread){<span class="spread-badge @(spread >= 15 ? "spread-good" : "")">@spread.ToString("0.##")%</span>}else{<span>—</span>}</td></tr> }
+    @foreach (var row in rows)
+    {
+        <tr>
+            <td>
+                <WowItemBadge ItemId="@row.Item.ItemId" Name="@row.Item.ItemName" Quality="@row.Item.Quality"
+                              Size="sm" LinkToAnalytics="true" Faction="@selectedFaction" />
+                <div><small>@row.Item.Class@if (!string.IsNullOrWhiteSpace(row.Item.SubClass))
+                    {
+                        <text> · @row.Item.SubClass</text>
+                    }</small></div>
+            </td>
+            <td>@if (row.Stats is { } stats) { <WowMoney Copper="@decimal.ToInt64(decimal.Ceiling(stats.MinUnitPrice))" /> } else { <span>—</span> }</td>
+            <td class="tabular-nums">@(row.Stats?.TotalUnitsAvailable.ToString("N0") ?? "—")</td>
+            <td>@if (row.Stats?.ScreenerSummary.LowestHourlyP5UnitPrice is { } p5Low) { <WowMoney Copper="@p5Low" /> } else { <span>—</span> }</td>
+            <td>@if (row.Stats?.ScreenerSummary.HighestHourlyP5UnitPrice is { } p5High) { <WowMoney Copper="@p5High" /> } else { <span>—</span> }</td>
+            <td class="tabular-nums">
+                @if (row.Stats?.ScreenerSummary.SpreadPercentage is { } spread)
+                {
+                    <span class="spread-badge @(spread >= 15 ? "spread-good" : "")">@spread.ToString("0.##")%</span>
+                }
+                else
+                {
+                    <span>—</span>
+                }
+            </td>
+        </tr>
+    }
     </tbody></table></div> }
 </section>
 }
@@ -83,7 +109,8 @@
     private async Task RefreshAsync(CancellationToken token) {
         try {
             await using var db = await DbFactory.CreateDbContextAsync(token);
-            trackedItems = await db.AuctionEntries.Select(e=>e.ItemId).Distinct().CountAsync(token);
+            trackedItems = await db.ItemData.CountAsync(item => db.AuctionEntries.Any(entry =>
+                entry.ItemDataId == item.ItemId && entry.ItemId == item.ItemId), token);
             importedScans = await db.ImportedFiles.CountAsync(token);
             factions = await db.Factions.Where(f=>db.AuctionEntries.Any(e=>e.FactionId==f.Id)).OrderBy(f=>f.Name).AsNoTracking().ToListAsync(token);
             showScreener = trackedItems > 0 || await db.ItemData.AnyAsync(token);
@@ -101,7 +128,7 @@
         var faction = factions.FirstOrDefault(f => f.Name == selectedFaction);
         selectedFaction = faction?.Name ?? "_Alliance";
         rowsUnavailable = false;
-        if (!showScreener || string.IsNullOrWhiteSpace(search))
+        if (!showScreener || faction is null || string.IsNullOrWhiteSpace(search))
         {
             rows = [];
             loadingRows = false;
@@ -121,15 +148,13 @@
             }
 
             var order = sort;
-            var matches = await Lookup.FindItemsAsync(search, cancellationToken: token);
+            var matches = await Lookup.FindItemsAsync(faction.Id, search, cancellationToken: token);
             if (request != rowRequest)
             {
                 return;
             }
 
-            IReadOnlyList<AuctionItemStatistics> stats = faction is null
-                ? []
-                : await Analytics.GetItemStatsAsync(faction.Id, matches.Select(match => match.ItemId).ToArray(), token);
+            var stats = await Analytics.GetItemStatsAsync(faction.Id, matches.Select(match => match.ItemId).ToArray(), token);
 
             if (request == rowRequest)
             {

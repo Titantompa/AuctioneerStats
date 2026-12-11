@@ -1,0 +1,40 @@
+@if (LinkToAnalytics)
+{
+    <a class="@BadgeClass" href="@AnalyticsUrl">
+        <span class="item-icon" aria-hidden="true"></span>
+        <span>@Name</span>
+    </a>
+}
+else
+{
+    <span class="@BadgeClass">
+        <span class="item-icon" aria-hidden="true"></span>
+        <span>@Name</span>
+    </span>
+}
+
+@code {
+    [Parameter] public int ItemId { get; set; }
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter] public int? Quality { get; set; }
+    [Parameter] public string Size { get; set; } = "md";
+    [Parameter] public bool LinkToAnalytics { get; set; }
+    [Parameter] public string? Faction { get; set; }
+
+    private string AnalyticsUrl => Faction is null
+        ? $"/item/{ItemId}"
+        : $"/item/{ItemId}?faction={Uri.EscapeDataString(Faction)}";
+
+    private string BadgeClass => $"item-badge item-badge-{Size} quality-{QualityName}";
+
+    private string QualityName => Quality switch
+    {
+        0 => "poor",
+        2 => "uncommon",
+        3 => "rare",
+        4 => "epic",
+        5 => "legendary",
+        6 => "artifact",
+        _ => "common"
+    };
+}

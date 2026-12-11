@@ -19,7 +19,8 @@ namespace AutoTest;
 
 public sealed class ItemDatabaseImportTests
 {
-    private const string Catalog = "id,name,item_class,subclass\n17,Martin Fury,Armor,Plate\n";
+    private const string Header = "id,name,item_class,subclass,quality,item_level\n";
+    internal const string Catalog = Header + "17,Martin Fury,Armor,Plate,6,5\n";
 
     [Fact]
     public async Task ImportMapsTheCheckedInSample()
@@ -43,6 +44,8 @@ public sealed class ItemDatabaseImportTests
             (286405, "Blooming Heart", "Consumable", "Other"),
             (291874, "Ruined Herb Seeds", "Miscellaneous", "Junk")
         }, catalog.Select(item => (item.ItemId, item.Name, item.Class, item.SubClass)));
+        Assert.Equal(new (int, int?)[] { (5, 6), (2, 1), (20, 1), (20, 1), (31, 2), (1, 1), (1, 0) },
+            catalog.Select(item => (item.ItemLevel, item.Quality)));
         var import = await db.ImportedItemDatabases.SingleAsync();
         Assert.Equal(catalog.Count, import.NumItems);
         Assert.Equal(Convert.ToHexString(SHA256.HashData(csv)), import.Fingerprint);
@@ -56,8 +59,8 @@ public sealed class ItemDatabaseImportTests
     {
         const int count = 2_001;
         var source = new StubCatalog();
-        var rows = Enumerable.Range(1, count).Select(id => $"{id},Smith's Item {id},Armor,Plate");
-        source.Enqueue(Csv("id,name,item_class,subclass\n" + string.Join('\n', rows)));
+        var rows = Enumerable.Range(1, count).Select(id => $"{id},Smith's Item {id},Armor,Plate,2,15");
+        source.Enqueue(Csv(Header + string.Join('\n', rows)));
         await using var app = CreateApp(source);
 
         var result = await app.Services.GetRequiredService<ItemDatabaseImportService>().ImportAsync();
@@ -71,41 +74,48 @@ public sealed class ItemDatabaseImportTests
     }
 
     [Fact]
-    public async Task ReorderedColumnsSkipInvalidRowsAndLogAcceptedBlankCategories()
+    public async Task ReorderedColumnsAcceptBlankSubclassAndLogBlankClass()
     {
         var source = new StubCatalog();
         source.Enqueue(Csv(""""
-            subclass,ignored,name,id,item_class
-            Plate,"ignored, value","Fury, ""the Great""",17,Armor
-            ,ignored,No Category,18,
-            Plate,ignored,"  ",19,Armor
-            Plate,ignored,Invalid ID,not-an-id,Armor
-            Plate,ignored,Missing Column,20
+            item_level,subclass,ignored,name,id,item_class,quality
+            5,Plate,"ignored, value","Fury, ""the Great""",17,Armor,6
+            1,,ignored,No Category,18,,
+            2,Plate,ignored,"  ",19,Armor,2
+            3,Plate,ignored,Invalid ID,not-an-id,Armor,2
+            4,Plate,ignored,Missing Column,20
+            6,Sword,ignored,Invalid Quality,21,Weapon,unknown
+            7,Book,ignored,Missing Quality,22,Recipe
+            8,Potion,ignored,Out of Range Quality,23,Consumable,99
             """"));
         var logger = new ImportLogger();
         await using var app = CreateApp(source, logger: logger);
 
         var result = await app.Services.GetRequiredService<ItemDatabaseImportService>().ImportAsync();
-        Assert.Equal(new(ItemDatabaseImportStatus.Imported, 2), result);
+        Assert.Equal(new(ItemDatabaseImportStatus.Imported, 5), result);
         await using var db = await CreateDbAsync(app);
         var catalog = await db.ItemData.OrderBy(item => item.ItemId).ToListAsync();
         Assert.Collection(catalog,
-            item => Assert.Equal((17, "Fury, \"the Great\"", "Armor", "Plate"),
-                (item.ItemId, item.Name, item.Class, item.SubClass)),
-            item => Assert.Equal((18, "No Category", "", ""), (item.ItemId, item.Name, item.Class, item.SubClass)));
-        Assert.Equal(2, (await db.ImportedItemDatabases.SingleAsync()).NumItems);
-        Assert.Equal(new[]
-        {
-            (LogLevel.Error, "Item 18 has a blank item_class column."),
-            (LogLevel.Error, "Item 18 has a blank subclass column.")
-        }, logger.Entries.Where(entry => entry.Level == LogLevel.Error));
+            item => Assert.Equal((17, "Fury, \"the Great\"", "Armor", "Plate", 5, (int?)6),
+                (item.ItemId, item.Name, item.Class, item.SubClass, item.ItemLevel, item.Quality)),
+            item => Assert.Equal((18, "No Category", "", "", 1, (int?)null),
+                (item.ItemId, item.Name, item.Class, item.SubClass, item.ItemLevel, item.Quality)),
+            item => Assert.Equal((21, 6, (int?)null), (item.ItemId, item.ItemLevel, item.Quality)),
+            item => Assert.Equal((22, 7, (int?)null), (item.ItemId, item.ItemLevel, item.Quality)),
+            item => Assert.Equal((23, 8, (int?)null), (item.ItemId, item.ItemLevel, item.Quality)));
+        Assert.Equal(5, (await db.ImportedItemDatabases.SingleAsync()).NumItems);
+        Assert.Equal((LogLevel.Error, "Item 18 has a blank item_class column."),
+            Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Error));
     }
 
     [Theory]
-    [InlineData("id,name,item_class,subclass\n17,First,Armor,Plate\n17,,Armor,Plate", "repeats item ID 17")]
-    [InlineData("name,item_class\nExample,Armor", "Missing required CSV columns: id, subclass")]
-    [InlineData("\nid,name,item_class,subclass\n17,Example,Armor,Plate", "Missing required CSV columns: id, name")]
-    [InlineData("id,name,item_class,subclass\n17,,Armor,Plate", "contains no valid items")]
+    [InlineData(Header + "17,First,Armor,Plate,6,5\n17,,Armor,Plate,6,5", "repeats item ID 17")]
+    [InlineData("name,item_class\nExample,Armor", "Missing required CSV columns: id, subclass, item_level, quality")]
+    [InlineData("\n" + Catalog, "Missing required CSV columns: id, name")]
+    [InlineData(Header + "17,,Armor,Plate,6,5", "contains no valid items")]
+    [InlineData(Catalog + "18,Missing,Armor,Plate,6", "Item 18 has a missing or invalid item_level field")]
+    [InlineData(Catalog + "19,Blank,Armor,Plate,6, ", "Item 19 has a missing or invalid item_level field")]
+    [InlineData(Catalog + "20,Invalid,Armor,Plate,6,2.5", "Item 20 has a missing or invalid item_level field")]
     public async Task InvalidCatalogPreservesPreviousImport(string csv, string reason)
     {
         var source = new StubCatalog();
@@ -114,12 +124,16 @@ public sealed class ItemDatabaseImportTests
         await using var app = CreateApp(source);
         var importer = app.Services.GetRequiredService<ItemDatabaseImportService>();
         await importer.ImportAsync();
+        await using var scope = app.Services.CreateAsyncScope();
+        await ArbitrageAnalyticsServiceTests.ImportListingsAsync(scope.ServiceProvider.GetRequiredService<IScanImportService>(),
+            new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), "_Alliance", [(17, 100, 1)]);
         await using var db = await CreateDbAsync(app);
         var saved = await db.ImportedItemDatabases.AsNoTracking().SingleAsync();
 
         var exception = await Assert.ThrowsAsync<InvalidDataException>(() => importer.ImportAsync());
         Assert.Contains(reason, exception.Message);
         await AssertPreservedAsync(db, saved.Fingerprint, saved.Timestamp);
+        Assert.Equal(17, (await db.AuctionEntries.SingleAsync()).ItemDataId);
     }
 
     [Fact]
@@ -275,7 +289,9 @@ public sealed class ItemDatabaseImportTests
     {
         var source = new StubCatalog();
         source.Enqueue(Csv(Catalog));
-        source.Enqueue(Csv("id,name,item_class,subclass\n25,Worn Shortsword,Weapon,Sword\n"));
+        const string sword = "id,name,item_class,quality,item_level,subclass\n25,Worn Shortsword,Weapon,,2\n";
+        source.Enqueue(Csv(sword + "17,Renamed Fury,Weapon,3,7,Mace\n"));
+        source.Enqueue(Csv(sword));
         await using var app = CreateApp(source);
         var catalogImporter = app.Services.GetRequiredService<ItemDatabaseImportService>();
         await catalogImporter.ImportAsync();
@@ -292,19 +308,64 @@ public sealed class ItemDatabaseImportTests
             """));
         await scanImporter.ImportFileAsync(scan, "catalog-scan.lua");
         await using var db = await CreateDbAsync(app);
+        using var client = app.CreateHttpsClient();
+        var factionId = await db.Factions.Select(faction => faction.Id).SingleAsync();
 
         var before = await db.AuctionEntries.AsNoTracking().OrderBy(entry => entry.ItemId).ToListAsync();
         Assert.Equal(new int?[] { 17, null }, before.Select(entry => entry.ItemDataId));
-        Assert.Empty(await lookup.FindItemsAsync("Scan"));
-        Assert.Equal("Martin Fury", Assert.Single(await lookup.FindItemsAsync()).ItemName);
+        Assert.Empty(await lookup.FindItemsAsync(factionId, "Scan"));
+        Assert.Equal("Martin Fury", Assert.Single(await lookup.FindItemsAsync(factionId)).ItemName);
+        var dashboard = await client.GetStringAsync("/?search=Fury");
+        Assert.Matches("""<dt>Tracked Items</dt>\s*<dd>1</dd>""", dashboard);
+        Assert.Matches("""<a class="item-badge item-badge-sm quality-artifact" href="/item/17\?faction=_Alliance"[^>]*>\s*<span class="item-icon" aria-hidden="true"[^>]*></span>""", dashboard);
+        var item = await client.GetStringAsync("/item/17?faction=_Alliance");
+        Assert.Matches("""<span class="item-badge item-badge-lg quality-artifact"[^>]*>\s*<span class="item-icon" aria-hidden="true"[^>]*></span>""", item);
+        Assert.Contains("Item level 5", item);
+        Assert.Contains("Item ID 17", item);
+        Assert.Contains("Armor · Plate", item);
+        Assert.Contains("https://www.wowhead.com/forever/item=17", item);
+        using var scanOnly = await client.GetAsync("/item/25");
+        Assert.Equal(HttpStatusCode.NotFound, scanOnly.StatusCode);
+
+        await catalogImporter.ImportAsync();
+        var renamed = Assert.Single(await lookup.FindItemsAsync(factionId, "Renamed Fury"));
+        Assert.Equal(("Weapon", "Mace", (int?)3), (renamed.Class, renamed.SubClass, renamed.Quality));
+        item = await client.GetStringAsync("/item/17");
+        Assert.Contains("Renamed Fury", item);
+        Assert.Contains("Item level 7", item);
+        Assert.Contains("quality-rare", item);
+        Assert.DoesNotContain("Scan Fury", item);
+        dashboard = await client.GetStringAsync("/?search=Shortsword");
+        Assert.Matches("""<dt>Tracked Items</dt>\s*<dd>2</dd>""", dashboard);
+        Assert.Contains("quality-common", dashboard);
+        Assert.Matches("""<small>Weapon\s*</small>""", dashboard);
+        item = await client.GetStringAsync("/item/25");
+        Assert.Contains("Worn Shortsword", item);
+        Assert.Contains("quality-common", item);
+        Assert.Contains("Item level 2", item);
 
         await catalogImporter.ImportAsync();
         var after = await db.AuctionEntries.AsNoTracking().OrderBy(entry => entry.ItemId).ToListAsync();
         Assert.Equal(before.Select(entry => (entry.Id, entry.ItemId, entry.ItemName, entry.BuyoutPrice)),
             after.Select(entry => (entry.Id, entry.ItemId, entry.ItemName, entry.BuyoutPrice)));
         Assert.Equal(new int?[] { null, 25 }, after.Select(entry => entry.ItemDataId));
-        Assert.Empty(await lookup.FindItemsAsync("Fury"));
-        Assert.Equal("Worn Shortsword", Assert.Single(await lookup.FindItemsAsync()).ItemName);
+        Assert.Empty(await lookup.FindItemsAsync(factionId, "Fury"));
+        Assert.Equal("Worn Shortsword", Assert.Single(await lookup.FindItemsAsync(factionId)).ItemName);
+        using var removed = await client.GetAsync("/item/17");
+        Assert.Equal(HttpStatusCode.NotFound, removed.StatusCode);
+        dashboard = await client.GetStringAsync("/?search=Fury");
+        Assert.Matches("""<dt>Tracked Items</dt>\s*<dd>1</dd>""", dashboard);
+        Assert.DoesNotContain("/item/17", dashboard);
+
+        await ArbitrageAnalyticsServiceTests.ImportListingsAsync(scanImporter,
+            new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), "_Alliance", [(25, 300, 1)]);
+        item = await client.GetStringAsync("/item/25?faction=_Alliance");
+        Assert.Contains("Worn Shortsword", item);
+        Assert.Matches("""<p\b[^>]*>Weapon\s*</p>""", item);
+        Assert.Contains("Item level 2", item);
+        Assert.Contains("quality-common", item);
+        Assert.DoesNotContain(">Wool<", item);
+        Assert.Equal(2, await db.AuctionEntries.CountAsync(entry => entry.ItemId == 25 && entry.ItemDataId == 25));
     }
 
     private static async Task AssertPreservedAsync(AppDbContext db, string fingerprint, DateTime timestamp)
@@ -339,7 +400,7 @@ public sealed class ItemDatabaseImportTests
     private static Task<AppDbContext> CreateDbAsync(InMemoryAuctionApp app) =>
         app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync();
 
-    private static HttpResponseMessage Csv(string body, string? etag = null)
+    internal static HttpResponseMessage Csv(string body, string? etag = null)
     {
         var response = new HttpResponseMessage(HttpStatusCode.OK)
         {
@@ -349,7 +410,7 @@ public sealed class ItemDatabaseImportTests
         return response;
     }
 
-    private sealed class StubCatalog : HttpMessageHandler
+    internal sealed class StubCatalog : HttpMessageHandler
     {
         private readonly ConcurrentQueue<Func<CancellationToken, Task<HttpResponseMessage>>> responses = new();
         public ConcurrentQueue<string?> Validators { get; } = new();

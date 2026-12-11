@@ -1,0 +1,26 @@
+.item-badge {
+    --icon-size: 32px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.item-badge-sm { --icon-size: 24px; }
+.item-badge-lg { --icon-size: 44px; }
+
+.item-badge.quality-poor { color: #a1a1aa; }
+.item-badge.quality-common { color: #cbd5e1; }
+.item-badge.quality-uncommon { color: #4ade80; }
+.item-badge.quality-rare { color: #60a5fa; }
+.item-badge.quality-epic { color: #c084fc; }
+.item-badge.quality-legendary { color: #fbbf24; }
+.item-badge.quality-artifact { color: #fb7185; }
+
+.item-icon {
+    box-sizing: border-box;
+    flex: none;
+    width: var(--icon-size);
+    height: var(--icon-size);
+    border: 1px solid currentColor;
+    border-radius: 0.25rem;
+}

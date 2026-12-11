@@ -18,30 +18,32 @@
 @if (item is not null)
 {
     <header class="item-heading">
-        <h1>@item.Name</h1>
+        <div>
+            <h1><WowItemBadge ItemId="@item.ItemId" Name="@item.Name" Quality="@item.Quality" Size="lg" /></h1>
+            <p>@item.Class@if (!string.IsNullOrWhiteSpace(item.SubClass))
+                {
+                    <text> · @item.SubClass</text>
+                }</p>
+            <p class="tabular-nums">Item level @item.ItemLevel · Item ID @item.ItemId</p>
+        </div>
         <span class="item-timezone">Timezone: @(browserTimeZone?.Id ?? "UTC (fallback)")</span>
     </header>
-    <p>@item.Class · @item.SubClass</p>
     <p><a href="@($"https://www.wowhead.com/forever/item={ItemId}")" target="_blank" rel="noopener">View on Wowhead</a></p>
-    @if (factions.Count > 0)
-    {
-        <label>
-            Faction
-            <select value="@selectedFaction" @onchange="FactionChanged">
-                @foreach (var faction in factions)
-                {
-                    <option value="@faction.Name">@faction.Name.TrimStart('_')</option>
-                }
-            </select>
-        </label>
-    }
+    <label>
+        Faction
+        <select value="@selectedFaction" @onchange="FactionChanged">
+            @foreach (var faction in factions)
+            {
+                <option value="@faction.Name">@faction.Name.TrimStart('_')</option>
+            }
+        </select>
+    </label>
 
     @if (!isLoading && snapshotHistory?.SeenInLastThreeDays != true)
     {
         <p class="item-freshness-warning" role="status">
             @(snapshotHistory is null
-                ? (selectedFaction is null ? "This item has never been seen in a scan."
-                    : "This item has never been seen in a scan for the selected faction.")
+                ? "This item has never been seen in a scan for the selected faction."
                 : "This item has not been seen in a scan in the last three days.")
         </p>
     }
@@ -185,23 +187,25 @@
         item = null;
         isLoading = true;
         await using var db = await DbFactory.CreateDbContextAsync();
-        var loadedItem = await db.ItemData.AsNoTracking().SingleOrDefaultAsync(entry => entry.ItemId == itemId);
-        var availableFactions = loadedItem is null ? [] : await db.Factions.AsNoTracking()
-            .Where(faction => db.AuctionEntries.Any(entry => entry.FactionId == faction.Id && entry.ItemId == itemId))
-            .OrderBy(faction => faction.Name).ToListAsync();
+        var matches = await db.AuctionEntries.AsNoTracking()
+            .Where(entry => entry.ItemId == itemId && entry.ItemDataId == itemId)
+            .Select(entry => new { Item = entry.ItemData!, entry.Faction })
+            .Distinct()
+            .OrderBy(match => match.Faction.Name)
+            .ToListAsync();
         if (version != loadVersion)
         {
             return;
         }
 
-        item = loadedItem;
+        item = matches.FirstOrDefault()?.Item;
         if (item is null)
         {
             Navigation.NotFound();
             return;
         }
 
-        factions = availableFactions;
+        factions = matches.Select(match => match.Faction).ToList();
         selectedFaction = factions.FirstOrDefault(faction => faction.Name == Faction)?.Name
             ?? factions.FirstOrDefault()?.Name;
         await LoadStatsAsync();
