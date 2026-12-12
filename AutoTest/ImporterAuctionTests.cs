@@ -91,6 +91,9 @@ public sealed partial class ImporterAuctionTests : IDisposable
         Assert.Equal([Token, EuPvp, EuRpPvp, UsRpPvp, EuPvp + "110/commodities", EuRpPvp + "123/commodities",
             EuRpPvp + "124/commodities", EuRpPvp + "125/commodities", UsRpPvp + "123/commodities"], provider.Paths);
 
+        (string, int)[] expectedHouses = [("eu", 110), ("eu", 123), ("eu", 124), ("us", 123)];
+        Assert.Equal(expectedHouses, await ReadHouseKeysAsync());
+
         app.Clock.Advance(TimeSpan.FromMinutes(30) - TimeSpan.FromSeconds(1));
         Assert.Single(provider.Paths, path => path == Token);
         app.Clock.Advance(TimeSpan.FromSeconds(1));
@@ -98,6 +101,7 @@ public sealed partial class ImporterAuctionTests : IDisposable
         app.Clock.Advance(TimeSpan.FromMinutes(30));
         await WaitForAuditAsync(db, Finished, 3);
 
+        Assert.Equal(expectedHouses, await ReadHouseKeysAsync());
         var indexes = await db.AuctionHouseIndexes.Include(index => index.Houses).ToListAsync();
         Assert.Equal(3, indexes.Count);
         Assert.Contains(indexes, index => index.Region == "eu" && index.Ruleset == 15
@@ -145,6 +149,12 @@ public sealed partial class ImporterAuctionTests : IDisposable
         Assert.Equal(AuctionHouseImportStatus.Unchanged, unchanged.Status);
         Assert.Equal(304, unchanged.HttpStatus);
         Assert.Equal(0, unchanged.DownloadBytes);
+
+        async Task<(string, int)[]> ReadHouseKeysAsync()
+        {
+            var houses = await db.AuctionHouses.OrderBy(house => house.Region).ThenBy(house => house.HouseId).ToArrayAsync();
+            return houses.Select(house => (house.Region, house.HouseId)).ToArray();
+        }
     }
 
     [Fact]

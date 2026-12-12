@@ -5,6 +5,7 @@ using Core.Data.Entities;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using static AutoTest.StatisticsCacheTestRows;
 
 namespace AutoTest;
 
@@ -13,6 +14,7 @@ public sealed class StartupHttpTests : IDisposable
     private const string BaselineMigration = "20261211130446_InitialBaseline";
     private const string AuctionImportHistoryMigration = "20261211203148_AddAuctionImportHistory";
     private const string MediaReferencesMigration = "20261212062249_AddBattleNetMediaReferences";
+    private const string SharedMediaMigration = "20261212063022_UseSharedBattleNetMedia";
     private readonly DirectoryInfo _storage = Directory.CreateTempSubdirectory("wowahstats-tests-");
 
     private string DatabasePath => Path.Combine(_storage.FullName, "wowahstats.db");
@@ -22,8 +24,11 @@ public sealed class StartupHttpTests : IDisposable
     [InlineData(BaselineMigration)]
     [InlineData(AuctionImportHistoryMigration)]
     [InlineData(MediaReferencesMigration)]
+    [InlineData(SharedMediaMigration)]
     public async Task DashboardStartsWithCurrentSchemaInWalMode(string? startingMigration)
     {
+        var savedUtc = DateTime.UtcNow;
+        var hasSavedAuction = startingMigration is AuctionImportHistoryMigration or SharedMediaMigration;
         if (startingMigration is not null)
         {
             var connectionString = new SqliteConnectionStringBuilder
@@ -46,15 +51,27 @@ public sealed class StartupHttpTests : IDisposable
                     """);
             }
 
-            if (startingMigration == AuctionImportHistoryMigration)
+            if (hasSavedAuction)
             {
-                baselineContext.CommoditySnapshots.Add(new CommoditySnapshot
-                {
-                    Region = "eu", Ruleset = 15, HouseId = 123, HouseName = "Alliance RP PVP",
-                    DownloadedUtc = DateTime.UtcNow,
-                    Observations = [new CommodityObservation { ItemId = 765, UnitPriceCopper = 100, Quantity = 10 }]
-                });
-                await baselineContext.SaveChangesAsync();
+                await baselineContext.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO CommoditySnapshots (Id, Region, Ruleset, HouseId, HouseName, DownloadedUtc)
+                    VALUES (42, 'eu', 15, 123, 'Alliance RP PVP', {savedUtc});
+                    INSERT INTO CommodityObservations (SnapshotId, ItemId, UnitPriceCopper, Quantity)
+                    VALUES (42, 765, 100, 10);
+                    """);
+            }
+
+            if (startingMigration == SharedMediaMigration)
+            {
+                await baselineContext.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO AuctionImportCycles (Id, StartedUtc, Status) VALUES (10, {savedUtc}, 1);
+                    INSERT INTO AuctionHouseImports (CycleId, Region, Ruleset, HouseId, HouseName, Status, ElapsedMilliseconds)
+                    VALUES (10, 'eu', 15, 123, 'Alliance RP PVP', 0, 100);
+                    INSERT INTO BattleNetItems (Namespace, Locale, ItemId, Name, ClassId, SubclassId, Quality, BaseItemLevel, DownloadedUtc, MediaId)
+                    VALUES ('static-forever-eu', 'en_GB', 765, 'Silverleaf', 7, 9, 'COMMON', 1, {savedUtc}, 101);
+                    INSERT INTO BattleNetMedia (Namespace, Locale, MediaType, MediaId, IconUrl, DownloadedUtc)
+                    VALUES ('static-forever-eu', 'en_GB', 'item', 101, 'https://example.test/silverleaf.jpg', {savedUtc});
+                    """);
             }
         }
 
@@ -69,7 +86,7 @@ public sealed class StartupHttpTests : IDisposable
 
         var dashboard = await client.GetStringAsync("/");
 
-        var savedSnapshotCount = startingMigration == AuctionImportHistoryMigration ? 1 : 0;
+        var savedSnapshotCount = hasSavedAuction ? 1 : 0;
         Assert.Matches($@"<dt>Tracked Items</dt>\s*<dd>{savedSnapshotCount}</dd>", dashboard);
         Assert.Matches($@"<dt>Imported Snapshots</dt>\s*<dd>{savedSnapshotCount}</dd>", dashboard);
         Assert.Matches(@"<dt>Users</dt>\s*<dd>2</dd>", dashboard);
@@ -95,7 +112,8 @@ public sealed class StartupHttpTests : IDisposable
             migration => Assert.Equal(AuctionImportHistoryMigration, migration),
             migration => Assert.EndsWith("_AddBattleNetItemCatalog", migration),
             migration => Assert.Equal(MediaReferencesMigration, migration),
-            migration => Assert.EndsWith("_UseSharedBattleNetMedia", migration));
+            migration => Assert.Equal(SharedMediaMigration, migration),
+            migration => Assert.EndsWith("_AddAuctionStatisticsCaches", migration));
         if (startingMigration == MediaReferencesMigration)
         {
             var media = await context.BattleNetMedia.SingleAsync();
@@ -103,10 +121,30 @@ public sealed class StartupHttpTests : IDisposable
             Assert.Equal("https://example.test/newer.jpg", media.IconUrl);
             Assert.Equal(new DateTime(2026, 12, 10, 2, 0, 0, DateTimeKind.Utc), media.DownloadedUtc);
         }
-        if (startingMigration == AuctionImportHistoryMigration)
+        if (hasSavedAuction)
         {
+            var house = await context.AuctionHouses.SingleAsync();
+            Assert.Equal(("eu", 123), (house.Region, house.HouseId));
+            var snapshot = await context.CommoditySnapshots.SingleAsync();
+            Assert.Equal((42L, savedUtc), (snapshot.Id, snapshot.DownloadedUtc));
             var observation = await context.CommodityObservations.SingleAsync();
-            Assert.Equal((765, 100L, 10L), (observation.ItemId, observation.UnitPriceCopper, observation.Quantity));
+            Assert.Equal((42L, 765, 100L, 10L), (observation.SnapshotId, observation.ItemId, observation.UnitPriceCopper, observation.Quantity));
+        }
+
+        Assert.False(await context.ItemTimeSlotStatCache.AnyAsync());
+        Assert.False(await context.ScreenerSlotStatCache.AnyAsync());
+        if (startingMigration == SharedMediaMigration)
+        {
+            var cycle = await context.AuctionImportCycles.Include(entry => entry.Houses).SingleAsync();
+            Assert.Equal((10L, savedUtc, AuctionImportCycleStatus.Completed), (cycle.Id, cycle.StartedUtc, cycle.Status));
+            Assert.Equal(123, Assert.Single(cycle.Houses).HouseId);
+            var item = await context.BattleNetItems.SingleAsync();
+            Assert.Equal((765, "Silverleaf", 101L), (item.ItemId, item.Name, item.MediaId));
+            Assert.Equal("https://example.test/silverleaf.jpg", (await context.BattleNetMedia.SingleAsync()).IconUrl);
+
+            context.ItemTimeSlotStatCache.Add(ItemSlot(savedUtc.AddHours(-1), savedUtc, itemId: 765));
+            context.ScreenerSlotStatCache.Add(ScreenerSlot(savedUtc.AddHours(-1), savedUtc, itemId: 765, spread: 19.875m));
+            await context.SaveChangesAsync();
         }
 
         await context.Database.OpenConnectionAsync();
@@ -128,8 +166,9 @@ public sealed class StartupHttpTests : IDisposable
                 names.Add(tables.GetString(0));
             }
 
-            Assert.Equal(["AuctionHouseImports", "AuctionHouseIndexEntry", "AuctionHouseIndexes", "AuctionImportCycles", "AuditEvent",
-                "BattleNetItems", "BattleNetMedia", "BattleNetUser", "BattleNetUserDomains", "CommodityObservations", "CommoditySnapshots"], names);
+            Assert.Equal(["AuctionHouseImports", "AuctionHouseIndexEntry", "AuctionHouseIndexes", "AuctionHouses", "AuctionImportCycles", "AuditEvent",
+                "BattleNetItems", "BattleNetMedia", "BattleNetUser", "BattleNetUserDomains", "CommodityObservations", "CommoditySnapshots",
+                "ItemTimeSlotStatCache", "ScreenerSlotStatCache"], names);
         }
 
         await using var restartedApp = new TestWebApp(_storage.FullName, keysInMemory);
@@ -143,6 +182,15 @@ public sealed class StartupHttpTests : IDisposable
         await restartedApp.SeedSessionAsync(restartedClient);
         Assert.Matches($@"<dt>Imported Snapshots</dt>\s*<dd>{savedSnapshotCount}</dd>",
             await restartedClient.GetStringAsync("/"));
+        if (startingMigration == SharedMediaMigration)
+        {
+            var restartedFactory = restartedApp.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+            await using var restartedContext = await restartedFactory.CreateDbContextAsync();
+            var itemSlot = await restartedContext.ItemTimeSlotStatCache.SingleAsync();
+            var screenerSlot = await restartedContext.ScreenerSlotStatCache.SingleAsync();
+            Assert.Equal((765, savedUtc, 110L), (itemSlot.ItemId, itemSlot.EndUtc, itemSlot.P5UnitPriceCopper));
+            Assert.Equal((765, savedUtc, 19.875m), (screenerSlot.ItemId, screenerSlot.EndUtc, screenerSlot.SpreadPercentage));
+        }
     }
 
     [Theory]
@@ -177,6 +225,33 @@ public sealed class StartupHttpTests : IDisposable
         var error = Assert.Throws<InvalidOperationException>(() => app.CreateClient());
         Assert.Contains("does not match the supported migration chain", error.Message);
         Assert.Equal(originalDatabase, await File.ReadAllBytesAsync(DatabasePath));
+    }
+
+    [Fact]
+    public async Task RevertingCacheSchemaPreservesSnapshotsAndTheirObservationCascade()
+    {
+        await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
+        await using var db = database.CreateDbContext();
+        var savedUtc = DateTime.UtcNow;
+        var snapshot = new CommoditySnapshot
+        {
+            Region = "eu", HouseId = 123, Ruleset = 15, HouseName = "Auction House", DownloadedUtc = savedUtc,
+            Observations = [new CommodityObservation { ItemId = 765, UnitPriceCopper = 100, Quantity = 10 }]
+        };
+        db.AuctionHouses.Add(new AuctionHouse { Region = "eu", HouseId = 123 });
+        db.CommoditySnapshots.Add(snapshot);
+        db.ItemTimeSlotStatCache.Add(ItemSlot(savedUtc.AddHours(-1), savedUtc));
+        db.ScreenerSlotStatCache.Add(ScreenerSlot(savedUtc.AddHours(-1), savedUtc));
+        await db.SaveChangesAsync();
+
+        await db.Database.MigrateAsync(SharedMediaMigration);
+
+        Assert.Equal(SharedMediaMigration, (await db.Database.GetAppliedMigrationsAsync()).Last());
+        var savedSnapshot = await db.CommoditySnapshots.AsNoTracking().Include(entry => entry.Observations).SingleAsync();
+        Assert.Equal(snapshot.Id, savedSnapshot.Id);
+        Assert.Equal(10, Assert.Single(savedSnapshot.Observations).Quantity);
+        await db.CommoditySnapshots.ExecuteDeleteAsync();
+        Assert.False(await db.CommodityObservations.AnyAsync());
     }
 
     public void Dispose()

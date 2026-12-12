@@ -4,6 +4,7 @@ using AutoTest.Utils;
 using Core.Data;
 using Core.Data.Entities;
 using Microsoft.EntityFrameworkCore;
+using static AutoTest.StatisticsCacheTestRows;
 
 namespace AutoTest;
 
@@ -43,6 +44,63 @@ public sealed partial class ImporterAuctionTests
     }
 
     [Fact]
+    public async Task RemovesHousesAfterTheirLastSnapshotAndCacheReferenceAreGone()
+    {
+        await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
+        await using var db = database.CreateDbContext();
+        using var provider = new SimulatedBattleNet(_ => throw new InvalidOperationException("Unexpected API request"));
+        await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider, runCleanup: true);
+        var now = app.Clock.GetUtcNow().UtcDateTime;
+        var cutoff = now.AddHours(1).AddDays(-30);
+
+        AddSnapshot("eu", 123, cutoff);
+        AddSnapshot("eu", 124, cutoff);
+        AddSnapshot("eu", 125, cutoff);
+        AddSnapshot("us", 123, now);
+        db.ItemTimeSlotStatCache.Add(ItemSlot(cutoff.AddHours(-1), cutoff, houseId: 123));
+        db.ScreenerSlotStatCache.Add(ScreenerSlot(cutoff.AddHours(-1), cutoff, houseId: 124));
+        db.AuctionHouseIndexes.Add(new AuctionHouseIndex
+        {
+            Region = "eu", Ruleset = 15, DownloadedUtc = now,
+            Houses = [new AuctionHouseIndexEntry { HouseId = 125, Name = "Auction House" }]
+        });
+        db.AuctionImportCycles.Add(new AuctionImportCycle
+        {
+            StartedUtc = now,
+            Houses = [new AuctionHouseImport { CycleId = 0, Region = "eu", Ruleset = 15, HouseId = 125, HouseName = "Auction House" }]
+        });
+        await db.SaveChangesAsync();
+
+        _ = app.Services;
+        var retainedEuHouses = await db.AuctionHouses.Where(house => house.Region == "eu")
+            .OrderBy(house => house.HouseId).Select(house => house.HouseId).ToArrayAsync();
+        Assert.Equal([123, 124], retainedEuHouses);
+        Assert.Equal("us", (await db.CommoditySnapshots.AsNoTracking().SingleAsync()).Region);
+        Assert.Equal(1, await db.ItemTimeSlotStatCache.CountAsync());
+        Assert.Equal(1, await db.ScreenerSlotStatCache.CountAsync());
+
+        await db.ItemTimeSlotStatCache.ExecuteDeleteAsync();
+        await db.ScreenerSlotStatCache.ExecuteDeleteAsync();
+        await WaitForCleanupTimerAsync(app.Clock);
+        app.Clock.Advance(TimeSpan.FromHours(1));
+        await WaitForCleanupTimerAsync(app.Clock);
+
+        var remaining = await db.AuctionHouses.AsNoTracking().SingleAsync();
+        Assert.Equal(("us", 123), (remaining.Region, remaining.HouseId));
+        Assert.Equal(125, (await db.Set<AuctionHouseIndexEntry>().SingleAsync()).HouseId);
+        Assert.Equal(125, (await db.AuctionHouseImports.SingleAsync()).HouseId);
+
+        void AddSnapshot(string region, int houseId, DateTime downloadedUtc)
+        {
+            db.AuctionHouses.Add(new AuctionHouse { Region = region, HouseId = houseId });
+            db.CommoditySnapshots.Add(new CommoditySnapshot
+            {
+                Region = region, HouseId = houseId, Ruleset = 15, HouseName = "Auction House", DownloadedUtc = downloadedUtc
+            });
+        }
+    }
+
+    [Fact]
     public async Task RemovesFallbackDuringOutageAndRebuildsSnapshotWithoutPurgedValidators()
     {
         await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
@@ -69,6 +127,7 @@ public sealed partial class ImporterAuctionTests
             Region = "eu", Ruleset = 15, DownloadedUtc = due,
             Houses = [new AuctionHouseIndexEntry { HouseId = 123, Name = "Alliance Auction House" }]
         });
+        db.AuctionHouses.Add(new AuctionHouse { Region = "eu", HouseId = 123 });
         db.CommoditySnapshots.Add(new CommoditySnapshot
         {
             Region = "eu", Ruleset = 15, HouseId = 123, HouseName = "Alliance RP PVP", DownloadedUtc = due,
@@ -127,6 +186,7 @@ public sealed partial class ImporterAuctionTests
             Region = "eu", Ruleset = 15, DownloadedUtc = now,
             Houses = [new AuctionHouseIndexEntry { HouseId = 123, Name = "Alliance Auction House" }]
         });
+        db.AuctionHouses.Add(new AuctionHouse { Region = "eu", HouseId = 123 });
         db.CommoditySnapshots.Add(new CommoditySnapshot
         {
             Region = "eu", Ruleset = 15, HouseId = 123, HouseName = "Alliance RP PVP",
@@ -162,6 +222,7 @@ public sealed partial class ImporterAuctionTests
 
     private static void AddRetentionRows(AppDbContext db, int id, DateTimeOffset timestamp)
     {
+        db.AuctionHouses.Add(new AuctionHouse { Region = "eu", HouseId = id });
         db.AuctionHouseIndexes.Add(new AuctionHouseIndex
         {
             Ruleset = id, Region = "eu", DownloadedUtc = timestamp.UtcDateTime,
@@ -192,6 +253,7 @@ public sealed partial class ImporterAuctionTests
 
     private static async Task AssertRemainingRowsAsync(AppDbContext db, params int[] expected)
     {
+        Assert.Equal(expected, await db.AuctionHouses.OrderBy(house => house.HouseId).Select(house => house.HouseId).ToArrayAsync());
         Assert.Equal(expected, await db.AuctionHouseIndexes.OrderBy(index => index.Ruleset).Select(index => index.Ruleset).ToArrayAsync());
         Assert.Equal(expected, await db.Set<AuctionHouseIndexEntry>().OrderBy(house => house.HouseId).Select(house => house.HouseId).ToArrayAsync());
         Assert.Equal(expected, await db.CommoditySnapshots.OrderBy(snapshot => snapshot.HouseId).Select(snapshot => snapshot.HouseId).ToArrayAsync());

@@ -58,6 +58,12 @@ public sealed class DownloadedDataCleanup(
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"DELETE FROM AuditEvent WHERE TimestampUtc <= {cutoff}", cancellationToken);
 
+        await db.AuctionHouses.Where(house =>
+            !db.CommoditySnapshots.Any(snapshot => snapshot.Region == house.Region && snapshot.HouseId == house.HouseId)
+            && !db.ItemTimeSlotStatCache.Any(slot => slot.Region == house.Region && slot.HouseId == house.HouseId)
+            && !db.ScreenerSlotStatCache.Any(slot => slot.Region == house.Region && slot.HouseId == house.HouseId))
+            .ExecuteDeleteAsync(cancellationToken);
+
         await transaction.CommitAsync(cancellationToken);
     }
 }

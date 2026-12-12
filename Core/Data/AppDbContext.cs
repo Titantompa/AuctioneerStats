@@ -10,8 +10,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<BattleNetUserDomain> BattleNetUserDomains => Set<BattleNetUserDomain>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<AuctionHouseIndex> AuctionHouseIndexes => Set<AuctionHouseIndex>();
+    public DbSet<AuctionHouse> AuctionHouses => Set<AuctionHouse>();
     public DbSet<CommoditySnapshot> CommoditySnapshots => Set<CommoditySnapshot>();
     public DbSet<CommodityObservation> CommodityObservations => Set<CommodityObservation>();
+    public DbSet<ItemTimeSlotStatCache> ItemTimeSlotStatCache => Set<ItemTimeSlotStatCache>();
+    public DbSet<ScreenerSlotStatCache> ScreenerSlotStatCache => Set<ScreenerSlotStatCache>();
     public DbSet<AuctionImportCycle> AuctionImportCycles => Set<AuctionImportCycle>();
     public DbSet<AuctionHouseImport> AuctionHouseImports => Set<AuctionHouseImport>();
     public DbSet<BattleNetItem> BattleNetItems => Set<BattleNetItem>();
@@ -47,15 +50,33 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             .OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<AuctionHouseIndexEntry>().HasKey(house => new { house.IndexId, house.HouseId });
 
+        modelBuilder.Entity<AuctionHouse>().HasKey(house => new { house.Region, house.HouseId });
+
         var snapshots = modelBuilder.Entity<CommoditySnapshot>();
         snapshots.Property(snapshot => snapshot.DownloadedUtc).HasConversion(utc);
         snapshots.Property(snapshot => snapshot.UpstreamSnapshotUtc).HasConversion(utc);
         snapshots.HasIndex(snapshot => new { snapshot.Region, snapshot.HouseId, snapshot.DownloadedUtc });
         snapshots.HasIndex(snapshot => snapshot.DownloadedUtc);
+        snapshots.HasOne<AuctionHouse>().WithMany().HasForeignKey(snapshot => new { snapshot.Region, snapshot.HouseId })
+            .OnDelete(DeleteBehavior.Restrict);
         snapshots.HasMany(snapshot => snapshot.Observations).WithOne().HasForeignKey(entry => entry.SnapshotId)
             .OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<CommodityObservation>()
             .HasKey(entry => new { entry.SnapshotId, entry.ItemId, entry.UnitPriceCopper });
+
+        var itemSlots = modelBuilder.Entity<ItemTimeSlotStatCache>();
+        itemSlots.Property(slot => slot.StartUtc).HasConversion(utc);
+        itemSlots.Property(slot => slot.EndUtc).HasConversion(utc);
+        itemSlots.HasIndex(slot => new { slot.Region, slot.HouseId, slot.ItemId, slot.StartUtc, slot.EndUtc }).IsUnique();
+        itemSlots.HasOne<AuctionHouse>().WithMany().HasForeignKey(slot => new { slot.Region, slot.HouseId })
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var screenerSlots = modelBuilder.Entity<ScreenerSlotStatCache>();
+        screenerSlots.Property(slot => slot.StartUtc).HasConversion(utc);
+        screenerSlots.Property(slot => slot.EndUtc).HasConversion(utc);
+        screenerSlots.HasIndex(slot => new { slot.Region, slot.HouseId, slot.ItemId, slot.StartUtc, slot.EndUtc }).IsUnique();
+        screenerSlots.HasOne<AuctionHouse>().WithMany().HasForeignKey(slot => new { slot.Region, slot.HouseId })
+            .OnDelete(DeleteBehavior.Restrict);
 
         var items = modelBuilder.Entity<BattleNetItem>();
         items.HasKey(item => new { item.Namespace, item.Locale, item.ItemId });

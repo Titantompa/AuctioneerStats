@@ -17,6 +17,19 @@ namespace Core.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.12");
 
+            modelBuilder.Entity("Core.Data.Entities.AuctionHouse", b =>
+                {
+                    b.Property<string>("Region")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("HouseId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Region", "HouseId");
+
+                    b.ToTable("AuctionHouses");
+                });
+
             modelBuilder.Entity("Core.Data.Entities.AuctionHouseImport", b =>
                 {
                     b.Property<long>("Id")
@@ -304,6 +317,93 @@ namespace Core.Data.Migrations
                     b.ToTable("CommoditySnapshots");
                 });
 
+            modelBuilder.Entity("Core.Data.Entities.ItemTimeSlotStatCache", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("AvgListedUnits")
+                        .HasColumnType("REAL");
+
+                    b.Property<DateTime>("EndUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("HouseId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("MedianUnitPriceCopper")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("MinimumUnitPriceCopper")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("P25UnitPriceCopper")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("P5UnitPriceCopper")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Region")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SnapshotCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("StartUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Region", "HouseId", "ItemId", "StartUtc", "EndUtc")
+                        .IsUnique();
+
+                    b.ToTable("ItemTimeSlotStatCache");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.ScreenerSlotStatCache", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("EndUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("HighestHourlyP5Copper")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("HouseId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("LowestHourlyP5Copper")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Region")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("SpreadPercentage")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("StartUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Region", "HouseId", "ItemId", "StartUtc", "EndUtc")
+                        .IsUnique();
+
+                    b.ToTable("ScreenerSlotStatCache");
+                });
+
             modelBuilder.Entity("Core.Data.Entities.AuctionHouseImport", b =>
                 {
                     b.HasOne("Core.Data.Entities.AuctionImportCycle", null)
@@ -337,6 +437,33 @@ namespace Core.Data.Migrations
                         .WithMany("Observations")
                         .HasForeignKey("SnapshotId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.CommoditySnapshot", b =>
+                {
+                    b.HasOne("Core.Data.Entities.AuctionHouse", null)
+                        .WithMany()
+                        .HasForeignKey("Region", "HouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.ItemTimeSlotStatCache", b =>
+                {
+                    b.HasOne("Core.Data.Entities.AuctionHouse", null)
+                        .WithMany()
+                        .HasForeignKey("Region", "HouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.ScreenerSlotStatCache", b =>
+                {
+                    b.HasOne("Core.Data.Entities.AuctionHouse", null)
+                        .WithMany()
+                        .HasForeignKey("Region", "HouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

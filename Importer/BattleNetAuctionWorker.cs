@@ -318,7 +318,22 @@ public sealed partial class BattleNetAuctionWorker(
 
         attempt.ElapsedMilliseconds = (long)clock.GetElapsedTime(started).TotalMilliseconds;
         db.AuctionHouseImports.Add(attempt);
-        await db.SaveChangesAsync(cancellationToken);
+        await using (var transaction = snapshot is null ? null : await db.Database.BeginTransactionAsync(cancellationToken))
+        {
+            if (transaction is not null)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO AuctionHouses (Region, HouseId) VALUES ({region}, {houseId})
+                    ON CONFLICT (Region, HouseId) DO NOTHING;
+                    """, cancellationToken);
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+        }
         db.ChangeTracker.Clear();
         await AuditAsync(message, cancellationToken);
         return snapshot;
