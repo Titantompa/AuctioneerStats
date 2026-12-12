@@ -28,11 +28,11 @@
 - Use `decimal` copper amounts for monetary calculations, including intermediate results. Round to whole copper at the storage or display boundary. Use the unrounded values for further calculations.
 - Display monetary amounts in the UI with `WowMoney` as gold (`g`), silver (`s`), and copper (`c`). One silver equals 100 copper, and one gold equals 100 silver (10,000 copper). For example, 12,345 copper displays as `1g 23s 45c`. Use a single leading minus sign for negative amounts. [WoW currency display](STEP3-5.md)
 
-### Auction Scan History
+### Auction Snapshot History
 
-- Each imported file represents a view of the auction house at its UTC scan time. `ImportedFile.LatestScannedAt` stores that time, and `AuctionEntry.LastScannedTimestamp` copies it onto each listing in the file. `AuctionEntry.ScannedTimestamp` records when the individual listing was scanned.
-- For snapshot and slot price statistics, each import contributes one snapshot per faction and item with eligible listings. The intraday chart also includes successful snapshots covering the faction with zero eligible listings for the item. Use `ImportedFileId` to identify the snapshot and the file's scan time to place it in the time series. A WoW auction that appears in multiple imports contributes to each import's snapshot. Distinct imports at the same scan time count separately.
-- UTC slots include their start and exclude their end. A scan on a shared boundary belongs to the slot that starts at that time. [Snapshot and UTC slot statistics](STEP3-1.md)
+- Each saved `CommoditySnapshot` represents one auction house response. Identify the house by `(Region, HouseId)` and the snapshot by `Id`. Place the snapshot in the time series using `UpstreamSnapshotUtc` when available and `DownloadedUtc` otherwise.
+- For snapshot and slot price statistics, include saved snapshots with eligible observations for the selected auction house and item. The intraday supply chart also counts saved snapshots for the selected house with zero eligible observations for the item. Distinct snapshots at the same UTC time count separately.
+- UTC slots include their start and exclude their end. A snapshot on a shared boundary belongs to the slot that starts at that time. [Snapshot and UTC slot statistics](STEP3-1.md)
 
 ### Downloaded Data Retention
 
@@ -48,7 +48,7 @@
 
 - Add or update automated integration tests in `AutoTest` whenever a step adds or changes behavior that spans HTTP and the database. Start the real app with `WebApplicationFactory<Program>` and send requests through its in-process `TestServer` client. Assert observable responses and persisted outcomes relevant to the change.
 - Use the real SQLite provider with foreign keys enabled and apply the application's EF Core migrations. Give each test a uniquely named, shared in-memory database and keep one connection open for the test's lifetime so the app can create its own `DbContext` instances.
-- Keep Data Protection keys in memory. Use small synthetic inputs and the app's registered services to prepare data when the workflow has no HTTP endpoint. Reuse the test host setup from [AuctionPageHttpTests.cs](../AutoTest/AuctionPageHttpTests.cs) as the suite grows.
+- Keep Data Protection keys in memory. Use small synthetic inputs and the app's registered services to prepare data when the workflow has no HTTP endpoint. Reuse the shared [TestWebApp](../AutoTest/Utils/TestWebApp.cs) host as the suite grows.
 - Use file-backed integration tests for database replacement and WAL. Use browser tests for behavior that depends on Blazor interactivity or JavaScript.
 
 <a id="database-replacement-policy"></a>
