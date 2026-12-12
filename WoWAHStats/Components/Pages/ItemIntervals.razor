@@ -1,0 +1,108 @@
+@using Microsoft.AspNetCore.Components.Authorization
+@using WoWAHStats.Authentication
+@implements IDisposable
+@inject AuthenticationStateProvider Auth
+@inject BattleNetSessions Sessions
+@inject IArbitrageAnalyticsService Analytics
+@inject TimeProvider Clock
+
+@if (_history is { } history)
+{
+    @if (!history.SeenInLastThreeDays)
+    {
+        <div class="scan-warning" role="alert">
+            @if (history.LastEligibleUtc is null)
+            {
+                <span>We couldn't find a valid listing for this item in the saved scans for this auction house.</span>
+            }
+            else
+            {
+                <span>This item has not been seen in a scan in the last three days.</span>
+            }
+        </div>
+    }
+    <section class="card market" aria-labelledby="history-heading">
+        <h2 id="history-heading">Hourly trends</h2>
+        <div class="market-controls">
+            <label>Lookback
+                <select disabled="@(!Ready)" @bind="_lookback" @bind:after="ChangeAsync">
+                    <option value="ThirtyDays">30d</option>
+                    <option value="SevenDays">7d</option>
+                    <option value="All">All</option>
+                </select>
+            </label>
+            <label>Day group
+                <select disabled="@(!Ready)" @bind="_mode" @bind:after="ChangeAsync">
+                    <option value="All">All Days</option>
+                    <option value="Compare">Compare Weekday vs. Weekend</option>
+                    <option value="Weekdays">Weekdays Only</option>
+                    <option value="Weekends">Weekends Only</option>
+                </select>
+            </label>
+        </div>
+        <output>@_window.First.ToString("yyyy-MM-dd") – @_window.Last.ToString("yyyy-MM-dd")</output>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public int ItemId { get; set; }
+    [Parameter, EditorRequired] public HouseOption House { get; set; } = null!;
+    [Parameter, EditorRequired] public TimeZoneInfo Zone { get; set; } = null!;
+    [Parameter] public bool Ready { get; set; }
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private CancellationTokenSource? _pending;
+    private string? _session;
+    private ScanHistory? _history;
+    private Lookback _lookback;
+    private DayMode _mode;
+    private LocalWindow _window;
+    private ILookup<HourGroup, LocalSlot>? _groups;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _session = BattleNetSessions.GetId((await Auth.GetAuthenticationStateAsync()).User);
+        (_lookback, _mode) = Sessions.GetIntervals(_session);
+        _history = await Analytics.GetHistoryAsync(House.Region, House.HouseId, ItemId,
+            Clock.GetUtcNow().UtcDateTime, _lifetime.Token);
+    }
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private Task ChangeAsync()
+    {
+        Sessions.SetIntervals(_session, new(_lookback, _mode));
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_history is null)
+            return;
+
+        _window = LocalWindow.Resolve(_history, _lookback, Zone);
+        if (!Ready)
+            return;
+
+        _pending?.Cancel();
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _pending = request;
+        _groups = null;
+        try
+        {
+            _groups = await _window.GetGroupsAsync(Zone, _mode, Analytics, House, ItemId, request.Token);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        finally
+        {
+            if (_pending == request)
+                _pending = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}

@@ -74,13 +74,8 @@ public sealed class AuctionBrowser(IDbContextFactory<AppDbContext> contexts, IIt
             var requested = choices.Where(h => h.HouseId == houseId).ToArray();
             if (requested.Length == 1)
                 selected = requested[0];
-            else if (items.Count == 1)
-            {
-                var market = choices[0].Region;
-                var name = await snapshots.Where(s => s.Region == market && s.HouseId == houseId)
-                    .OrderByDescending(s => s.Id).Select(s => s.HouseName).FirstOrDefaultAsync(token);
-                selected = new HouseOption(market, houseId.Value, name ?? "Auction house");
-            }
+            else if (requested.Length == 0)
+                return null;
         }
 
         var item = items[$"static-forever-{selected?.Region ?? choices[0].Region}"];

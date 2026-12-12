@@ -49,7 +49,7 @@ public sealed partial class ImporterAuctionTests
         Assert.Contains("https://www.wowhead.com/forever/item=1", detail);
         Assert.Contains("Alliance Dust", detail);
         Assert.Contains("Alliance RP PVP", detail);
-        Assert.Contains("No eligible statistics", await client.GetStringAsync("/item/1?region=eu&houseId=113"));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/item/1?region=eu&houseId=113")).StatusCode);
         Assert.Contains("No eligible statistics", await client.GetStringAsync("/item/6"));
         var choose = await client.GetStringAsync("/item/7");
         Assert.Contains("Choose an auction house", choose);

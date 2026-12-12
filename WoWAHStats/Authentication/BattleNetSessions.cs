@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using WoWAHStats.Services;
 
 namespace WoWAHStats.Authentication;
 
@@ -33,6 +34,21 @@ internal sealed class BattleNetSessions(BattleNetApi api, BattleNetAccounts acco
             session.StartExpiryTimer(clock.CreateTimer(
                 _ => Expire(id), null, TimerDelay(remaining), Timeout.InfiniteTimeSpan));
             return id;
+        }
+    }
+
+    public IntervalPreferences GetIntervals(string? id)
+    {
+        lock (_lock)
+            return FindActive(id)?.Intervals ?? default;
+    }
+
+    public void SetIntervals(string? id, IntervalPreferences preferences)
+    {
+        lock (_lock)
+        {
+            if (FindActive(id) is { } session)
+                session.Intervals = preferences;
         }
     }
 
@@ -221,6 +237,7 @@ internal sealed class BattleNetSessions(BattleNetApi api, BattleNetAccounts acco
     {
         private readonly CancellationTokenSource _revoked = new();
         public string UserId { get; } = userId;
+        public IntervalPreferences Intervals { get; set; }
         public string Token { get; } = token;
         public DateTimeOffset ExpiresAt { get; } = expiresAt;
         public DateTimeOffset CheckedAt { get; set; } = checkedAt;

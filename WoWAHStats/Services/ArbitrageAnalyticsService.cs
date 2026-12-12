@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Core.Data;
 using Core.Data.Entities;
 using Core.Statistics;
@@ -14,8 +15,17 @@ public sealed class LiquidityDepthOptions
     public int MaxLevels { get; set; } = 25;
 }
 
+public sealed record ScanHistory(DateTime FirstUtc, DateTime LastUtc, DateTime? LastEligibleUtc,
+    bool SeenInLastThreeDays);
+
 public interface IArbitrageAnalyticsService
 {
+    Task<ScanHistory?> GetHistoryAsync(string region, int houseId, int itemId, DateTime nowUtc,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyDictionary<UtcSlot, ItemTimeSlotStatCache?>> GetSlotsAsync(string region, int houseId,
+        int itemId, IReadOnlyCollection<UtcSlot> slots, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<LiquidityLevel>> GetLiquidityDepthAsync(string region, int houseId, int itemId,
         CancellationToken cancellationToken);
 
@@ -48,46 +58,110 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         return CommodityStatistics.CalculateLiquidityDepth(observations, liquidity.Value.MaxLevels);
     }
 
-    public async Task<ItemTimeSlotStatCache?> GetSlotAsync(string region, int houseId, int itemId, UtcSlot slot,
+    public async Task<ScanHistory?> GetHistoryAsync(string region, int houseId, int itemId, DateTime nowUtc,
         CancellationToken cancellationToken)
     {
-        ValidateBounds(slot);
         await using var db = await contexts.CreateDbContextAsync(cancellationToken);
-        // SQLite takes the write lock at BEGIN. Resolve, read, and populate under the same lock as
-        // imports and retention so no writer can invalidate the inputs while a result is materialized.
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var cached = await db.ItemTimeSlotStatCache.AsNoTracking().SingleOrDefaultAsync(row =>
-            row.Region == region && row.HouseId == houseId && row.ItemId == itemId
-            && row.StartUtc == slot.StartUtc && row.EndUtc == slot.EndUtc, cancellationToken);
-        if (cached is not null)
-            return cached;
-
-        var snapshots = EligibleSnapshots(db, region, houseId, itemId).Where(snapshot =>
-            (snapshot.UpstreamSnapshotUtc ?? snapshot.DownloadedUtc) >= slot.StartUtc
-            && (snapshot.UpstreamSnapshotUtc ?? snapshot.DownloadedUtc) < slot.EndUtc);
-        var history = await ReadStatisticsAsync(snapshots, region, houseId, itemId, cancellationToken);
-        var stats = CommodityStatistics.CalculateSlots(history, [slot]).SingleOrDefault();
-        if (stats is null)
+        var scans = await db.CommoditySnapshots
+            .Where(s => s.Region == region && s.HouseId == houseId)
+            .Select(s => new
+            {
+                Time = s.UpstreamSnapshotUtc ?? s.DownloadedUtc,
+                Eligible = s.Observations.Any(o => o.ItemId == itemId && o.UnitPriceCopper > 0 && o.Quantity > 0)
+            }).ToListAsync(cancellationToken);
+        if (scans.Count == 0)
             return null;
 
-        var row = new ItemTimeSlotStatCache
+        var eligible = scans.Where(s => s.Eligible).Select(s => (DateTime?)s.Time).ToArray();
+        var cutoff = nowUtc.AddHours(-72);
+        return new ScanHistory(scans.Min(s => s.Time), scans.Max(s => s.Time), eligible.Max(),
+            eligible.Any(time => time >= cutoff && time <= nowUtc));
+    }
+
+    public async Task<ItemTimeSlotStatCache?> GetSlotAsync(string region, int houseId, int itemId, UtcSlot slot,
+        CancellationToken cancellationToken) =>
+        (await GetSlotsAsync(region, houseId, itemId, [slot], cancellationToken))[slot];
+
+    public async Task<IReadOnlyDictionary<UtcSlot, ItemTimeSlotStatCache?>> GetSlotsAsync(string region, int houseId,
+        int itemId, IReadOnlyCollection<UtcSlot> slots, CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<UtcSlot, ItemTimeSlotStatCache?>();
+        foreach (var slot in slots)
         {
-            Region = region,
-            HouseId = houseId,
-            ItemId = itemId,
-            StartUtc = slot.StartUtc,
-            EndUtc = slot.EndUtc,
-            MinimumUnitPriceCopper = WholeCopper(stats.MinimumUnitPrice),
-            P5UnitPriceCopper = WholeCopper(stats.P5UnitPrice),
-            P25UnitPriceCopper = WholeCopper(stats.P25UnitPrice),
-            MedianUnitPriceCopper = WholeCopper(stats.MedianUnitPrice),
-            SnapshotCount = stats.SnapshotCount,
-            AvgListedUnits = (double)stats.AverageListedUnits
-        };
-        db.ItemTimeSlotStatCache.Add(row);
-        await db.SaveChangesAsync(cancellationToken);
+            ValidateBounds(slot);
+            result[slot] = null;
+        }
+        if (result.Count == 0)
+            return result;
+
+        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+        // Hold one SQLite write lock across cache lookup and materialization, including concurrent imports/expiry.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var start = slots.Min(s => s.StartUtc);
+        var end = slots.Max(s => s.EndUtc);
+        var cache = db.ItemTimeSlotStatCache.AsNoTracking().Where(row =>
+            row.Region == region && row.HouseId == houseId && row.ItemId == itemId
+            && row.StartUtc >= start && row.StartUtc < end && row.EndUtc <= end);
+        await ReadCacheAsync();
+        var missing = result.Where(pair => pair.Value is null).Select(pair => pair.Key).ToArray();
+        if (missing.Length == 0)
+            return result;
+
+        // Empty hours have no cache row. Check timestamps first so a warm view skips listing reads.
+        var candidates = await EligibleSnapshots(db, region, houseId, itemId)
+            .Where(s => (s.UpstreamSnapshotUtc ?? s.DownloadedUtc) >= start
+                && (s.UpstreamSnapshotUtc ?? s.DownloadedUtc) < end)
+            .Select(s => new { s.Id, Time = s.UpstreamSnapshotUtc ?? s.DownloadedUtc })
+            .ToListAsync(cancellationToken);
+        var ids = candidates.Where(s => missing.Any(slot => slot.StartUtc <= s.Time && s.Time < slot.EndUtc))
+            .Select(s => s.Id).ToArray();
+        if (ids.Length == 0)
+            return result;
+
+        var history = await ReadStatisticsAsync(db.CommoditySnapshots.AsNoTracking().Where(s => ids.Contains(s.Id)),
+            region, houseId, itemId, cancellationToken);
+        var summaries = CommodityStatistics.CalculateSlots(history, missing);
+        await InsertSlotsAsync(db, region, houseId, itemId, summaries, cancellationToken);
+        await ReadCacheAsync();
         await transaction.CommitAsync(cancellationToken);
-        return row;
+        return result;
+
+        async Task ReadCacheAsync()
+        {
+            foreach (var row in await cache.ToListAsync(cancellationToken))
+            {
+                var key = new UtcSlot(row.StartUtc, row.EndUtc);
+                if (result.ContainsKey(key))
+                    result[key] = row;
+            }
+        }
+    }
+
+    private static async Task InsertSlotsAsync(AppDbContext db, string region, int houseId, int itemId,
+        IReadOnlyList<CommoditySlotStatistics> summaries, CancellationToken cancellationToken)
+    {
+        // SQLite's EF provider otherwise issues one INSERT per row. Keep each command below 999 parameters.
+        foreach (var batch in summaries.Chunk(100))
+        {
+            var parameters = new List<object> { region, houseId, itemId };
+            var values = new List<string>();
+            foreach (var stats in batch)
+            {
+                var offset = parameters.Count;
+                parameters.AddRange([stats.Slot.StartUtc, stats.Slot.EndUtc, WholeCopper(stats.MinimumUnitPrice),
+                    WholeCopper(stats.P5UnitPrice), WholeCopper(stats.P25UnitPrice), WholeCopper(stats.MedianUnitPrice),
+                    stats.SnapshotCount, (double)stats.AverageListedUnits]);
+                var fields = Enumerable.Range(offset, 8).Select(i => "{" + i + "}");
+                values.Add("({0},{1},{2}," + string.Join(",", fields) + ")");
+            }
+            const string insert = """
+                INSERT INTO ItemTimeSlotStatCache
+                (Region,HouseId,ItemId,StartUtc,EndUtc,MinimumUnitPriceCopper,P5UnitPriceCopper,
+                 P25UnitPriceCopper,MedianUnitPriceCopper,SnapshotCount,AvgListedUnits) VALUES
+                """;
+            var statement = FormattableStringFactory.Create(insert + string.Join(",", values), parameters.ToArray());
+            await db.Database.ExecuteSqlAsync(statement, cancellationToken);
+        }
     }
 
     public async Task<ScreenerSlotStatCache?> GetScreenerAsync(string region, int houseId, int itemId, UtcSlot bounds,

@@ -3,10 +3,10 @@
 
 ## 1. Current Status
 
-- **Last Completed Step:** [Step 3.7](STEP3-7.md)
+- **Last Completed Step:** [Step 3.8](STEP3-8.md)
 - **Production Deployment:** Deployed after Step 1.5 as a Linux systemd service. Nginx runs on a separate host and proxies to port `5070`. The service uses private writable temporary directories (`PrivateTmp=true`).
 - **Solution / Project Name:** `WoWAHStats`
-- **Build & Run Status:** .NET 10 Release build and all 93 tests pass.
+- **Build & Run Status:** .NET 10 Release build and all 106 tests pass with the optional Edge browser test enabled.
 
 ## 2. Configuration
 
@@ -47,6 +47,7 @@
 - `Core.Statistics.CommodityStatistics.CalculateSnapshots` accepts commodity snapshots, observations, region, house ID, and item ID and returns `CommoditySnapshotStatistics`. `CalculateSlots` accepts those results and `UtcSlot` bounds and returns `CommoditySlotStatistics`. Both methods are pure calculations.
 - Scoped `IArbitrageAnalyticsService` exposes `GetSlotAsync(region, houseId, itemId, UtcSlot, cancellationToken)` and `GetScreenerAsync(region, houseId, itemId, UtcSlot or TimeSpan, cancellationToken)`. It populates the corresponding cache on demand. A zero lookback spans all eligible snapshots. SQLite write transactions serialize cache materialization with snapshot import and expiry.
 - `IArbitrageAnalyticsService.GetItemStatsAsync(region, houseId, itemId or IReadOnlyList<int>, cancellationToken)` returns `ItemStats` with the latest eligible minimum unit price in decimal copper, total listed units, and a cached 7-day UTC screener summary. Snapshot ID breaks ties in resolved UTC time.
+- `IArbitrageAnalyticsService.GetHistoryAsync(region, houseId, itemId, nowUtc, cancellationToken)` returns retained house time bounds, latest eligible item time and 72-hour freshness. `GetSlotsAsync(region, houseId, itemId, slots, cancellationToken)` returns a nullable summary per UTC interval. Single and batch requests share one cache path with parameterized multi-row inserts.
 - Scoped `IItemLookupService.SearchAsync(region, houseId, name, classId, subclassId, cancellationToken)` returns unique `ItemLookupMatch` records including optional subclass names for observed items with regional `en_GB` metadata. It supports literal case-insensitive name matching and class and subclass filters.
 - `IArbitrageAnalyticsService.GetLiquidityDepthAsync(region, houseId, itemId, cancellationToken)` uses the latest eligible snapshot. `CommodityStatistics.CalculateLiquidityDepth` returns ascending price levels or quantity-weighted P5/P95-based brackets with original price bounds, units, cumulative units, cost and supply percentage.
 - Scoped `AuctionBrowser` lists snapshot houses, joins lookup matches to batch statistics by ID, and resolves regional item details, auction house choices, and single-item statistics.
@@ -60,6 +61,8 @@
 - `/` (`Home.razor`, Static SSR) shows distinct item IDs from retained commodity observations, retained snapshots including empty downloads, and registered Battle.net accounts. With zero snapshots it shows a message about the first Battle.net import.
 - With snapshots, `/` renders Interactive Server `ItemScreener` with Alliance preferred, optional `q`, `region`, and `houseId` query parameters, 300 ms name search delay, spread and supply sorting, and links to the selected market. Blank searches skip lookup and analytics.
 - `/item/{ItemId:int}` (Interactive Server) accepts `region` and `houseId`, offers a house choice for ambiguous links, and displays regional labels with numeric fallbacks, a Wowhead link, and available market statistics. Missing matching metadata or observations returns 404.
+- The item header displays the browser timezone from `wwwroot/js/timeZone.js` or a labeled UTC fallback. `ItemIntervals` shows freshness warnings, a local date range and lookback and day controls above liquidity depth. `BattleNetSessions` holds both selections per sign-in, initially 30 days and all days.
+- `LocalWindow.GetGroupsAsync` groups dated intervals and nullable summaries by local hour and day group, including separate UTC intervals for repeated hours. Dated windows use the latest eligible item time or the last house scan. All spans retained house history.
 - The selected item market shows liquidity depth with unit price ranges, per-level supply bars, cumulative units and buyout cost, or an empty state when no listings qualify.
 - The shared header links to `/import-history` and renders Last Import during SSR as the latest retained snapshot download time with a `UTC` suffix, or Never when there are no snapshots.
 - The protected pages' shared menu bar has a Sign out button that posts to `/sign-out` with an antiforgery token.
@@ -87,6 +90,8 @@
 - `AutoTest/ArbitrageAnalyticsTests.cs` covers on-demand materialization, UTC bounds, endpoint membership, unrounded spread, import invalidation, rollback, and overlapping cache requests and imports.
 - `AutoTest/LiquidityDepthTests.cs` covers snapshot selection, weighted brackets and fallback ranges, cost and supply totals, configuration validation, and item page rendering.
 - `AutoTest/ItemScreenerTests.cs` covers catalog and house filtering, single and batch item analytics, snapshot eligibility and tie-breaking, item-specific UTC lookbacks, and fractional screener cache round-trips.
+
+- `AutoTest/LocalIntervalTests.cs` and `IntervalAnalyticsTests.cs` cover clock transitions, day groups, cache batching, history bounds, freshness and session isolation. `IntervalBrowserTests.cs` runs `intervals.cjs` when `WOWAHSTATS_BROWSER_NODE` points to Node with Playwright available. `WOWAHSTATS_BROWSER_CHANNEL=msedge` selects Edge.
 
 ## 7. Known Constraints / Pending Decisions
 

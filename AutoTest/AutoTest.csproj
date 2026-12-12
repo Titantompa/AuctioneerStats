@@ -16,6 +16,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <None Update="intervals.cjs" CopyToOutputDirectory="PreserveNewest" />
         <Using Include="Xunit"/>
     </ItemGroup>
 

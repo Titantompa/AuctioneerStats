@@ -3,12 +3,17 @@
 @implements IDisposable
 @inject AuctionBrowser Browser
 @inject NavigationManager Navigation
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
 
 @if (_details is { } details)
 {
     var item = details.Item;
     <PageTitle>@item.Name | WoW AH Stats</PageTitle>
-    <h1>@item.Name</h1>
+    <div class="item-title">
+        <h1>@item.Name</h1>
+        <span class="zone-badge">@(_zone?.Id ?? "UTC (fallback)")</span>
+    </div>
     <section class="card market" aria-label="Item analytics">
         <div class="market-heading">
             <span>@item.Quality · @details.ClassName · @details.SubclassName · Item level @item.BaseItemLevel</span>
@@ -46,8 +51,10 @@
             </nav>
         }
     </section>
-    @if (details.Selected is not null)
+    @if (details.Selected is { } selected)
     {
+        <ItemIntervals @key="details" ItemId="item.ItemId" House="selected"
+                       Zone="@(_zone ?? TimeZoneInfo.Utc)" Ready="_detected" />
         <section class="card market" aria-labelledby="depth-heading">
             <h2 id="depth-heading">Liquidity depth</h2>
             @if (details.Depth.Count == 0)
@@ -105,6 +112,29 @@
     [SupplyParameterFromQuery] private int? HouseId { get; set; }
     private ItemDetails? _details;
     private CancellationTokenSource? _pending;
+    private TimeZoneInfo? _zone;
+    private bool _detected;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/timeZone.js");
+            var id = await module.InvokeAsync<string?>("getBrowserTimeZone");
+            if (!string.IsNullOrWhiteSpace(id))
+                _zone = TimeZoneInfo.FindSystemTimeZoneById(id);
+        }
+        catch (Exception ex) when (ex is JSException or OperationCanceledException
+            or TimeZoneNotFoundException or InvalidTimeZoneException)
+        {
+            _zone = null;
+        }
+        _detected = true;
+        StateHasChanged();
+    }
 
     protected override async Task OnParametersSetAsync()
     {

@@ -167,6 +167,30 @@ h1 {
     color: var(--muted);
 }
 
+.item-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.zone-badge {
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0.25rem 0.75rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
+.scan-warning {
+    background: #422006;
+    color: #fde68a;
+    border-left: 4px solid var(--accent-gold);
+    padding: 0.85rem 1rem;
+    border-radius: 0.4rem;
+}
+
 .market {
     padding: clamp(1rem, 3vw, 1.5rem);
 }
