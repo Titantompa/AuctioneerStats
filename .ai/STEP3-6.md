@@ -2,7 +2,7 @@
 
 ## Goal
 
-Import the WoW item catalog so users can find current catalog items by name, class, and subclass, see their labels, and follow a Wowhead link generated from the item ID. Include catalog items that have no auction entries.
+Import the WoW item database on demand and track the latest import. Keep name, class, and subclass lookup on `BattleNetItem`, scoped to items with retained commodity observations in the selected auction house. [Item lookup](STEP3-4.md#item-lookup)
 
 ## Technical details
 
@@ -59,10 +59,6 @@ Resolve the positions of all four required columns by name from the first line o
     - Generate `AddItemDatabase` to create both tables and their primary keys, include the required `ItemData.Name` column, and add the optional auction-to-item foreign key. Include the generated migration designer and updated `AppDbContextModelSnapshot`.
     - Apply the migration through `DatabaseInitializer` at app startup. Under the current policy, the first startup with this migration pending recreates `{DataDirectory}/wowahstats.db`. Existing auction scans, upload history, and cached statistics will be cleared, and the full migration chain will create the new schema. Once all migrations are applied, later startups preserve the database. [Database replacement policy](CONTEXT.md#database-replacement-policy)
     - Keep the CSV download and import in the application workflow after schema initialization. This lets the migration run in an offline environment and keeps the import trigger independent of the schema change.
-5. **Item lookup**
-    - Search the current `ItemData` snapshot and return one match per matching `ItemId` with its catalog name, class, and subclass. Use a case-insensitive literal substring match on `ItemData.Name`. Use `ItemData.Class` and `ItemData.SubClass` for category filters. Require a parent class for a subclass filter.
-    - Include matching catalog items regardless of auction history or selected faction. Use each returned `ItemId` to request auction statistics for the selected faction. Items absent from the current catalog are inaccessible through item search and detail pages, even when historical auctions exist.
-    - Generate the Wowhead URL as `https://www.wowhead.com/forever/item={ItemId}` when displaying the link. [Dashboard and item route](STEP3-7.md)
 
 Run from the repository root to generate the migration.
 
@@ -79,4 +75,4 @@ dotnet ef migrations add AddItemDatabase --project WoWAHStats/WoWAHStats.csproj 
 - Verify that opening the configured activation URL displays the confirmation page without fetching the CSV, submitting the form starts the import, and an incorrect path returns `404`.
 - In a browser with a delayed catalog response, verify that submitting the form immediately replaces the button with progress, a rapid double-click sends only one POST, and the outcome replaces the progress display.
 - Test a first import, HTTP `304`, and HTTP `200` with a changed fingerprint or with identical bytes and a different, unchanged, or absent ETag. Verify the outgoing conditional header when available, that every successful import or record replacement leaves exactly one import record, and that a different ETag with identical bytes replaces only that record. Verify that HTTP `304` leaves both tables untouched.
-- Verify that name, class, and subclass lookup returns matching catalog IDs before the first auction scan. Import auctions for catalogued and uncatalogued IDs and verify that auction names cannot affect lookup results. Verify that catalog replacement leaves auction entries intact, updates the optional links when a matching catalog ID is added or removed, and excludes removed IDs from lookup even when their auctions remain stored.
+- Verify that importing the WoW item database leaves the Step 3.4 lookup results sourced from `BattleNetItem` and limited to items with retained commodity observations in the selected house.
