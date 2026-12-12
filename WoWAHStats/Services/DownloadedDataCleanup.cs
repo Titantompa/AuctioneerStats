@@ -54,6 +54,7 @@ public sealed class DownloadedDataCleanup(
         await AuctionStatisticsInvalidation.ForExpiryAsync(db, expiringSnapshots, cancellationToken);
         await expiringSnapshots.ExecuteDeleteAsync(cancellationToken);
         await db.BattleNetItems.Where(item => item.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
+        await db.BattleNetItemClasses.Where(c => c.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
         await db.BattleNetMedia.Where(media => media.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
         await db.AuctionImportCycles.Where(cycle => cycle.StartedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
         // SQLite stores these DateTimeOffset values as UTC text. EF cannot translate their range comparisons.

@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace WoWAHStats.Services;
 
-public sealed record ItemLookupMatch(int ItemId, string Name, int ClassId, int SubclassId);
+public sealed record ItemLookupMatch(int ItemId, string Name, int ClassId, int SubclassId, string? SubclassName = null);
 
 public interface IItemLookupService
 {
@@ -34,7 +34,10 @@ public sealed class ItemLookupService(IDbContextFactory<AppDbContext> contexts) 
             items = items.Where(item => item.SubclassId == subclassId.Value);
 
         var matches = await items.OrderBy(item => item.ItemId)
-            .Select(item => new ItemLookupMatch(item.ItemId, item.Name, item.ClassId, item.SubclassId))
+            .Select(item => new ItemLookupMatch(item.ItemId, item.Name, item.ClassId, item.SubclassId,
+                db.BattleNetItemSubclasses.Where(s => s.Namespace == item.Namespace && s.Locale == item.Locale
+                    && s.ClassId == item.ClassId && s.SubclassId == item.SubclassId)
+                    .Select(s => s.Name).FirstOrDefault()))
             .ToListAsync(cancellationToken);
 
         // OrdinalIgnoreCase handles non-ASCII names and treats SQL wildcard characters literally.

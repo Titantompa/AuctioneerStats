@@ -1,5 +1,25 @@
 namespace Core.Data.Entities;
 
+public sealed class BattleNetItemClass
+{
+    public required string Namespace { get; init; }
+    public required string Locale { get; init; }
+    public int ClassId { get; init; }
+    public required string Name { get; init; }
+    public DateTime DownloadedUtc { get; init; }
+    public bool SubclassesLoaded { get; set; }
+    public List<BattleNetItemSubclass> Subclasses { get; } = [];
+}
+
+public sealed class BattleNetItemSubclass
+{
+    public string Namespace { get; private set; } = null!;
+    public string Locale { get; private set; } = null!;
+    public int ClassId { get; private set; }
+    public int SubclassId { get; init; }
+    public required string Name { get; init; }
+}
+
 public sealed class BattleNetItem
 {
     public required string Namespace { get; set; }

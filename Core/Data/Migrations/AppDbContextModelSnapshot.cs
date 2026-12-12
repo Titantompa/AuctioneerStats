@@ -205,6 +205,57 @@ namespace Core.Data.Migrations
                     b.ToTable("BattleNetItems");
                 });
 
+            modelBuilder.Entity("Core.Data.Entities.BattleNetItemClass", b =>
+                {
+                    b.Property<string>("Namespace")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Locale")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ClassId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("DownloadedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("SubclassesLoaded")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Namespace", "Locale", "ClassId");
+
+                    b.HasIndex("DownloadedUtc");
+
+                    b.ToTable("BattleNetItemClasses");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetItemSubclass", b =>
+                {
+                    b.Property<string>("Namespace")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Locale")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ClassId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SubclassId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Namespace", "Locale", "ClassId", "SubclassId");
+
+                    b.ToTable("BattleNetItemSubclasses");
+                });
+
             modelBuilder.Entity("Core.Data.Entities.BattleNetMedia", b =>
                 {
                     b.Property<string>("Namespace")
@@ -422,6 +473,15 @@ namespace Core.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Core.Data.Entities.BattleNetItemSubclass", b =>
+                {
+                    b.HasOne("Core.Data.Entities.BattleNetItemClass", null)
+                        .WithMany("Subclasses")
+                        .HasForeignKey("Namespace", "Locale", "ClassId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Core.Data.Entities.BattleNetUserDomain", b =>
                 {
                     b.HasOne("Core.Data.Entities.BattleNetUser", null)
@@ -475,6 +535,11 @@ namespace Core.Data.Migrations
             modelBuilder.Entity("Core.Data.Entities.AuctionImportCycle", b =>
                 {
                     b.Navigation("Houses");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetItemClass", b =>
+                {
+                    b.Navigation("Subclasses");
                 });
 
             modelBuilder.Entity("Core.Data.Entities.CommoditySnapshot", b =>

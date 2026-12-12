@@ -1,0 +1,12 @@
+@if (Value is { } spread)
+{
+    <span class="spread-badge @(spread >= 15m ? "high" : null)">@spread.ToString("0.##")%</span>
+}
+else
+{
+    <span>Unavailable</span>
+}
+
+@code {
+    [Parameter] public decimal? Value { get; set; }
+}

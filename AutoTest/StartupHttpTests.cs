@@ -113,7 +113,8 @@ public sealed class StartupHttpTests : IDisposable
             migration => Assert.EndsWith("_AddBattleNetItemCatalog", migration),
             migration => Assert.Equal(MediaReferencesMigration, migration),
             migration => Assert.Equal(SharedMediaMigration, migration),
-            migration => Assert.EndsWith("_AddAuctionStatisticsCaches", migration));
+            migration => Assert.EndsWith("_AddAuctionStatisticsCaches", migration),
+            migration => Assert.EndsWith("_AddBattleNetItemClasses", migration));
         if (startingMigration == MediaReferencesMigration)
         {
             var media = await context.BattleNetMedia.SingleAsync();
@@ -167,7 +168,8 @@ public sealed class StartupHttpTests : IDisposable
             }
 
             Assert.Equal(["AuctionHouseImports", "AuctionHouseIndexEntry", "AuctionHouseIndexes", "AuctionHouses", "AuctionImportCycles", "AuditEvent",
-                "BattleNetItems", "BattleNetMedia", "BattleNetUser", "BattleNetUserDomains", "CommodityObservations", "CommoditySnapshots",
+                "BattleNetItemClasses", "BattleNetItemSubclasses", "BattleNetItems", "BattleNetMedia", "BattleNetUser",
+                "BattleNetUserDomains", "CommodityObservations", "CommoditySnapshots",
                 "ItemTimeSlotStatCache", "ScreenerSlotStatCache"], names);
         }
 

@@ -243,6 +243,12 @@ public sealed partial class ImporterAuctionTests
             Namespace = "static-forever-eu", Locale = "en_GB", ItemId = id, MediaId = id, Name = "Item",
             Quality = "COMMON", DownloadedUtc = timestamp.UtcDateTime
         });
+        db.BattleNetItemClasses.Add(new BattleNetItemClass
+        {
+            Namespace = "static-forever-eu", Locale = "en_GB", ClassId = id, Name = "Category",
+            DownloadedUtc = timestamp.UtcDateTime,
+            Subclasses = { new BattleNetItemSubclass { SubclassId = 0, Name = "Subtype" } }
+        });
         db.BattleNetMedia.Add(new BattleNetMedia
         {
             Namespace = "static-forever-eu", Locale = "en_GB", MediaType = "item", MediaId = id,
@@ -266,6 +272,8 @@ public sealed partial class ImporterAuctionTests
         Assert.Equal(expected.Select(id => (long)id), observations.Select(observation => observation.Quantity));
         Assert.All(observations, observation => Assert.Equal(1, observation.ItemId));
         Assert.Equal(expected, await db.BattleNetItems.OrderBy(item => item.ItemId).Select(item => item.ItemId).ToArrayAsync());
+        Assert.Equal(expected, await db.BattleNetItemClasses.OrderBy(c => c.ClassId).Select(c => c.ClassId).ToArrayAsync());
+        Assert.Equal(expected, await db.BattleNetItemSubclasses.OrderBy(s => s.ClassId).Select(s => s.ClassId).ToArrayAsync());
         Assert.Equal(expected.Select(id => (long)id), await db.BattleNetMedia.OrderBy(media => media.MediaId).Select(media => media.MediaId).ToArrayAsync());
         Assert.Equal(expected.Length, await db.AuctionImportCycles.CountAsync());
         Assert.Equal(expected, await db.AuctionHouseImports.OrderBy(house => house.HouseId).Select(house => house.HouseId).ToArrayAsync());

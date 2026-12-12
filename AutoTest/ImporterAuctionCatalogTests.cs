@@ -13,6 +13,62 @@ namespace AutoTest;
 public sealed partial class ImporterAuctionTests
 {
     [Fact]
+    public async Task ImportsRegionalClassLabelsAndRetriesOnlyIncompleteDetails()
+    {
+        await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
+        await using var db = database.CreateDbContext();
+        await AddUserAsync(db, "user", ("eu", 15));
+        var requests = new ConcurrentQueue<string>();
+        var retry = false;
+        using var provider = new SimulatedBattleNet(
+            request => request.RequestUri!.AbsolutePath.EndsWith('/') ? Json(Index((123, "Alliance"))) : Commodities(765),
+            catalog: (request, _) => Task.FromResult(request.RequestUri!.AbsolutePath.EndsWith("/item")
+                ? CatalogPage(1, ItemResult(765, "Silverleaf")) : CatalogPage(1, MediaResult(1765))),
+            classes: request =>
+            {
+                var uri = request.RequestUri!;
+                Assert.Equal("eu.api.blizzard.com", uri.Host);
+                Assert.Equal("?namespace=static-forever-eu&locale=en_GB", uri.Query);
+                var resource = uri.Segments[^1];
+                requests.Enqueue(resource);
+                return resource switch
+                {
+                    "index" => Json("""{"item_classes":[{"id":0,"name":"Consumable"},{"id":7,"name":"Trade Goods"}]}"""),
+                    "0" => Json("""{"id":0,"item_subclasses":[{"id":4294967295,"name":"NewItem"},{"id":9,"name":"Other"}]}"""),
+                    "7" when !retry => new HttpResponseMessage(HttpStatusCode.BadGateway),
+                    "7" => Json("""{"id":7,"item_subclasses":[{"id":9,"name":"Herb"}]}"""),
+                    _ => throw new InvalidOperationException()
+                };
+            });
+        await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider);
+        using var client = app.CreateHttpsClient();
+        await app.SeedSessionAsync(client);
+        await WaitForAuditAsync(db, Finished, 1);
+        Assert.Equal(["index", "0", "7"], requests.ToArray());
+        Assert.True(await db.BattleNetItemSubclasses.AnyAsync(s => s.ClassId == 0 && s.SubclassId == -1));
+        var first = await client.GetStringAsync("/?q=silver");
+        Assert.Contains("Subclass 9", first);
+        Assert.DoesNotContain("Other", first);
+        Assert.Contains("Trade Goods", await client.GetStringAsync("/item/765"));
+        Assert.Equal(1, await db.CommoditySnapshots.CountAsync());
+
+        retry = true;
+        app.Clock.Advance(TimeSpan.FromMinutes(30));
+        await WaitForAuditAsync(db, Finished, 2);
+        client.DefaultRequestHeaders.Remove("Cookie");
+        await app.SeedSessionAsync(client);
+        var refreshed = await client.GetStringAsync("/?q=silver");
+        Assert.Contains("Silverleaf", refreshed);
+        Assert.Contains("Herb", refreshed);
+        Assert.Contains("Herb", await client.GetStringAsync("/item/765"));
+        Assert.Matches(@"<dt>Imported Snapshots</dt>\s*<dd>2</dd>", refreshed);
+        Assert.Contains(app.Clock.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'"), refreshed);
+        app.Clock.Advance(TimeSpan.FromMinutes(30));
+        await WaitForAuditAsync(db, Finished, 3);
+        Assert.Equal(["index", "0", "7", "7"], requests.ToArray());
+    }
+
+    [Fact]
     public async Task EnrichesCommittedSnapshotsAndRetriesOnlyMissingDataForNewObservations()
     {
         await using var database = await new TestDbContextFactory().CreateDatabaseAsync();

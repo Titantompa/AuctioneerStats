@@ -13,12 +13,20 @@ Enrich the commodity snapshots from [Step 1.4](STEP1-4.md) with item metadata an
 - For each requested ID absent from a successful item search response, log a warning with the item ID and game data context. Leave the item data entry absent. A missing appearance still allows the item metadata to be saved. Retry a missing item or icon, including after a failed lookup request, when a later successful import adds a commodity observation for that same item in the applicable game data context.
 - Add an in-place EF Core migration in `Core`. Downloaded metadata and icon information expire 30 days after their UTC download timestamps and are removed by the [hourly cleanup job](STEP1-6.md). Expiration preserves commodity observations. Look up expired metadata or icons again when a new snapshot includes the item after cleanup.
 
+## Class and subclass labels
+
+- Alongside item enrichment for new observations, download the regional `/data/wow/item-class/index` and use `/data/wow/item-class/{classId}` to resolve subclass labels. Use the same application credentials, static namespace, locale, request pacing, and shared backoff as the item catalog.
+- Persist class names by namespace, locale, and class ID. Scope subclass IDs to their parent class. Cache the index for 30 days from its UTC download and expire its dependent labels with it. Retry missing class details on later enrichment cycles without losing successful metadata. Keep observations and items independent of label availability.
+- Use the matching regional labels when available and show numeric IDs otherwise. Add a migration that preserves existing items and snapshots.
+
 ## Item visibility in later UI steps
 
 - Users find auction statistics through item-name search. An item without imported metadata has no searchable name, so it stays out of search results and its auction statistics remain unavailable to users until metadata is imported. Saved observations become available for the item once Blizzard supplies its metadata and a subsequent lookup succeeds.
 - When metadata exists and the icon is missing, display the item and its statistics with an empty icon area.
 
 ## Acceptance
+
+- Verify class index and detail requests, scoped subclass labels, cache reuse, retry after partial failure, and retention using simulated Battle.net responses.
 
 - With simulated Battle.net responses and migrated SQLite, verify that lookups start after a snapshot commit with observations and that failed imports, HTTP 304 responses, and empty snapshots contribute no lookup candidates.
 - Verify that the candidate lists deduplicate IDs across newly saved snapshots in the same context. Verify that item search uses OR batches and that appearance searches run in parallel when both lists have candidates.

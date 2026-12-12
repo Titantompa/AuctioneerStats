@@ -2,12 +2,103 @@ using System.Globalization;
 using System.Net;
 using System.Text.Encodings.Web;
 using AutoTest.Utils;
+using Core.Data;
+using Core.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace AutoTest;
 
 public sealed partial class ImporterAuctionTests
 {
+    [Fact]
+    public async Task DashboardFiltersByHouseAndLinksOnlyObservedCatalogItems()
+    {
+        await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
+        await using var db = database.CreateDbContext();
+        using var provider = new SimulatedBattleNet(_ => throw new InvalidOperationException("Unexpected API request"));
+        await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider);
+        using var client = app.CreateHttpsClient();
+        await app.SeedSessionAsync(client);
+        Assert.DoesNotContain("Item screener", await client.GetStringAsync("/?q=dust"));
+
+        await SeedDashboardAsync(db);
+        var blank = await client.GetStringAsync("/?q=%20%20&region=eu&houseId=123");
+        Assert.Contains("Enter an item name", blank);
+        Assert.Empty(await db.ScreenerSlotStatCache.ToListAsync());
+        var alliance = await client.GetStringAsync("/?q=dUsT");
+        Assert.Contains("Alliance Dust", alliance);
+        Assert.Contains("Herb", alliance);
+        Assert.Contains("href=\"/item/1?region=eu&amp;houseId=123\"", alliance);
+        Assert.DoesNotContain("Horde Dust", alliance);
+        Assert.DoesNotContain("Unobserved Dust", alliance);
+        Assert.DoesNotContain("Foreign Dust", alliance);
+        Assert.DoesNotContain("/item/4?", alliance);
+        Assert.Contains("No items matched", await client.GetStringAsync("/?q=horde"));
+        Assert.Contains("No snapshots for this auction house", await client.GetStringAsync("/?q=dust&region=eu&houseId=999"));
+        var horde = await client.GetStringAsync("/?q=dust&region=eu&houseId=113");
+        Assert.Contains("Horde Dust", horde);
+        Assert.DoesNotContain("Alliance Dust", horde);
+        var invalid = await client.GetStringAsync("/?q=expired");
+        Assert.Contains("Expired Herb", invalid);
+        Assert.Contains("Unavailable", invalid);
+
+        foreach (var url in new[] { "/item/3", "/item/4", "/item/5?region=eu", "/item/1?region=us" })
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(url)).StatusCode);
+
+        var detail = await client.GetStringAsync("/item/1");
+        Assert.Contains("https://www.wowhead.com/forever/item=1", detail);
+        Assert.Contains("Alliance Dust", detail);
+        Assert.Contains("Alliance RP PVP", detail);
+        Assert.Contains("No eligible statistics", await client.GetStringAsync("/item/1?region=eu&houseId=113"));
+        Assert.Contains("No eligible statistics", await client.GetStringAsync("/item/6"));
+        var choose = await client.GetStringAsync("/item/7");
+        Assert.Contains("Choose an auction house", choose);
+        Assert.DoesNotContain("Units available", choose);
+        Assert.Contains("<h2>Alliance RP PVP", await client.GetStringAsync("/item/7?region=eu&houseId=123"));
+        Assert.Contains("<h2>Horde PVP", await client.GetStringAsync("/item/7?region=eu&houseId=113"));
+        var herbs = await client.GetStringAsync("/?q=herb");
+        Assert.Contains("spread-badge high\">15%", herbs);
+        Assert.Contains($"{14.99m}%", herbs);
+        Assert.DoesNotContain($"high\">{14.99m}%", herbs);
+
+        db.AuctionHouses.Add(new AuctionHouse { Region = "us", HouseId = 123 });
+        db.BattleNetItems.Add(CatalogItem(7, "US Herb", 7, 9, "us"));
+        AddScreenerSnapshot(db, 10, May(8), [Listing(7, 12, 1)], region: "us");
+        await db.SaveChangesAsync();
+        var us = await client.GetStringAsync("/item/7?region=us&houseId=123");
+        Assert.Contains("US Herb", us);
+        Assert.Contains("Subclass 9", us);
+        Assert.DoesNotContain("Trade Goods", us);
+        Assert.Contains("Choose an auction house", await client.GetStringAsync("/item/7?houseId=123"));
+    }
+
+    private static async Task SeedDashboardAsync(AppDbContext db)
+    {
+        db.BattleNetItemClasses.Add(new BattleNetItemClass
+        {
+            Namespace = "static-forever-eu", Locale = "en_GB", ClassId = 7, Name = "Trade Goods",
+            DownloadedUtc = May(8), SubclassesLoaded = true,
+            Subclasses = { new BattleNetItemSubclass { SubclassId = 9, Name = "Herb" } }
+        });
+        db.BattleNetItems.AddRange(
+            CatalogItem(1, "Alliance Dust", 7, 9), CatalogItem(2, "Horde Dust", 7, 12),
+            CatalogItem(3, "Unobserved Dust", 7, 12), CatalogItem(5, "Foreign Dust", 7, 12, "us"),
+            CatalogItem(6, "Expired Herb", 7, 9), CatalogItem(7, "Shared Herb", 7, 9),
+            CatalogItem(8, "Common Herb", 7, 9));
+        db.AuctionHouses.AddRange(new AuctionHouse { Region = "eu", HouseId = 123 },
+            new AuctionHouse { Region = "eu", HouseId = 113 });
+        db.CommoditySnapshots.AddRange(
+            Snapshot(113, "Horde PVP", 10, [Listing(2, 200, 3), Listing(7, 250, 12)]),
+            Snapshot(123, "Alliance RP PVP", 10, [Listing(1, 150, 7), Listing(4, 200, 1), Listing(5, 200, 1),
+                Listing(6, 100, 0), Listing(7, 10000, 1), Listing(8, 10000, 2)]),
+            Snapshot(123, "Alliance RP PVP", 11, [Listing(7, 11500, 3), Listing(8, 11499, 9)]));
+        await db.SaveChangesAsync();
+
+        static CommoditySnapshot Snapshot(int id, string name, int hour, List<CommodityObservation> observations) =>
+            new() { Region = "eu", HouseId = id, HouseName = name, Ruleset = id == 113 ? 1 : 15,
+                DownloadedUtc = May(8, hour), Observations = observations };
+    }
+
     [Fact]
     public async Task DashboardReflectsSavedSnapshotsAndRetention()
     {

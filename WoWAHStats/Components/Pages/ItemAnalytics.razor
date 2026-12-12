@@ -1,0 +1,80 @@
+@page "/item/{ItemId:int}"
+@rendermode InteractiveServer
+@implements IDisposable
+@inject AuctionBrowser Browser
+@inject NavigationManager Navigation
+
+@if (_details is { } details)
+{
+    var item = details.Item;
+    <PageTitle>@item.Name | WoW AH Stats</PageTitle>
+    <h1>@item.Name</h1>
+    <section class="card market" aria-label="Item analytics">
+        <div class="market-heading">
+            <span>@item.Quality · @details.ClassName · @details.SubclassName · Item level @item.BaseItemLevel</span>
+            <a href="@($"https://www.wowhead.com/forever/item={item.ItemId}")">View on Wowhead ↗</a>
+        </div>
+        @if (details.Selected is { } house)
+        {
+            <h2>@house.Label</h2>
+            @if (details.Stats is { } stats)
+            {
+                <dl class="market-summary">
+                    <div>
+                        <dt>Min. unit price</dt>
+                        <dd><WowMoney Copper="@((long)decimal.Ceiling(stats.MinimumUnitPriceCopper))" /></dd>
+                    </div>
+                    <div><dt>Units available</dt><dd>@stats.TotalUnitsAvailable.ToString("N0")</dd></div>
+                    <div><dt>7-day P5 low</dt><dd><WowMoney Copper="stats.Screener.LowestHourlyP5Copper" /></dd></div>
+                    <div><dt>7-day P5 high</dt><dd><WowMoney Copper="stats.Screener.HighestHourlyP5Copper" /></dd></div>
+                    <div><dt>Spread</dt><dd><SpreadBadge Value="stats.Screener.SpreadPercentage" /></dd></div>
+                </dl>
+            }
+            else
+            {
+                <p>No eligible statistics for this item in this auction house.</p>
+            }
+        }
+        @if (details.Choices.Any(h => h != details.Selected))
+        {
+            <nav aria-label="Available auction houses" class="market-heading">
+                <strong>Choose an auction house</strong>
+                @foreach (var choice in details.Choices.Where(h => h != details.Selected))
+                {
+                    <a href="@choice.ItemUrl(item.ItemId)">@choice.Label</a>
+                }
+            </nav>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public int ItemId { get; set; }
+    [SupplyParameterFromQuery] private string? Region { get; set; }
+    [SupplyParameterFromQuery] private int? HouseId { get; set; }
+    private ItemDetails? _details;
+    private CancellationTokenSource? _pending;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _pending?.Cancel();
+        using var request = new CancellationTokenSource();
+        _pending = request;
+        try
+        {
+            var details = await Browser.GetItemAsync(ItemId, Region?.ToLowerInvariant(), HouseId, request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            _details = details;
+            if (details is null)
+                Navigation.NotFound();
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        finally
+        {
+            if (_pending == request)
+                _pending = null;
+        }
+    }
+
+    public void Dispose() => _pending?.Cancel();
+}

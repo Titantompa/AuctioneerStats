@@ -138,6 +138,7 @@ public sealed partial class BattleNetAuctionWorker(
             foreach (var (region, itemIds) in newItems)
             {
                 await ImportCatalogAsync(client, region, itemIds, cancellationToken);
+                await ImportClassesAsync(client, region, cancellationToken);
             }
         }
         finally

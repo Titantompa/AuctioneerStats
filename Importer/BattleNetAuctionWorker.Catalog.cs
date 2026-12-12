@@ -207,7 +207,7 @@ public sealed partial class BattleNetAuctionWorker
                 && id.TryGetUInt32(out var mediaId) && mediaId > 0 ? mediaId : null,
             Name = name.ValueKind == JsonValueKind.String ? Text(hit.Data, "name") : Text(name, ItemLocale),
             ClassId = Number(Property(hit.Data, "item_class"), "id"),
-            SubclassId = Number(Property(hit.Data, "item_subclass"), "id"),
+            SubclassId = SubclassId(Property(hit.Data, "item_subclass")),
             Quality = Text(Property(hit.Data, "quality"), "type"),
             BaseItemLevel = Number(hit.Data, "level"),
             DownloadedUtc = hit.DownloadedUtc

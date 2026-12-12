@@ -18,6 +18,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<AuctionImportCycle> AuctionImportCycles => Set<AuctionImportCycle>();
     public DbSet<AuctionHouseImport> AuctionHouseImports => Set<AuctionHouseImport>();
     public DbSet<BattleNetItem> BattleNetItems => Set<BattleNetItem>();
+    public DbSet<BattleNetItemClass> BattleNetItemClasses => Set<BattleNetItemClass>();
+    public DbSet<BattleNetItemSubclass> BattleNetItemSubclasses => Set<BattleNetItemSubclass>();
     public DbSet<BattleNetMedia> BattleNetMedia => Set<BattleNetMedia>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -82,6 +84,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         items.HasKey(item => new { item.Namespace, item.Locale, item.ItemId });
         items.Property(item => item.DownloadedUtc).HasConversion(utc);
         items.HasIndex(item => item.DownloadedUtc);
+
+        var classes = modelBuilder.Entity<BattleNetItemClass>();
+        classes.HasKey(c => new { c.Namespace, c.Locale, c.ClassId });
+        classes.Property(c => c.DownloadedUtc).HasConversion(utc);
+        classes.HasIndex(c => c.DownloadedUtc);
+        classes.HasMany(c => c.Subclasses).WithOne()
+            .HasForeignKey(s => new { s.Namespace, s.Locale, s.ClassId }).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<BattleNetItemSubclass>()
+            .HasKey(s => new { s.Namespace, s.Locale, s.ClassId, s.SubclassId });
 
         var media = modelBuilder.Entity<BattleNetMedia>();
         media.HasKey(entry => new { entry.Namespace, entry.Locale, entry.MediaType, entry.MediaId });

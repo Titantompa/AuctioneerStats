@@ -3,10 +3,10 @@
 
 ## 1. Current Status
 
-- **Last Completed Step:** [Step 3.5](STEP3-5.md)
+- **Last Completed Step:** [Step 3.6](STEP3-6.md)
 - **Production Deployment:** Deployed after Step 1.5 as a Linux systemd service. Nginx runs on a separate host and proxies to port `5070`. The service uses private writable temporary directories (`PrivateTmp=true`).
 - **Solution / Project Name:** `WoWAHStats`
-- **Build & Run Status:** .NET 10 Release build and all 82 tests pass.
+- **Build & Run Status:** .NET 10 Release build and all 84 tests pass.
 
 ## 2. Configuration
 
@@ -28,7 +28,7 @@
 - `ItemTimeSlotStatCache` and `ScreenerSlotStatCache` each use a `long` primary key and a unique index on `(Region, HouseId, ItemId, StartUtc, EndUtc)`. Both bounds round-trip as UTC `DateTime` values. The item cache stores whole-copper minimum, P5, P25, and median prices, snapshot count, and average listed units. The screener cache stores whole-copper hourly P5 extrema and nullable decimal spread percentage.
 - `AuctionImportCycles` stores cycle start, finish, and status. `AuctionHouseImports` stores each attempt's domain, house, status, HTTP code, listing and observation counts, downloaded bytes, and elapsed milliseconds. Deleting a cycle cascades to its attempts.
 - `BattleNetItems` uses `(Namespace, Locale, ItemId)` and stores name, class and subclass IDs, quality, base item level, and optional media ID. `BattleNetMedia` uses `(Namespace, Locale, MediaType, MediaId)` and stores a nullable HTTPS icon URL. Both tables index UTC download timestamps. Items resolve media by namespace, locale, the `item` media type, and media ID.
-- Startup applies migrations through `20261212121341_AddAuctionStatisticsCaches`, which backfills houses from distinct snapshot house keys and preserves snapshot and observation rows. `UseSharedBattleNetMedia` coalesces old icon rows with a media ID, preferring the latest nonempty icon, and skips legacy rows without a verified media ID.
+- Startup applies migrations through `20261212144520_AddBattleNetItemClasses`. `BattleNetItemClasses` stores a name, indexed UTC download time, and subclass completion flag per `(Namespace, Locale, ClassId)`. `BattleNetItemSubclasses` adds `SubclassId` to that key and stores the label. Deleting a class cascades to its subclasses. Items and observations are independent of these tables.
 - `DatabaseInitializer.InitializeAsync` validates migration history and enables WAL for file-backed SQLite. Shared in-memory test databases apply the same migrations.
 
 ## 4. Services & Background Workers
@@ -38,13 +38,15 @@
 - `BattleNetSessions` holds access tokens, expiry, and last successful verification time in memory. HTTP authentication and Blazor circuit guards share the 15-minute on-demand guild check. The circuit guard binds the authenticated session on the first connection and checks it on reconnect and inbound activity. Session revocation disconnects associated Blazor connections.
 - The web host registers `BattleNetAuctionWorker` from `Importer`. It reads distinct saved guild domains on startup and every 30 minutes, refreshes the regional auction-house indexes when due, and appends changed commodity snapshots. It creates or reuses the auction house in the snapshot transaction. It uses one application token in memory per active cycle and writes UTC audit events with origin `Importer`.
 - After commodity commits, `BattleNetAuctionWorker` deduplicates new observation IDs by regional `static-forever-{region}` namespace with locale `en_GB`. Item and media searches use double-pipe OR filters in batches of up to 50 distinct IDs and set the page size to the batch size. The worker honors shared API backoff and logs warnings for omitted items. Icon downloads use saved or newly downloaded `media.id` values with `tags=item` and cache one row per media key. Saved references allow icon retries alongside metadata downloads. Legacy items without references are eligible for a metadata lookup when a new observation includes the item.
+- After regional catalog enrichment, the worker caches the Battle.net item class index and downloads missing subclass lists from class details. Subsequent enrichment retries incomplete lists. Hourly cleanup expires classes and their subclasses with the 30-day index retention period.
 - `AuctionImportHistory` reads structured cycles and their house attempts from SQLite.
 - `DownloadedDataCleanup` runs after migrations and before the first import, then hourly. It invalidates cache rows affected by snapshot expiry and deletes due indexes, snapshots, items, media, import cycles, and audit events in one SQLite transaction. Dependent rows cascade with their indexes, snapshots, and cycles. It then deletes remaining cache rows and houses with no retained snapshots in the same transaction.
 - `BattleNetAuctionWorker` rechecks stored index fallback after a failed refresh. If a conditional snapshot request returns HTTP 304 after its snapshot was purged, the worker retries without validators.
 - `Core.Statistics.CommodityStatistics.CalculateSnapshots` accepts commodity snapshots, observations, region, house ID, and item ID and returns `CommoditySnapshotStatistics`. `CalculateSlots` accepts those results and `UtcSlot` bounds and returns `CommoditySlotStatistics`. Both methods are pure calculations.
 - Scoped `IArbitrageAnalyticsService` exposes `GetSlotAsync(region, houseId, itemId, UtcSlot, cancellationToken)` and `GetScreenerAsync(region, houseId, itemId, UtcSlot or TimeSpan, cancellationToken)`. It populates the corresponding cache on demand. A zero lookback spans all eligible snapshots. SQLite write transactions serialize cache materialization with snapshot import and expiry.
 - `IArbitrageAnalyticsService.GetItemStatsAsync(region, houseId, itemId or IReadOnlyList<int>, cancellationToken)` returns `ItemStats` with the latest eligible minimum unit price in decimal copper, total listed units, and a cached 7-day UTC screener summary. Snapshot ID breaks ties in resolved UTC time.
-- Scoped `IItemLookupService.SearchAsync(region, houseId, name, classId, subclassId, cancellationToken)` returns unique `ItemLookupMatch` records for observed items with regional `en_GB` metadata. It supports literal case-insensitive name matching and class and subclass filters.
+- Scoped `IItemLookupService.SearchAsync(region, houseId, name, classId, subclassId, cancellationToken)` returns unique `ItemLookupMatch` records including optional subclass names for observed items with regional `en_GB` metadata. It supports literal case-insensitive name matching and class and subclass filters.
+- Scoped `AuctionBrowser` lists snapshot houses, joins lookup matches to batch statistics by ID, and resolves regional item details, auction house choices, and single-item statistics.
 - `AuctionStatisticsInvalidation` removes affected rows in the import or expiry transaction. It matches eligible observations by house, item, and resolved snapshot time. Whole slots exclude the end boundary and screener windows include it.
 - The web host registers Data Protection, static SSR with Interactive Server support, and systemd integration.
 
@@ -53,6 +55,8 @@
 - `Components/Shared/WowMoney.razor` renders signed `long Copper` amounts in colored gold, silver, and copper spans with inherited tabular figures.
 - `/sign-in` renders the privacy policy alongside the sign-in link and shows a retry message if Battle.net verification is unavailable. `/sign-in/battle-net` and `/oauth2redirect` handle OAuth.
 - `/` (`Home.razor`, Static SSR) shows distinct item IDs from retained commodity observations, retained snapshots including empty downloads, and registered Battle.net accounts. With zero snapshots it shows a message about the first Battle.net import.
+- With snapshots, `/` renders Interactive Server `ItemScreener` with Alliance preferred, optional `q`, `region`, and `houseId` query parameters, 300 ms name search delay, spread and supply sorting, and links to the selected market. Blank searches skip lookup and analytics.
+- `/item/{ItemId:int}` (Interactive Server) accepts `region` and `houseId`, offers a house choice for ambiguous links, and displays regional labels with numeric fallbacks, a Wowhead link, and available market statistics. Missing matching metadata or observations returns 404.
 - The shared header links to `/import-history` and renders Last Import during SSR as the latest retained snapshot download time with a `UTC` suffix, or Never when there are no snapshots.
 - The protected pages' shared menu bar has a Sign out button that posts to `/sign-out` with an antiforgery token.
 - `/account` has antiforgery-protected POST actions at `/sign-out` and `/account/delete`. Deleting an account revokes all of its sessions.
@@ -73,7 +77,7 @@
 - `AutoTest/ImporterAuctionCatalogTests.cs` covers commit ordering, candidate deduplication, parallel searches with saved references, exact OR filters, distinct media and item IDs, batch sizing and shared media reuse, media-type ID collisions, restart retries, throttling, and catalog expiry and observation preservation.
 - `AutoTest/ImporterCleanupTests.cs` covers startup and hourly cleanup, expiry boundaries, cascades, outage recovery, and a conditional response whose snapshot expires during the request.
 - `AutoTest/AuctionImportHistoryHttpTests.cs` covers access control, pagination, the 30-day window, and display of house metrics.
-- `AutoTest/DashboardHttpTests.cs` covers account counts, distinct tracked items, empty snapshots, the shared Last Import timestamp, failed and unchanged requests, and retention cleanup.
+- `AutoTest/DashboardHttpTests.cs` covers dashboard counts, Last Import, retention, house and region filtering, spread badges, unavailable statistics, item links, direct house selection, and 404s. Catalog and cleanup tests also cover class detail retries, label scoping, cache reuse, and cascading expiry.
 - `AutoTest/CommodityStatisticsTests.cs` covers snapshot eligibility, percentile ranks, UTC assignment, slot medians, and supply aggregation.
 - `AutoTest/AuctionStatisticsCacheTests.cs` covers UTC and statistics round-trips, exact-key uniqueness in each cache, and auction house foreign-key restrictions.
 - `AutoTest/ArbitrageAnalyticsTests.cs` covers on-demand materialization, UTC bounds, endpoint membership, unrounded spread, import invalidation, rollback, and overlapping cache requests and imports.
