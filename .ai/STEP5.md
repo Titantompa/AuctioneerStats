@@ -25,9 +25,9 @@ Allow users to save recurring material-to-product relationships in SQLite:
 ### 2. Crafting Arbitrage Service (`Services/CraftingArbitrageService.cs`)
 Register as a scoped or transient service. Inject `IArbitrageAnalyticsService` for UTC profiles backed by `ItemHourlyStatCache` and `IDbContextFactory<AppDbContext>` for recipe data.
 - **Recipe CRUD (`GetRecipesAsync`, `SaveRecipeAsync`, `DeleteRecipeAsync`):**
-  - Enrich visible recipe inputs and outputs with item name and quality from `ItemData`. Apply [Step 4 item eligibility](STEP4.md#item-visibility-and-reference-data) to items displayed or selected for analysis.
+  - Keep recipe inputs and outputs as item IDs. Resolve their names and quality from regional `BattleNetItem` rows through `IItemLookupService` for the selected `(Region, HouseId)`. Apply [Step 4 item eligibility](STEP4.md#item-visibility-and-reference-data) to items displayed or selected for analysis. Metadata expiry must preserve saved recipes.
 - **Intra-Day Dependency Analysis (`AnalyzeDependencyAsync`):**
-  - Accepts `FactionId`, `OutputItemId`, `OutputQuantity`, `VendorCostCopper`, a list of `(InputItemId, Quantity)`, and `LookbackDays` (`7`, `30`, `0`).
+  - Accepts `Region`, `HouseId`, `OutputItemId`, `OutputQuantity`, `VendorCostCopper`, a list of `(InputItemId, Quantity)`, and `LookbackDays` (`7`, `30`, `0`).
   - Fetches the UTC profiles for the output item and every input ingredient using `IArbitrageAnalyticsService`. The Blazor page projects the profiles into the user's **All Days**, **Weekdays**, or **Weekends** view before passing the aligned price values to the calculation.
   - For each aligned set of price values, computes based on quantity-weighted **`P5UnitPrice`** (the realistic market-clearing buy/undercut price):
     - `TotalInputCostCopper`: $\sum (\text{InputP5UnitPrice}_h \times \text{IngredientQuantity}) + \text{VendorCostCopper}$
@@ -41,9 +41,9 @@ Register as a scoped or transient service. Inject `IArbitrageAnalyticsService` f
 ### 3. Navigation & Crafting Arbitrage Page (`Components/Pages/Crafting.razor` at `/crafting`)
 - Add a **Crafting / Dependencies** link to the top navigation bar in `Components/Layout/MainLayout.razor`.
 - Build `Crafting.razor` (`@rendermode InteractiveServer`) with:
-  - **Faction**, **Lookback (`7d` / `30d` / `All`)**, **Day Split (`All Days` / `Weekdays` / `Weekends`)**, and browser **Timezone** detection (matching `ItemAnalytics.razor`).
+  - **Auction House**, **Lookback (`7d` / `30d` / `All`)**, **Day Split (`All Days` / `Weekdays` / `Weekends`)**, and browser **Timezone** detection (matching `ItemAnalytics.razor`).
   - **Two Ways to Select Dependencies:**
-    1. **Quick Ad-Hoc Comparison Bar:** Pick an Input Item and Output Item using the item lookup service for the selected faction. Enter the input and output quantities and optional vendor cost to analyze immediately without saving.
+    1. **Quick Ad-Hoc Comparison Bar:** Pick an Input Item and Output Item using the item lookup service for the selected region and auction house. Enter the input and output quantities and optional vendor cost to analyze immediately without saving.
     2. **Saved Recipes Sidebar / Bar:** Load, save, or delete reusable recipes (displaying `<WowItemBadge Size="sm" />` for ingredients and output).
   - **Summary Callout Cards:**
     - **Best Hour to Buy Inputs** (`<WowMoney>` P5 material cost + local hour)

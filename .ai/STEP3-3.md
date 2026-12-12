@@ -32,7 +32,7 @@ builder.Services.AddScoped<IArbitrageAnalyticsService, ArbitrageAnalyticsService
 
 - Anchor the lookback on the latest eligible snapshot's resolved UTC time for the selected auction house and item. Only a newer eligible snapshot time can advance that anchor. A late observation can still change the statistics within the applicable intervals.
 - Keep the existing UTC alignment for a UTC lookback. For 7 days or 30 days, end at 00:00 UTC on the day after the latest snapshot. For a 24-hour window, end at the next UTC hour boundary after the latest snapshot. For a window without day or hour alignment, end at the latest snapshot timestamp itself. Count backward from the end by the full duration.
-- For a browser-local lookback, use the UTC boundaries supplied by [Step 3.9](STEP3-9.md). For all time, include every eligible snapshot for the selected auction house and item. Use the earliest and latest eligible snapshot times as the UTC bounds of an all-time summary.
+- For a browser-local lookback, use the UTC boundaries supplied by [Step 3.8](STEP3-8.md). For all time, include every eligible snapshot for the selected auction house and item. Use the earliest and latest eligible snapshot times as the UTC bounds of an all-time summary.
 - Include both endpoints when checking membership in a lookback window. See [Step 3.1](STEP3-1.md) for the separate decision on assigning shared boundaries between adjacent slots.
 
 ## SQLite Integration Tests

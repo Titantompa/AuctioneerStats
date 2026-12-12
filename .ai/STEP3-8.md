@@ -1,28 +1,34 @@
-# Step 3.8 — Show Liquidity from the Latest Item Scan
+# Step 3.8 — Request Statistics for Browser-Local Intervals
 
 ## Goal
 
-Show how many units are available at successive price levels and what it costs to buy through each level on the item page from [Step 3.7](STEP3-7.md). [Step 3](STEP3.md)
+Prepare the item chart's local hourly groups for prices and listed supply by constructing intervals with UTC start and end times. Use the detail page from [Step 3.6](STEP3-6.md) and reuse the UTC cache from [Step 3.3](STEP3-3.md) for whole-slot statistics. [Step 3](STEP3.md)
 
 ## Deliverables
 
-### `GetLiquidityDepthAsync`
+### Browser Timezone and Interval Boundaries
 
-- Add `GetLiquidityDepthAsync` to `IArbitrageAnalyticsService` and implement it in `ArbitrageAnalyticsService`. Select the most recent imported snapshot with eligible listings for the selected `(FactionId, ItemId)`. Order by the file's UTC scan time (`AuctionEntry.LastScannedTimestamp`), with the highest `ImportedFileId` breaking ties. Newer imports without eligible listings for the selected faction and item leave the last observed depth available. Apply the listing and decimal unit-price rules from [Step 3.1](STEP3-1.md).
-- Read the maximum number of levels from `LiquidityDepth:MaxLevels` in `appsettings.json`. The setting must be a positive integer and defaults to 25. Up to that many distinct unrounded decimal unit prices, return one level per price in ascending order. Above the limit, calculate P5 and P95 using the quantity-weighted rank rule from Step 3.1. Use the lowest observed price strictly above P5 as the lower bound and the highest observed price strictly below P95 as the upper bound. If either bound is missing or the lower bound meets or exceeds the upper bound, use the full observed price range.
-- Divide the resulting range into as many equal-width price brackets as the configured maximum. For bracket assignment, clamp prices below the lower bound to that bound and prices above the upper bound to that bound. Assign an internal boundary price to the higher bracket and include the upper bound in the final bracket. Return occupied brackets in ascending order. Each stack contributes its original quantity and full buyout to its bracket, including stacks folded into the end brackets.
-- Return `UnitPrice`, `AuctionCount`, `UnitsAtLevel`, `CumulativeUnits`, `CumulativeCostCopper`, and `PercentOfTotalSupply` for each level. For a bracket, also return its lowest original unit price and use its highest original unit price as `UnitPrice`. Calculate cumulative cost by summing the original stack buyouts through the level. The percentage is the cumulative units divided by the total listed units for the snapshot. Keep decimal unit prices unrounded through grouping, bracket assignment, and service results.
+- In `ItemAnalytics.razor`, resolve the browser's IANA timezone via `Intl.DateTimeFormat().resolvedOptions().timeZone` on the first interactive render. Reuse the existing browser timezone interop where applicable and resolve the ID with `TimeZoneInfo.FindSystemTimeZoneById`.
+- Display the active timezone in the header. Use a labeled UTC fallback before detection and when the browser ID is unavailable or cannot be resolved.
+- Construct slots from dated local start and end times in the presentation layer. Classify each slot by its local date, then convert its start and end separately to UTC using the offset applicable at each boundary. A slot that spans a daylight saving transition can be an hour shorter or longer in UTC. Pass the UTC bounds to the analytics service and use the corresponding local day and hour for chart labels and grouping.
+- Skip nonexistent local times during spring-forward. During fall-back, keep both occurrences of a repeated local time as separate UTC intervals and pool their observations into the same local date and hour group. Split intervals at the transition when it falls within an hour. Use start-inclusive, end-exclusive UTC slots so each scan belongs to one interval. The chart retains 24 local-hour columns.
 
-### `Components/Pages/ItemAnalytics.razor`
+### Controls
 
-- Render a table in ascending price order. Show the unit price or the range of original unit prices in a bracket, stacks, units, cumulative units, and cumulative buyout cost. In the Units column, show a horizontal bar beside the unit count. Its width represents the units in that level or bracket divided by the total listed units in the snapshot. Round fractional prices to whole copper only for display using the [copper rounding rule](CONTEXT.md#copper-amounts), and use `WowMoney` for copper amounts.
-- Show an empty state when no imported snapshot contains eligible listings for the selected faction and item. Keep the panel tied to the most recent snapshot with eligible listings when the price-history lookback changes in [Step 3.9](STEP3-9.md).
+- Add the `7d`, `30d`, and `All` lookback selector, defaulting to `30d`. Changing it requests statistics for the applicable intervals for the current faction and item. Anchor the dated windows to the latest eligible snapshot for that item and faction. For `7d` and `30d`, include the anchor's local date and the preceding 6 or 29 local calendar dates, ending at the start of the next local date. `All` includes every eligible snapshot for the item and faction.
+- Add `Compare Weekday vs. Weekend`, `All Days`, `Weekdays Only`, and `Weekends Only`, defaulting to `All Days`. Apply these modes using the slots' local dates.
+- Show a prominent warning on the item page when the selected item and faction have no eligible snapshot in the 72 hours ending at the current UTC time. If an older snapshot exists, say that the item has not been seen in a scan in the last three days. If there is no eligible snapshot at all, say that the item has never been seen in a scan for the selected faction. Keep this freshness check independent of the lookback and day mode.
+
+### Handoff to Step 3.9
+
+- Keep each dated slot's UTC bounds, local date, local clock hour, and day group available for [Step 3.9](STEP3-9.md). Keep slots with no whole-slot statistics in the grouping so Step 3.9 can determine whether a successful scan covered the faction during those intervals.
+- Step 3.8 requests whole-slot summaries from the existing UTC cache. Step 3.9 uses the same UTC intervals to read quantities at exact, unrounded decimal unit prices and identify successful scans that covered the selected faction, including scans with no eligible listings for the item. These inputs let the chart distinguish zero listed supply in an observed hour from an hour with no observation.
 
 ## Acceptance Checks
 
-- Seed two snapshots for the same item and rows for another faction. In the selected latest snapshot, use stacks of one unit at 10 copper, two units at 10 copper each, and two units at 20 copper each. Verify two price levels, cumulative units of 3 and 5, costs of 30 and 70 copper, and cumulative supply of 60% and 100%.
-- Verify that a newer scan that omits the item or has only ineligible listings leaves the preceding depth available. Verify the tie-break for matching scan times and the empty state when no eligible snapshot exists.
-- Test exactly 25 and 26 distinct prices. Verify the threshold, ascending order, equal bracket widths, assignment at internal boundaries, and that compaction preserves total stacks, units, and final cost. Include unequal stack quantities that distinguish the weighted P5 and P95 from percentiles based on distinct prices. Verify outlier assignment at both ends and fallback when the bounds meet, cross, or cannot be found.
-- Verify that fractional unit prices stay distinct through grouping and that cumulative cost reflects original stack buyouts even when display rounding changes a unit price.
-- Override the maximum to one and verify that the item route shows a single price bracket with the same total stacks, units, and cost.
-- Issue an HTTP request to the populated item route and check the displayed depth data. Verify that the two bars appear in the Units column with widths of 60% and 40% for the three-unit and two-unit levels. In a browser, verify that the bars share a common scale and sit beside the corresponding unit counts.
+- Verify that the Saturday interval beginning January 11, 2025 at 00:00 in `Europe/Stockholm` starts Friday at 23:00 UTC and is classified as weekend. Also verify a local day shift with a timezone west of UTC.
+- In `Europe/Stockholm`, verify that the local midnight-to-midnight interval covering March 30, 2025 is 23 hours in UTC and the one covering October 26, 2025 is 25 hours. Verify that local hour boundaries in a timezone with a fractional-hour offset retain the corresponding UTC minutes.
+- In `Europe/Stockholm`, verify that March 30 has no `02:00` interval and that both occurrences of `02:00` on October 26 contribute to the same local-hour group. Verify that a scan on a shared UTC boundary is counted once.
+- Verify that the default `30d` view includes the latest item snapshot's local date and the preceding 29 local dates, even when a newer scan for the faction omits the item. With a fixed current UTC time, verify the freshness warning for a snapshot older than 72 hours and for an item with no eligible snapshots. Verify that a snapshot exactly 72 hours old qualifies as recent and that changing the lookback or day mode does not change the warning.
+- Verify that `All Days` is selected by default. Test all four day modes with known weekday and weekend observations, including a local hour observed on multiple dates. Check the UTC intervals assigned to each local hour and day group, including an interval with no cached summary. [Step 3.9](STEP3-9.md) verifies the price and supply aggregation from the underlying observations.
+- In a browser with a fixed timezone, verify the active badge, UTC fallback, and control changes. Verify that different UTC intervals requested from two timezones can coexist and that identical intervals can reuse the same cached statistics.

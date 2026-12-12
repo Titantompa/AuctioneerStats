@@ -15,11 +15,10 @@ Complete the milestones in order. Each file contains its implementation details 
 | [3.3 Cache invalidation and materialization](STEP3-3.md) | Purge stale rows on import and save requested statistics on demand. |
 | [3.4 Item lookup and screener analytics](STEP3-4.md) | Find items by name or WoW category, then fetch price, supply, and spread by item ID. |
 | [3.5 Shared WoW currency display](STEP3-5.md) | Format signed copper amounts with the reusable `WowMoney` component. |
-| [3.6 Import the WoW item database](STEP3-6.md) | Refresh the WoW item database on demand and keep the latest import record. |
-| [3.7 Dashboard screener and item route](STEP3-7.md) | Add filters and sorting, and carry the selected auction house to the item page. |
-| [3.8 Latest-snapshot liquidity](STEP3-8.md) | Show price levels, cumulative supply, and the buyout cost to reach each level. |
-| [3.9 Browser timezone and controls](STEP3-9.md) | Convert local calendar boundaries into UTC intervals and apply lookback and day-split controls. |
-| [3.10 Intraday prices and listed supply](STEP3-10.md) | Overlay local hourly P5 and median listed prices on a heatmap of average listed units by hour and price band. |
+| [3.6 Dashboard screener and item route](STEP3-6.md) | Add filters and sorting, and carry the selected auction house to the item page. |
+| [3.7 Latest-snapshot liquidity](STEP3-7.md) | Show price levels, cumulative supply, and the buyout cost to reach each level. |
+| [3.8 Browser timezone and controls](STEP3-8.md) | Convert local calendar boundaries into UTC intervals and apply lookback and day-split controls. |
+| [3.9 Intraday prices and listed supply](STEP3-9.md) | Overlay local hourly P5 and median listed prices on a heatmap of average listed units by hour and price band. |
 
 ## Shared Conventions
 

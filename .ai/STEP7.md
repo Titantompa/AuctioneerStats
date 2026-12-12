@@ -9,24 +9,24 @@ Allow users to flag items as favorites, manage them on a dedicated `/favorites` 
 Create a clean watchlist table in SQLite:
 - **`FavoriteItem`**:
   - `Id` (`int`, PK)
-  - `FactionId` (`int`, FK -> `Faction.Id`)
+  - `Region` (`string`) and `HouseId` (`int`) identify the auction house.
   - `ItemId` (`int`)
   - `Notes` (`string?` — optional short user note, e.g., `"Buy under 15g"`, max 200 chars)
   - `CreatedAtUtc` (`DateTime` UTC)
 - **Indexes:**
-  - Unique composite index on `(FactionId, ItemId)` so an item cannot be favorited twice for the same Faction.
+  - Unique composite index on `(Region, HouseId, ItemId)` so an item cannot be favorited twice for the same auction house.
 - Create and apply an EF Core migration (`AddFavoriteItems`).
 
 ### 2. Watchlist & Outlier-Resistant Peak/Trough Service (`Services/FavoritesService.cs`)
 Register as a scoped/transient service using `IDbContextFactory<AppDbContext>` and `ArbitrageAnalyticsService`:
 - **Favorite Management:**
-  - `IsFavoriteAsync(int factionId, int itemId)`
-  - `ToggleFavoriteAsync(int factionId, int itemId)` (adds if missing, removes if present, returns new `bool` state)
+  - `IsFavoriteAsync(string region, int houseId, int itemId)`
+  - `ToggleFavoriteAsync(string region, int houseId, int itemId)` (adds if missing, removes if present, returns new `bool` state)
   - `UpdateNoteAsync(int favoriteId, string? notes)`
   - `RemoveFavoriteAsync(int favoriteId)`
 - **Outlier-Resistant, Volatility-Aware Peak & Trough Detection (`GetFavoritesWithTimingAsync`):**
-  - Accepts `int factionId` and `int lookbackDays = 30`.
-  - Loads `FavoriteItems` for `(factionId)` that meet [Step 4 item eligibility](STEP4.md#item-visibility-and-reference-data), with name, type, subtype, and quality from `ItemData` and latest snapshot `MinUnitPrice` and `TotalUnitsAvailable`.
+  - Accepts `string region, int houseId` and `int lookbackDays = 30`.
+  - Load favorites for the selected `(Region, HouseId)` that meet [Step 4 item eligibility](STEP4.md#item-visibility-and-reference-data). Use `IItemLookupService` for the regional `BattleNetItem` name, class ID, subclass ID, and quality. Fetch the latest `MinUnitPrice` and `TotalUnitsAvailable` for the same house. Preserve favorites and notes when metadata expires.
   - Loads the UTC **`P5UnitPrice`** grid through `ArbitrageAnalyticsService`. The Blazor presentation layer projects the grid to the user's timezone, selects the current weekday or weekend profile, and passes its price and sample-count values to the peak/trough calculation.
   - **Step A — Cross-Hour Outlier Stripping (Modified Z-Score / MAD):**
     - Across all populated hours in the 24-hour **`P5UnitPrice`** curve, compute the daily median clearing price ($\tilde{P}$) and **Median Absolute Deviation** ($\text{MAD} = \text{median}(|P_{5,h} - \tilde{P}|)$).
@@ -44,7 +44,7 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>` a
       - Set **`NextSellWindow`**: the current hour if inside a sell peak (`IsSellWindowNow = true`), otherwise the soonest upcoming local sell peak hour, with expected `<WowMoney>` `P5UnitPrice` and net profit estimate after the **5% AH cut**.
 
 ### 3. Favorite Star Toggle Button (`Components/Shared/FavoriteToggleButton.razor`)
-- Reusable interactive star icon button (`★` amber when favorited, `☆` muted slate when not) accepting `FactionId`, and `ItemId`.
+- Reusable interactive star icon button (`★` amber when favorited, `☆` muted slate when not) accepting `Region`, `HouseId`, and `ItemId`.
 - Integrate `<FavoriteToggleButton>` into:
   1. **`Components/Pages/ItemAnalytics.razor`:** Prominently in the item header next to `<WowItemBadge>`.
   2. **`Components/Pages/Home.razor` & `Components/Pages/BrowseCategories.razor`:** As a compact action column in the item tables so users can star/unstar items directly while browsing.
@@ -52,11 +52,11 @@ Register as a scoped/transient service using `IDbContextFactory<AppDbContext>` a
 ### 4. Dedicated Favorites Management Page (`Components/Pages/Favorites.razor` at `/favorites`)
 - Add **Favorites** (`/favorites`) to the top navbar in `Components/Layout/MainLayout.razor`.
 - Use `@rendermode InteractiveServer` with browser timezone detection:
-  - Faction selector and Lookback selector (`7d`, `30d`, `All`).
+  - Auction house selector and Lookback selector (`7d`, `30d`, `All`).
   - Full management table/cards showing `<WowItemBadge>`, Current Min Price (`<WowMoney>`), Current Supply, **Next Buy Window** (hour + expected P5 price + `"BUY NOW"` badge if active), **Next Sell Window** (hour + expected P5 price + `"SELL NOW"` badge if active), inline editable **Notes** field, and a **Remove** button.
 
 ### 5. Dashboard Quick-Watchlist Section (`Components/Pages/Home.razor` at `/`)
-- At the bottom of `Home.razor` (below the Arbitrage Screener), render a **Favorited Items — Quick Watchlist** card (`bg-slate-900 border border-slate-800 rounded-xl p-5`) when the user has at least one favorited item for the selected Faction (with a `"Manage Favorites ->"` link to `/favorites`):
+- At the bottom of `Home.razor` (below the Arbitrage Screener), render a **Favorited Items — Quick Watchlist** card (`bg-slate-900 border border-slate-800 rounded-xl p-5`) when the user has at least one favorited item for the selected auction house (with a `"Manage Favorites ->"` link to `/favorites`):
   - Compact high-density table (`tabular-nums`) displaying:
     - Item (`<WowItemBadge Size="sm" />`)
     - Current Min Price (`<WowMoney>`) & Current Price vs. Next Buy Target indicator

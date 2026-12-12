@@ -1,31 +1,28 @@
-# Step 3.7 — Render the Dashboard Screener and Item Route
+# Step 3.7 — Show Liquidity from the Latest Item Scan
 
 ## Goal
 
-Make the screener from [Step 3.4](STEP3-4.md) usable on the dashboard and let users open the selected item's analytics page in the same auction house. Use the price display from [Step 3.5](STEP3-5.md). [Step 3](STEP3.md)
+Show how many units are available at successive price levels and what it costs to buy through each level on the item page from [Step 3.6](STEP3-6.md). [Step 3](STEP3.md)
 
 ## Deliverables
 
-### `Components/Pages/Home.razor`
+### `GetLiquidityDepthAsync`
 
-- Preserve the three KPI cards from [Step 2](STEP2.md). Show the Interactive Server screener when auction snapshots are available.
-- Start each dashboard visit with the Alliance auction house selected when available. Offer other auction houses with saved snapshots. If the selected house has no snapshots, show its empty state and let the user switch to a house with data.
-- Search by partial `BattleNetItem.Name` and refresh results automatically after a short typing delay. [Item lookup](STEP3-4.md#item-lookup)
-- Prompt for an item name when the search is blank or whitespace. Skip item lookup and statistics in this state, even when an auction house or sort order is selected.
-- Pass the name search and selected auction house to `IItemLookupService`. Request summaries from `IArbitrageAnalyticsService` in one batch using `(Region, HouseId)` and the matched item IDs. Join summaries to lookup results by item ID and show unavailable values for an observed item whose snapshots yield no eligible statistics.
-- Use a compact vanilla CSS table with tabular numbers. Show the item's name and subtype, current minimum unit price, current units available, P5 low and high, and spread percentage. Render copper amounts with `WowMoney` and style the spread badge green at `15%` and above.
-- Display the catalog name and the subclass label when available.
-- Let users sort by spread or available supply. Provide a no-results state when a nonblank search matches zero items.
-- Make each row open `/item/{ItemId}` with the selected region and house ID carried in the link. Provide a keyboard-accessible item link.
+- Add `GetLiquidityDepthAsync` to `IArbitrageAnalyticsService` and implement it in `ArbitrageAnalyticsService`. Select the most recent imported snapshot with eligible listings for the selected `(FactionId, ItemId)`. Order by the file's UTC scan time (`AuctionEntry.LastScannedTimestamp`), with the highest `ImportedFileId` breaking ties. Newer imports without eligible listings for the selected faction and item leave the last observed depth available. Apply the listing and decimal unit-price rules from [Step 3.1](STEP3-1.md).
+- Read the maximum number of levels from `LiquidityDepth:MaxLevels` in `appsettings.json`. The setting must be a positive integer and defaults to 25. Up to that many distinct unrounded decimal unit prices, return one level per price in ascending order. Above the limit, calculate P5 and P95 using the quantity-weighted rank rule from Step 3.1. Use the lowest observed price strictly above P5 as the lower bound and the highest observed price strictly below P95 as the upper bound. If either bound is missing or the lower bound meets or exceeds the upper bound, use the full observed price range.
+- Divide the resulting range into as many equal-width price brackets as the configured maximum. For bracket assignment, clamp prices below the lower bound to that bound and prices above the upper bound to that bound. Assign an internal boundary price to the higher bracket and include the upper bound in the final bracket. Return occupied brackets in ascending order. Each stack contributes its original quantity and full buyout to its bracket, including stacks folded into the end brackets.
+- Return `UnitPrice`, `AuctionCount`, `UnitsAtLevel`, `CumulativeUnits`, `CumulativeCostCopper`, and `PercentOfTotalSupply` for each level. For a bracket, also return its lowest original unit price and use its highest original unit price as `UnitPrice`. Calculate cumulative cost by summing the original stack buyouts through the level. The percentage is the cumulative units divided by the total listed units for the snapshot. Keep decimal unit prices unrounded through grouping, bracket assignment, and service results.
 
 ### `Components/Pages/ItemAnalytics.razor`
 
-- Add the Interactive Server route `/item/{ItemId:int}`. Resolve metadata from `BattleNetItem` and return `404` when the item lacks matching metadata or retained commodity observations in the requested region. Show the selected auction house, item name, labels, and the generated `https://www.wowhead.com/forever/item={ItemId}` link. For a known item, show an analytics empty state when the requested house yields no eligible statistics.
-- Support direct links to the route. A sole available auction house for the item can be selected automatically. When several are available and the link supplies none, let the user choose an auction house.
+- Render a table in ascending price order. Show the unit price or the range of original unit prices in a bracket, stacks, units, cumulative units, and cumulative buyout cost. In the Units column, show a horizontal bar beside the unit count. Its width represents the units in that level or bracket divided by the total listed units in the snapshot. Round fractional prices to whole copper only for display using the [copper rounding rule](CONTEXT.md#copper-amounts), and use `WowMoney` for copper amounts.
+- Show an empty state when no imported snapshot contains eligible listings for the selected faction and item. Keep the panel tied to the most recent snapshot with eligible listings when the price-history lookback changes in [Step 3.8](STEP3-8.md).
 
 ## Acceptance Checks
 
-- Extend the existing dashboard HTTP tests with an empty dashboard, an observed item missing metadata, a catalog item observed in the selected auction house, a catalog item observed only in another house, and a catalog item without snapshots. Verify that only the catalog item observed in the selected house appears in that house's search. Verify that detail links for items without matching metadata or snapshot history return `404` and that the observed item's detail page shows its generated Wowhead link. [Existing dashboard tests](../AutoTest/DashboardHttpTests.cs) · [HTTP and SQLite test setup](CONTEXT.md#integration-tests)
-- In a browser, verify that the dashboard starts on Alliance when available. Verify switching auction houses, live name search, both sort options, and badge styling at 15% and just below it.
-- Open the same item from two different auction houses and confirm the correct region and house ID reach the detail page.
-- After a Battle.net import, reload the dashboard and verify that the KPIs, screener rows, and shared import badge reflect the persisted data.
+- Seed two snapshots for the same item and rows for another faction. In the selected latest snapshot, use stacks of one unit at 10 copper, two units at 10 copper each, and two units at 20 copper each. Verify two price levels, cumulative units of 3 and 5, costs of 30 and 70 copper, and cumulative supply of 60% and 100%.
+- Verify that a newer scan that omits the item or has only ineligible listings leaves the preceding depth available. Verify the tie-break for matching scan times and the empty state when no eligible snapshot exists.
+- Test exactly 25 and 26 distinct prices. Verify the threshold, ascending order, equal bracket widths, assignment at internal boundaries, and that compaction preserves total stacks, units, and final cost. Include unequal stack quantities that distinguish the weighted P5 and P95 from percentiles based on distinct prices. Verify outlier assignment at both ends and fallback when the bounds meet, cross, or cannot be found.
+- Verify that fractional unit prices stay distinct through grouping and that cumulative cost reflects original stack buyouts even when display rounding changes a unit price.
+- Override the maximum to one and verify that the item route shows a single price bracket with the same total stacks, units, and cost.
+- Issue an HTTP request to the populated item route and check the displayed depth data. Verify that the two bars appear in the Units column with widths of 60% and 40% for the three-unit and two-unit levels. In a browser, verify that the bars share a common scale and sit beside the corresponding unit counts.
