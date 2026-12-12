@@ -62,6 +62,7 @@ builder.Services.AddHostedService<DownloadedDataCleanup>();
 builder.Services.AddHostedService<BattleNetAuctionWorker>();
 builder.Services.AddScoped<AuctionImportHistory>();
 builder.Services.AddScoped<IArbitrageAnalyticsService, ArbitrageAnalyticsService>();
+builder.Services.AddScoped<IItemLookupService, ItemLookupService>();
 
 var app = builder.Build();
 

@@ -5,6 +5,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace WoWAHStats.Services;
 
+public sealed record ItemStats(int ItemId, decimal MinimumUnitPriceCopper, decimal TotalUnitsAvailable,
+    ScreenerSlotStatCache Screener);
+
 public interface IArbitrageAnalyticsService
 {
     Task<ItemTimeSlotStatCache?> GetSlotAsync(string region, int houseId, int itemId, UtcSlot slot,
@@ -14,6 +17,12 @@ public interface IArbitrageAnalyticsService
         CancellationToken cancellationToken);
 
     Task<ScreenerSlotStatCache?> GetScreenerAsync(string region, int houseId, int itemId, TimeSpan lookback,
+        CancellationToken cancellationToken);
+
+    Task<ItemStats?> GetItemStatsAsync(string region, int houseId, int itemId,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ItemStats>> GetItemStatsAsync(string region, int houseId, IReadOnlyList<int> itemIds,
         CancellationToken cancellationToken);
 }
 
@@ -67,7 +76,8 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         ValidateBounds(bounds);
         await using var db = await contexts.CreateDbContextAsync(cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var result = await ReadOrSaveScreenerAsync(db, region, houseId, itemId, bounds, cancellationToken);
+        var result = await ReadOrAddScreenerAsync(db, region, houseId, itemId, bounds, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return result;
     }
@@ -93,21 +103,66 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         }
         else
         {
-            var endUtc = lookback.TotalDays switch
-            {
-                7 or 30 => anchorUtc.Date.AddDays(1),
-                1 => anchorUtc.Date.AddHours(anchorUtc.Hour + 1),
-                _ => anchorUtc
-            };
-            bounds = new UtcSlot(endUtc - lookback, endUtc);
+            bounds = ResolveLookback(anchorUtc, lookback);
         }
 
-        var result = await ReadOrSaveScreenerAsync(db, region, houseId, itemId, bounds, cancellationToken);
+        var result = await ReadOrAddScreenerAsync(db, region, houseId, itemId, bounds, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return result;
     }
 
-    private static async Task<ScreenerSlotStatCache?> ReadOrSaveScreenerAsync(AppDbContext db, string region,
+    public async Task<ItemStats?> GetItemStatsAsync(string region, int houseId, int itemId,
+        CancellationToken cancellationToken)
+    {
+        var results = await GetItemStatsAsync(region, houseId, [itemId], cancellationToken);
+        return results.SingleOrDefault();
+    }
+
+    public async Task<IReadOnlyList<ItemStats>> GetItemStatsAsync(string region, int houseId, IReadOnlyList<int> itemIds,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (itemIds.Count == 0)
+            return [];
+
+        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var results = new List<ItemStats>();
+        foreach (var itemId in itemIds.Distinct())
+        {
+            var snapshots = EligibleSnapshots(db, region, houseId, itemId)
+                .OrderByDescending(snapshot => snapshot.UpstreamSnapshotUtc ?? snapshot.DownloadedUtc)
+                .ThenByDescending(snapshot => snapshot.Id)
+                .Take(1);
+            var history = await ReadStatisticsAsync(snapshots, region, houseId, itemId, cancellationToken);
+            var latest = history.SingleOrDefault();
+            if (latest is null)
+                continue;
+
+            var bounds = ResolveLookback(latest.SnapshotUtc, TimeSpan.FromDays(7));
+            var screener = await ReadOrAddScreenerAsync(db, region, houseId, itemId, bounds, cancellationToken)
+                ?? throw new InvalidOperationException($"Missing screener statistics for item {itemId} in {region} house {houseId}.");
+            results.Add(new ItemStats(itemId, latest.MinimumUnitPrice, latest.TotalListedUnits, screener));
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return results;
+    }
+
+    private static UtcSlot ResolveLookback(DateTime anchorUtc, TimeSpan lookback)
+    {
+        var endUtc = lookback.TotalDays switch
+        {
+            7 or 30 => anchorUtc.Date.AddDays(1),
+            1 => anchorUtc.Date.AddHours(anchorUtc.Hour + 1),
+            _ => anchorUtc
+        };
+        return new UtcSlot(endUtc - lookback, endUtc);
+    }
+
+    private static async Task<ScreenerSlotStatCache?> ReadOrAddScreenerAsync(AppDbContext db, string region,
         int houseId, int itemId, UtcSlot bounds, CancellationToken cancellationToken)
     {
         var cached = await db.ScreenerSlotStatCache.AsNoTracking().SingleOrDefaultAsync(row =>
@@ -138,7 +193,6 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
             SpreadPercentage = low > 0 ? (high - low) / low * 100 : null
         };
         db.ScreenerSlotStatCache.Add(row);
-        await db.SaveChangesAsync(cancellationToken);
         return row;
     }
 

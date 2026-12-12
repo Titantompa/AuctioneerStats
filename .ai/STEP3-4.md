@@ -2,7 +2,7 @@
 
 ## Goal
 
-Let the dashboard find items by name or WoW category, then retrieve current supply and P5 spread for the matching item IDs. [Step 3](STEP3.md)
+Implement the `ItemLookupService`, with which the dashboard can find items by name or WoW category, then retrieve current supply and P5 spread for the matching item IDs. [Step 3](STEP3.md)
 
 ## Deliverables
 
