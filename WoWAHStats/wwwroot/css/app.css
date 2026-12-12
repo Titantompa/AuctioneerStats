@@ -91,7 +91,7 @@ body {
     color: var(--text);
 }
 
-.scan-status {
+.import-status {
     margin-inline-start: auto;
     padding: 0.25rem 0.7rem;
     border: 1px solid var(--border);
@@ -148,7 +148,7 @@ h1 {
 }
 
 .empty-state p {
-    margin: 0.5rem 0 1.25rem;
+    margin: 0.5rem 0 0;
     color: var(--muted);
 }
 

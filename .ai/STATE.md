@@ -3,10 +3,10 @@
 
 ## 1. Current Status
 
-- **Last Completed Step:** [Step 1.6](STEP1-6.md)
+- **Last Completed Step:** [Step 2](STEP2.md)
 - **Production Deployment:** Deployed after Step 1.5 as a Linux systemd service. Nginx runs on a separate host and proxies to port `5070`. The service uses private writable temporary directories (`PrivateTmp=true`).
 - **Solution / Project Name:** `WoWAHStats`
-- **Build & Run Status:** .NET 10 Release build and all 38 tests pass. Live `static-forever-eu` media search returned 50 requested item-media IDs on one page with `tags=item`, a double-pipe filter, and `_pageSize=50`.
+- **Build & Run Status:** .NET 10 Release build and all 39 tests pass.
 
 ## 2. Configuration
 
@@ -33,7 +33,7 @@
 
 - `IDbContextFactory<AppDbContext>` (singleton) creates SQLite contexts with foreign keys enabled.
 - `BattleNetOAuthHandler` exchanges the authorization code and verifies guild membership with `BattleNetApi`. `BattleNetAccounts` creates and deletes local accounts and synchronizes their verified domains on sign-in and session rechecks.
-- `BattleNetSessions` holds access tokens, expiry, and last successful verification time in memory. HTTP authentication and Blazor circuit guards share the 15-minute on-demand guild check. Session revocation disconnects associated Blazor connections.
+- `BattleNetSessions` holds access tokens, expiry, and last successful verification time in memory. HTTP authentication and Blazor circuit guards share the 15-minute on-demand guild check. The circuit guard binds the authenticated session on the first connection and checks it on reconnect and inbound activity. Session revocation disconnects associated Blazor connections.
 - The web host registers `BattleNetAuctionWorker` from `Importer`. It reads distinct saved guild domains on startup and every 30 minutes, refreshes the regional auction-house indexes when due, and appends changed commodity snapshots. It uses one application token in memory per active cycle and writes UTC audit events with origin `Importer`.
 - After commodity commits, `BattleNetAuctionWorker` deduplicates new observation IDs by regional `static-forever-{region}` namespace with locale `en_GB`. Item and media searches use double-pipe OR filters in batches of up to 50 distinct IDs and set the page size to the batch size. The worker honors shared API backoff and logs warnings for omitted items. Icon downloads use saved or newly downloaded `media.id` values with `tags=item` and cache one row per media key. Saved references allow icon retries alongside metadata downloads. Legacy items without references are eligible for a metadata lookup when a new observation includes the item.
 - `AuctionImportHistory` reads structured cycles and their house attempts from SQLite.
@@ -44,12 +44,13 @@
 ## 5. UI Pages & Routes
 
 - `/sign-in` renders the privacy policy alongside the sign-in link and shows a retry message if Battle.net verification is unavailable. `/sign-in/battle-net` and `/oauth2redirect` handle OAuth.
-- `/` (`Home.razor`, Static SSR) renders the protected dashboard and counts registered `BattleNetUsers` for the Users KPI. The item and scan cards and the shared Last Scan badge still show placeholder values.
+- `/` (`Home.razor`, Static SSR) shows distinct item IDs from retained commodity observations, retained snapshots including empty downloads, and registered Battle.net accounts. With zero snapshots it shows a message about the first Battle.net import.
+- The shared header links to `/import-history` and shows Last Import from the latest retained snapshot download, or Never when there are no snapshots. `BrowserLocalTime` renders a labeled UTC timestamp during SSR and converts it to the browser timezone when available.
 - The protected pages' shared menu bar has a Sign out button that posts to `/sign-out` with an antiforgery token.
 - `/account` has antiforgery-protected POST actions at `/sign-out` and `/account/delete`. Deleting an account revokes all of its sessions.
 - `/privacy` renders the privacy policy after sign-in. Both privacy policy views disclose storage of verified guild regions and rulesets.
 - `/import-history` (Static SSR) shows the last 30 days of auction import cycles, newest first, with 50 cycles per page and expandable per-house results.
-- `/Error` and `/not-found` (Static SSR) render error pages. Legacy upload links on the dashboard, shared navigation, and error pages point at `/upload`, which returns 404.
+- `/Error` and `/not-found` (Static SSR) render error pages. `/upload` returns 404.
 
 ## 6. Key Files & Folder Map
 
@@ -64,6 +65,7 @@
 - `AutoTest/ImporterAuctionCatalogTests.cs` covers commit ordering, candidate deduplication, parallel searches with saved references, exact OR filters, distinct media and item IDs, batch sizing and shared media reuse, media-type ID collisions, restart retries, throttling, and catalog expiry and observation preservation.
 - `AutoTest/ImporterCleanupTests.cs` covers startup and hourly cleanup, expiry boundaries, cascades, outage recovery, and a conditional response whose snapshot expires during the request.
 - `AutoTest/AuctionImportHistoryHttpTests.cs` covers access control, pagination, the 30-day window, and display of house metrics.
+- `AutoTest/DashboardHttpTests.cs` covers account counts, distinct tracked items, empty snapshots, the shared Last Import timestamp, failed and unchanged requests, and retention cleanup.
 
 ## 7. Known Constraints / Pending Decisions
 

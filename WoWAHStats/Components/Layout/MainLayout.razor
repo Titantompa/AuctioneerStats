@@ -1,12 +1,16 @@
 @inherits LayoutComponentBase
+@using Core.Data
 @using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Diagnostics
+@using Microsoft.EntityFrameworkCore
+@using WoWAHStats.Components.Shared
+@inject IDbContextFactory<AppDbContext> DbContextFactory
 
 <header class="site-header">
     <div class="container header-content">
         <a class="brand" href="/">WoW AH Stats</a>
         <nav class="site-nav" aria-label="Main navigation">
             <NavLink href="/" Match="NavLinkMatch.All">Dashboard</NavLink>
-            <NavLink href="/upload">Upload Scan</NavLink>
             <NavLink href="/import-history">Import History</NavLink>
             <NavLink href="/account">Account</NavLink>
             <NavLink href="/privacy">Privacy Policy</NavLink>
@@ -15,10 +19,45 @@
                 <button type="submit">Sign out</button>
             </form>
         </nav>
-        <span class="scan-status">Last Scan: Never</span>
+        @if (RequestContext?.Features.Get<IExceptionHandlerFeature>() is null)
+        {
+            <span class="import-status">
+                Last Import:
+                @if (_lastImportUtc is DateTime lastImportUtc)
+                {
+                    <BrowserLocalTime UtcValue="lastImportUtc" @rendermode="InteractiveServer"/>
+                }
+                else
+                {
+                    <text>Never</text>
+                }
+            </span>
+        }
     </div>
 </header>
 
 <main class="container page-content">
     @Body
 </main>
+
+@code {
+    [CascadingParameter]
+    private HttpContext? RequestContext { get; set; }
+
+    private DateTime? _lastImportUtc;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (RequestContext?.Features.Get<IExceptionHandlerFeature>() is not null)
+        {
+            return;
+        }
+
+        var cancellationToken = RequestContext?.RequestAborted ?? default;
+        await using var context = await DbContextFactory.CreateDbContextAsync(cancellationToken);
+        _lastImportUtc = await context.CommoditySnapshots
+            .OrderByDescending(snapshot => snapshot.DownloadedUtc)
+            .Select(snapshot => (DateTime?)snapshot.DownloadedUtc)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+}

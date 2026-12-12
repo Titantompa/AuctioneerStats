@@ -11,7 +11,7 @@ internal sealed class BattleNetCircuitHandler(
 
     public override async Task OnConnectionUpAsync(Circuit circuit, CancellationToken cancellationToken)
     {
-        if (await sessions.ValidateAsync(_sessionId, cancellationToken) != SessionAccess.Granted)
+        if (!await IsSessionAuthorizedAsync(cancellationToken))
         {
             throw new InvalidOperationException("The circuit's session could not be verified.");
         }
@@ -20,14 +20,20 @@ internal sealed class BattleNetCircuitHandler(
     public override Func<CircuitInboundActivityContext, Task> CreateInboundActivityHandler(
         Func<CircuitInboundActivityContext, Task> next) => async context =>
     {
-        var state = await authenticationState.GetAuthenticationStateAsync();
-        var current = BattleNetSessions.GetId(state.User);
-        _sessionId ??= current;
-        if (_sessionId == current && await sessions.ValidateAsync(_sessionId) == SessionAccess.Granted)
+        if (await IsSessionAuthorizedAsync())
         {
             await next(context);
         }
     };
+
+    private async Task<bool> IsSessionAuthorizedAsync(CancellationToken cancellationToken = default)
+    {
+        var state = await authenticationState.GetAuthenticationStateAsync();
+        var current = BattleNetSessions.GetId(state.User);
+        _sessionId ??= current;
+        return _sessionId == current
+            && await sessions.ValidateAsync(_sessionId, cancellationToken) == SessionAccess.Granted;
+    }
 }
 
 // Hub methods such as reconnect can run before a circuit dispatches inbound activity.

@@ -69,19 +69,19 @@ public sealed class StartupHttpTests : IDisposable
 
         var dashboard = await client.GetStringAsync("/");
 
-        Assert.Contains("Tracked Items", dashboard);
-        Assert.Contains("Imported Scans", dashboard);
+        var savedSnapshotCount = startingMigration == AuctionImportHistoryMigration ? 1 : 0;
+        Assert.Matches($@"<dt>Tracked Items</dt>\s*<dd>{savedSnapshotCount}</dd>", dashboard);
+        Assert.Matches($@"<dt>Imported Snapshots</dt>\s*<dd>{savedSnapshotCount}</dd>", dashboard);
         Assert.Matches(@"<dt>Users</dt>\s*<dd>2</dd>", dashboard);
-        Assert.Contains("<dd>0</dd>", dashboard);
-        Assert.Contains("Last Scan: Never", dashboard);
-        Assert.Contains("Auc-ScanData.lua", dashboard);
-        Assert.Contains("href=\"/upload\"", dashboard);
+        Assert.DoesNotContain("href=\"/upload\"", dashboard);
         var keys = new DirectoryInfo(Path.Combine(_storage.FullName, "keys"));
         Assert.True(keys.Exists);
         Assert.Empty(keys.EnumerateFiles());
 
         using var upload = await client.GetAsync("/upload");
         Assert.Equal(HttpStatusCode.NotFound, upload.StatusCode);
+        Assert.DoesNotContain("href=\"/upload\"", await upload.Content.ReadAsStringAsync());
+        Assert.DoesNotContain("href=\"/upload\"", await client.GetStringAsync("/Error"));
 
         var css = await client.GetStringAsync("/css/app.css");
         Assert.Contains("color-scheme: dark", css);
@@ -141,7 +141,8 @@ public sealed class StartupHttpTests : IDisposable
 
         restartedClient.DefaultRequestHeaders.Remove("Cookie");
         await restartedApp.SeedSessionAsync(restartedClient);
-        Assert.Contains("Last Scan: Never", await restartedClient.GetStringAsync("/"));
+        Assert.Matches($@"<dt>Imported Snapshots</dt>\s*<dd>{savedSnapshotCount}</dd>",
+            await restartedClient.GetStringAsync("/"));
     }
 
     [Theory]

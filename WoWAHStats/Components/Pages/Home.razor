@@ -10,30 +10,42 @@
 <dl class="stats-grid" aria-label="Auction house summary">
     <div class="card stat-card">
         <dt>Tracked Items</dt>
-        <dd>0</dd>
+        <dd>@_counts.TrackedItems.ToString("N0")</dd>
     </div>
     <div class="card stat-card">
-        <dt>Imported Scans</dt>
-        <dd>0</dd>
+        <dt>Imported Snapshots</dt>
+        <dd>@_counts.ImportedSnapshots.ToString("N0")</dd>
     </div>
     <div class="card stat-card">
         <dt>Users</dt>
-        <dd>@_userCount</dd>
+        <dd>@_counts.Users.ToString("N0")</dd>
     </div>
 </dl>
 
-<section class="card empty-state" aria-labelledby="empty-state-title">
-    <h2 id="empty-state-title">No scans imported</h2>
-    <p>Upload your first <code>Auc-ScanData.lua</code> file to get started.</p>
-    <a class="primary-button" href="/upload">Upload Scan</a>
-</section>
+@if (_counts.ImportedSnapshots == 0)
+{
+    <section class="card empty-state" aria-labelledby="empty-state-title">
+        <h2 id="empty-state-title">No snapshots imported</h2>
+        <p>Auction data will appear after the first Battle.net import.</p>
+    </section>
+}
 
 @code {
-    private int _userCount;
+    [CascadingParameter]
+    private HttpContext? RequestContext { get; set; }
+
+    private DashboardCounts _counts = new(0, 0, 0);
 
     protected override async Task OnInitializedAsync()
     {
-        await using var context = await DbContextFactory.CreateDbContextAsync();
-        _userCount = await context.BattleNetUsers.CountAsync();
+        var cancellationToken = RequestContext?.RequestAborted ?? default;
+        await using var context = await DbContextFactory.CreateDbContextAsync(cancellationToken);
+        _counts = await context.Database.SqlQuery<DashboardCounts>($"""
+            SELECT (SELECT COUNT(DISTINCT ItemId) FROM CommodityObservations) AS TrackedItems,
+                   (SELECT COUNT(*) FROM CommoditySnapshots) AS ImportedSnapshots,
+                   (SELECT COUNT(*) FROM BattleNetUser) AS Users
+            """).SingleAsync(cancellationToken);
     }
+
+    private sealed record DashboardCounts(long TrackedItems, long ImportedSnapshots, long Users);
 }
