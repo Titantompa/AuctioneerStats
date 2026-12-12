@@ -14,7 +14,8 @@ Provide a reusable Blazor display for signed prices in copper. [Step 3](STEP3.md
    - Show a single leading minus sign immediately before the first displayed denomination for negative values. Handle the full `long` range, including `long.MinValue`.
    - Use tabular figures for the entire amount. Apply `currency-gold`, `currency-silver`, and `currency-copper` to the corresponding denomination spans.
 2. **`wwwroot/css/app.css`**
-   - Reuse existing style tokens and add any missing currency or numeric classes needed by the component.
+   - Define dedicated currency properties on `:root` with `--gold: #ffd700`, `--silver: #cbd5e1`, and `--copper: #c05000`. Use each property in its matching `.currency-*` class.
+   - Keep currency colors independent of other theme properties, even when their values match. Reuse the existing tabular figure styling.
 
 ## Acceptance Checks
 

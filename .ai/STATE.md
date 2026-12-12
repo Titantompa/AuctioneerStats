@@ -3,10 +3,10 @@
 
 ## 1. Current Status
 
-- **Last Completed Step:** [Step 3.4](STEP3-4.md)
+- **Last Completed Step:** [Step 3.5](STEP3-5.md)
 - **Production Deployment:** Deployed after Step 1.5 as a Linux systemd service. Nginx runs on a separate host and proxies to port `5070`. The service uses private writable temporary directories (`PrivateTmp=true`).
 - **Solution / Project Name:** `WoWAHStats`
-- **Build & Run Status:** .NET 10 Release build and all 70 tests pass.
+- **Build & Run Status:** .NET 10 Release build and all 82 tests pass.
 
 ## 2. Configuration
 
@@ -50,6 +50,7 @@
 
 ## 5. UI Pages & Routes
 
+- `Components/Shared/WowMoney.razor` renders signed `long Copper` amounts in colored gold, silver, and copper spans with inherited tabular figures.
 - `/sign-in` renders the privacy policy alongside the sign-in link and shows a retry message if Battle.net verification is unavailable. `/sign-in/battle-net` and `/oauth2redirect` handle OAuth.
 - `/` (`Home.razor`, Static SSR) shows distinct item IDs from retained commodity observations, retained snapshots including empty downloads, and registered Battle.net accounts. With zero snapshots it shows a message about the first Battle.net import.
 - The shared header links to `/import-history` and renders Last Import during SSR as the latest retained snapshot download time with a `UTC` suffix, or Never when there are no snapshots.

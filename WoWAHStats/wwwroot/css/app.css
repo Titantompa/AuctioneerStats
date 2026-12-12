@@ -7,6 +7,9 @@
     --muted: #cbd5e1;
     --accent-gold: #ffa500;
     --accent-hover: #ffba3d;
+    --gold: #ffd700;
+    --silver: #cbd5e1;
+    --copper: #c05000;
     font-family: system-ui, sans-serif;
 }
 
@@ -20,6 +23,18 @@ body {
     color: var(--text);
     line-height: 1.5;
     font-variant-numeric: tabular-nums;
+}
+
+.currency-gold {
+    color: var(--gold);
+}
+
+.currency-silver {
+    color: var(--silver);
+}
+
+.currency-copper {
+    color: var(--copper);
 }
 
 :focus-visible {

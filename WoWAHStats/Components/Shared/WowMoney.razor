@@ -1,0 +1,25 @@
+@{
+    // Split before taking absolute values so long.MinValue is safe.
+    var gold = Math.Abs(Copper / 10_000);
+    var silver = Math.Abs(Copper / 100 % 100);
+    var copper = Math.Abs(Copper % 100);
+    var prefix = Copper < 0 ? "-" : "";
+}
+@if (gold > 0)
+{
+    <span class="currency-gold">@prefix@(gold)g</span>
+    prefix = " ";
+}
+@if (silver > 0)
+{
+    <span class="currency-silver">@prefix@(silver)s</span>
+    prefix = " ";
+}
+@if (copper > 0 || Copper == 0)
+{
+    <span class="currency-copper">@prefix@(copper)c</span>
+}
+
+@code {
+    [Parameter] public long Copper { get; set; }
+}
