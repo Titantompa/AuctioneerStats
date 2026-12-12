@@ -26,6 +26,7 @@ Create a `/deploy` directory containing clean, copy-paste-ready server configura
 - **`deploy/nginx-wowahstats.conf` (Alternative Nginx Config):**
   - Configures `proxy_pass http://APP_PRIVATE_IP:5070` for a separate Nginx host, `client_max_body_size 100M;`, `X-Forwarded-For` / `X-Forwarded-Proto` headers, WebSocket `Upgrade` headers for `/_blazor`, and `proxy_read_timeout 3600s;`.
 - **`deploy/backup-sqlite.sh` + `deploy/wowahstats-backup.service` & `deploy/wowahstats-backup.timer`:**
+  - **Open decision.** Discuss whether and how to keep SQLite backups before implementing or enabling them. The 30-day retention limit applies to the data inside every backup. A backup may contain records that are already close to 30 days old when it is created, so the proposed 14-day backup window can retain records past their expiry. Resolve the backup policy before proceeding. See [Step 1.6](STEP1-6.md) for the application cleanup rules.
   - Uses `sqlite3 /var/lib/wowahstats/wowahstats.db ".backup ..."` (safe while WAL mode is active and the app is running) to write timestamped backups to `/var/backups/wowahstats/` and prunes backups older than 14 days (`find ... -mtime +14 -delete`).
   - `systemd` timer scheduled daily at `03:15` UTC (`OnCalendar=*-*-* 03:15:00 UTC`).
 
