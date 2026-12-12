@@ -23,10 +23,10 @@ public sealed partial class ImporterAuctionTests
         var sessions = app.Services.GetRequiredService<BattleNetSessions>();
         var now = app.Clock.GetUtcNow();
         var first = sessions.Create("same-user", "token", now.AddHours(1), now);
-        sessions.SetIntervals(first, new(Lookback.All, DayMode.Compare));
+        sessions.SetIntervals(first, new(Lookback.SevenDays, DayMode.Compare));
         var second = sessions.Create("same-user", "token", now.AddHours(1), now);
         Assert.Equal(new IntervalPreferences(Lookback.ThirtyDays, DayMode.All), sessions.GetIntervals(second));
-        Assert.Equal(new IntervalPreferences(Lookback.All, DayMode.Compare), sessions.GetIntervals(first));
+        Assert.Equal(new IntervalPreferences(Lookback.SevenDays, DayMode.Compare), sessions.GetIntervals(first));
     }
 
     [Fact]
@@ -77,8 +77,6 @@ public sealed partial class ImporterAuctionTests
         var analytics = scope.ServiceProvider.GetRequiredService<IArbitrageAnalyticsService>();
         var recent = await analytics.GetHistoryAsync("eu", 123, 1, May(11, 10), default);
         Assert.Equal(new ScanHistory(May(1), May(9), May(8, 10), true), recent);
-        Assert.Equal(new LocalWindow(new(2026, 5, 1), new(2026, 5, 9)),
-            LocalWindow.Resolve(recent!, Lookback.All, TimeZoneInfo.Utc));
         var page = await client.GetStringAsync("/item/1");
         Assert.Contains("UTC (fallback)", page);
         Assert.Contains("2026-04-09", page);

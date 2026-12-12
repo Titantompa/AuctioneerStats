@@ -18,6 +18,7 @@ async function run() {
         await local.waitFor();
         await page.getByText('2026-04-10 – 2026-05-09').waitFor();
         assert.equal(await lookback.inputValue(), 'ThirtyDays');
+        assert.deepEqual(await lookback.locator('option').allTextContents(), ['30d', '7d']);
         assert.equal(await mode.inputValue(), 'All');
         await mode.selectOption('Weekdays');
         await mode.selectOption('Weekends');
@@ -33,8 +34,8 @@ async function run() {
         assert.equal(await mode.inputValue(), 'Compare');
         await page.addInitScript(() => { Intl.DateTimeFormat.prototype.resolvedOptions = () => ({ timeZone: 'Invalid/Zone' }); });
         await page.goto(item);
-        await lookback.selectOption('All');
-        await page.getByText('2026-05-08 – 2026-05-08').waitFor();
+        await lookback.selectOption('ThirtyDays');
+        await page.getByText('2026-04-09 – 2026-05-08').waitFor();
         assert.equal(await page.locator('.zone-badge').innerText(), 'UTC (fallback)');
         await page.getByRole('alert').getByText(/last three days/).waitFor();
     } finally {

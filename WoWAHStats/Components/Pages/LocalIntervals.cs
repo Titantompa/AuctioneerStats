@@ -13,9 +13,6 @@ internal readonly record struct LocalWindow(DateOnly First, DateOnly Last)
     public static LocalWindow Resolve(ScanHistory history, Lookback lookback, TimeZoneInfo zone)
     {
         DateOnly LocalDate(DateTime utc) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, zone));
-        if (lookback == Lookback.All)
-            return new(LocalDate(history.FirstUtc), LocalDate(history.LastUtc));
-
         var anchor = LocalDate(history.LastEligibleUtc ?? history.LastUtc);
         return new(anchor.AddDays(lookback == Lookback.SevenDays ? -6 : -29), anchor);
     }

@@ -28,8 +28,7 @@ export function getBrowserTimeZone() {
 
 - Place the controls and a short summary of the selected local date range above liquidity depth. Update the summary and request the applicable intervals when the selection changes. The chart follows in Step 3.9.
 - Identify the selected region and house by `(Region, HouseId)`. Offer only pairs with a saved observation for the item. Keep the existing 404 response for a requested pair with no such observation.
-- Offer `7d`, `30d` (default), and `All`. For `7d` and `30d`, anchor the window to the latest eligible item snapshot for the selected region and house. If all saved observations for the item are ineligible, use the latest snapshot for that region and house. Include the anchor's local date and the preceding 6 or 29 local calendar dates, ending at the start of the next local date.
-- For `All`, span the local dates of the earliest through latest retained snapshots for the selected region and house, inclusive. Include scans that omit the item, even before its first or after its last listing.
+- Offer `7d` and `30d` (default). Anchor the window to the latest eligible item snapshot for the selected region and house. If all saved observations for the item are ineligible, use the latest snapshot for that region and house. Include the anchor's local date and the preceding 6 or 29 local calendar dates, ending at the start of the next local date.
 - Add `Compare Weekday vs. Weekend`, `All Days`, `Weekdays Only`, and `Weekends Only`, defaulting to `All Days`. Apply these modes using the slots' local dates.
 - Store both selections in the signed-in user's server session. Restore them across reloads and navigation between items, regions and houses. Start each new session with the defaults.
 
@@ -45,7 +44,7 @@ export function getBrowserTimeZone() {
 
 ### Handoff to Step 3.9
 
-- Keep each dated slot's UTC bounds, local date, local clock hour, and day group available for [Step 3.9](STEP3-9.md). Retain slots without a summary so the chart can distinguish zero listed supply from a missing scan.
+- Keep each dated slot's UTC bounds, local date, local clock hour, and day group available for [Step 3.9](STEP3-9.md). Retain slots without a summary so saved scans with zero eligible listings still count toward the hourly supply averages.
 - Step 3.9 uses the same UTC intervals to read quantities at exact, unrounded decimal unit prices and identify successful snapshots for the selected region and house, including those with no eligible listings for the item.
 
 ## Acceptance Checks
@@ -54,7 +53,7 @@ export function getBrowserTimeZone() {
 - In `Europe/Stockholm`, verify that the local midnight-to-midnight interval covering March 30, 2025 is 23 hours in UTC and the one covering October 26, 2025 is 25 hours. Verify that local hour boundaries in a timezone with a fractional-hour offset retain the corresponding UTC minutes.
 - In `Europe/Stockholm`, verify that March 30 has no `02:00` interval and that both occurrences of `02:00` on October 26 contribute to the same local-hour group. Verify that a scan on a shared UTC boundary is counted once.
 - Verify that the default `30d` view includes the latest eligible item snapshot's local date and the preceding 29 local dates, even when a newer scan for the selected region and house omits the item. With a fixed current UTC time, verify the freshness warning for a snapshot older than 72 hours and for an item with no eligible snapshots. Verify that a snapshot exactly 72 hours old qualifies as recent and that changing the lookback or day mode does not change the warning.
-- Verify that `All` includes scans before the first and after the last item listing, excluding other regions and houses. For an item with only ineligible observations, verify the fallback anchor for both dated windows and the missing-listing warning. Verify 404 for a requested region and house with no saved observation for the item.
+- Verify that the lookback selector offers only `7d` and `30d`. For an item with only ineligible observations, verify the fallback anchor for both windows and the missing-listing warning. Verify 404 for a requested region and house with no saved observation for the item.
 - Verify that a batch containing cached, uncached and empty intervals matches single-slot results and retains empty intervals. Check that the default window does not issue one query or transaction per hour.
 - Verify that `All Days` is selected by default. Test all four day modes with known weekday and weekend observations, including a local hour observed on multiple dates. Check the UTC intervals assigned to each local hour and day group, including an interval with no cached summary. [Step 3.9](STEP3-9.md) verifies the price and supply aggregation from the underlying observations.
 - In a browser with a fixed timezone, verify the active badge, UTC fallback, and control changes. Verify that different UTC intervals requested from two timezones can coexist and that identical intervals can reuse the same cached statistics.
