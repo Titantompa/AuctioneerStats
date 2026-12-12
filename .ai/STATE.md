@@ -4,6 +4,7 @@
 ## 1. Current Status
 
 - **Last Completed Step:** [Step 1.5](STEP1-5.md)
+- **Production Deployment:** Deployed after Step 1.5 as a Linux systemd service. Nginx runs on a separate host and proxies to port `5070`. The service uses private writable temporary directories (`PrivateTmp=true`).
 - **Solution / Project Name:** `WoWAHStats`
 - **Build & Run Status:** .NET 10 Release build and all 35 tests pass. Live `static-forever-eu` media search returned 50 requested item-media IDs on one page with `tags=item`, a double-pipe filter, and `_pageSize=50`.
 
