@@ -23,10 +23,8 @@ public readonly record struct PriceBrackets(decimal Lower, decimal Upper, int Co
     {
         var p5 = ListedPrice.Percentile(prices, total * 0.05m);
         var p95 = ListedPrice.Percentile(prices, total * 0.95m);
-        var lower = prices.FirstOrDefault(level => level.Price > p5);
-        var upper = prices.LastOrDefault(level => level.Price < p95);
-        return lower.Units > 0 && upper.Units > 0 && lower.Price < upper.Price
-            ? (lower.Price, upper.Price)
+        return p5 < p95
+            ? (p5, p95)
             : (prices[0].Price, prices[^1].Price);
     }
 

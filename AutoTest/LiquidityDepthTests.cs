@@ -97,9 +97,9 @@ public sealed partial class ImporterAuctionTests
         Assert.Equal(25, exact.Count);
         Assert.All(exact, level => Assert.Equal(1, level.UnitsAtLevel));
         var compact = CommodityStatistics.CalculateLiquidityDepth(prices.Reverse(), 25);
-        Assert.Equal(22, compact.Count);
-        Assert.Equal((1L, 3L), (compact[0].LowestUnitPrice, compact[0].UnitPrice));
-        Assert.Equal((24L, 26L), (compact[^1].LowestUnitPrice, compact[^1].UnitPrice));
+        Assert.Equal(24, compact.Count);
+        Assert.Equal((1L, 2L), (compact[0].LowestUnitPrice, compact[0].UnitPrice));
+        Assert.Equal((25L, 26L), (compact[^1].LowestUnitPrice, compact[^1].UnitPrice));
         Assert.Equal(compact.OrderBy(l => l.UnitPrice), compact);
         Assert.Equal((26m, 351m), (compact[^1].CumulativeUnits, compact[^1].CumulativeCostCopper));
     }
@@ -110,17 +110,16 @@ public sealed partial class ImporterAuctionTests
         var depth = CommodityStatistics.CalculateLiquidityDepth([
             Listing(1, 1, 1), Listing(1, 10, 10), Listing(1, 20, 1), Listing(1, 30, 1),
             Listing(1, 40, 1), Listing(1, 50, 1), Listing(1, 60, 1), Listing(1, 70, 10), Listing(1, 100, 1)], 4);
-        Assert.Equal([(1L, 20L, 12m), (30L, 30L, 1m), (40L, 40L, 1m), (50L, 100L, 13m)],
+        Assert.Equal([(1L, 20L, 12m), (30L, 30L, 1m), (40L, 50L, 2m), (60L, 100L, 12m)],
             depth.Select(l => (l.LowestUnitPrice, l.UnitPrice, l.UnitsAtLevel)));
         Assert.Equal((27m, 1101m), (depth[^1].CumulativeUnits, depth[^1].CumulativeCostCopper));
     }
 
     [Theory]
-    [InlineData(1, 1, 1)] // Bounds meet.
-    [InlineData(1, 100, 1)] // Bounds cross.
-    [InlineData(100, 1, 1)] // No price below P95.
-    [InlineData(1, 1, 100)] // No price above P5.
-    public void InvalidBoundsFallBackToTheFullPriceRange(int low, int mid, int high)
+    [InlineData(1, 100, 1)]
+    [InlineData(100, 1, 1)]
+    [InlineData(1, 1, 100)]
+    public void EqualPercentilesFallBackToTheFullPriceRange(int low, int mid, int high)
     {
         var depth = CommodityStatistics.CalculateLiquidityDepth([
             Listing(1, 10, low), Listing(1, 20, mid), Listing(1, 30, high)], 2);

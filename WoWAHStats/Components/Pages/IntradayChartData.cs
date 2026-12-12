@@ -125,9 +125,7 @@ public sealed record IntradayBands(PriceBrackets Brackets, decimal AxisLower, de
 {
     public static IntradayBands Create(IReadOnlyList<ListedPrice> pooled, int maximum)
     {
-        var (lower, upper) = pooled.Count > maximum
-            ? PriceBrackets.SelectBounds(pooled, pooled.Sum(level => level.Units))
-            : (pooled[0].Price, pooled[^1].Price);
+        var (lower, upper) = PriceBrackets.SelectBounds(pooled, pooled.Sum(level => level.Units));
         var span = upper - lower;
         var padding = (span == 0 ? lower : span) * 0.05m;
         var count = span == 0 ? 1 : (int)Math.Min(maximum, decimal.Floor(span));

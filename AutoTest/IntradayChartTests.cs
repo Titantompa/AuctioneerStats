@@ -86,27 +86,45 @@ public sealed partial class ImporterAuctionTests
         db.AuctionHouses.Add(new AuctionHouse { Region = "eu", HouseId = 123 });
         AddScreenerSnapshot(db, 1, May(8, 9), [Listing(1, 100, 4), Listing(1, 101, 1), Listing(1, 200, 95)]);
         AddScreenerSnapshot(db, 2, May(8, 10), [Listing(2, 10, 4), Listing(2, 20, 1), Listing(2, 30, 30),
-            Listing(2, 40, 20), Listing(2, 50, 30), Listing(2, 60, 9), Listing(2, 70, 6)]);
+            Listing(2, 40, 20), Listing(2, 50, 30), Listing(2, 60, 9), Listing(2, 70, 2), Listing(2, 80, 4)]);
+        AddScreenerSnapshot(db, 3, May(8, 12), [Listing(2, 1, 1)]);
         await db.SaveChangesAsync();
 
         var window = new LocalWindow(new(2026, 5, 8), new(2026, 5, 8));
         var house = new HouseOption("eu", 123, "House");
         var originalPrices = await data.LoadAsync(house, 1, window, TimeZoneInfo.Utc, DayMode.All, default);
-        Assert.Equal(new PriceBrackets(100, 200, 2), originalPrices.Bands!.Brackets);
+        Assert.Equal(new PriceBrackets(101, 200, 2), originalPrices.Bands!.Brackets);
         var hour = Assert.Single(originalPrices.Plots).Hours[9];
         Assert.Equal((101m, 200m), (hour.P5, hour.Median));
         Assert.Equal([5m, 95m], hour.BandAverages);
 
         var view = await data.LoadAsync(house, 2, window, TimeZoneInfo.Utc, DayMode.All, default);
         var bands = view.Bands!;
-        Assert.Equal(new PriceBrackets(30, 60, 2), bands.Brackets);
-        Assert.Equal((28.5m, 61.5m), (bands.AxisLower, bands.AxisUpper));
-        hour = Assert.Single(view.Plots).Hours[10];
+        Assert.Equal(new PriceBrackets(20, 70, 2), bands.Brackets);
+        Assert.Equal((17.5m, 72.5m), (bands.AxisLower, bands.AxisUpper));
+        var plot = Assert.Single(view.Plots);
+        hour = plot.Hours[10];
         Assert.Equal((20m, 40m), (hour.P5, hour.Median));
-        Assert.True(bands.Y(hour.P5!.Value) > 100);
+        Assert.InRange(bands.Y(hour.P5!.Value), 0, 100);
         Assert.Equal([55m, 45m], hour.BandAverages);
-        Assert.Equal((5m, 6m, 100m), (hour.BelowAverage, hour.AboveAverage, hour.TotalAverage));
+        Assert.Equal((4m, 4m, 100m), (hour.BelowAverage, hour.AboveAverage, hour.TotalAverage));
         Assert.Equal(hour.TotalAverage, hour.BandAverages.Sum());
+        Assert.Equal(1m, plot.P5.Smoothed[12]);
+        Assert.True(bands.Y(plot.P5.Smoothed[12]!.Value) > 100);
+    }
+
+    [Fact]
+    public void IntradayPriceAxisUsesPercentilesAtAnyBandCount()
+    {
+        ListedPrice[] prices = [new(10, 4), new(20, 46), new(70, 46), new(80, 4)];
+        var coarse = IntradayBands.Create(prices, 2);
+        var fine = IntradayBands.Create(prices, 25);
+        Assert.Equal(new PriceBrackets(20, 70, 2), coarse.Brackets);
+        Assert.Equal(new PriceBrackets(20, 70, 25), fine.Brackets);
+        Assert.Equal((coarse.AxisLower, coarse.AxisUpper), (fine.AxisLower, fine.AxisUpper));
+
+        var equalPercentiles = IntradayBands.Create([new(10, 1), new(20, 98), new(30, 1)], 2);
+        Assert.Equal(new PriceBrackets(10, 30, 2), equalPercentiles.Brackets);
     }
 
     [Fact]
