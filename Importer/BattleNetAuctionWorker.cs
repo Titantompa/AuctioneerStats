@@ -97,8 +97,13 @@ public sealed partial class BattleNetAuctionWorker(
             {
                 foreach (var house in BattleNetAuctions.SelectHouses(index))
                 {
-                    if (index.DownloadedUtc > clock.GetUtcNow().UtcDateTime - Retention
-                        && fetchedHouses.Add((index.Region, house.Id)))
+                    if (index.DownloadedUtc <= clock.GetUtcNow().UtcDateTime - Retention
+                        || !await db.AuctionHouseIndexes.AnyAsync(saved => saved.Id == index.Id, cancellationToken))
+                    {
+                        break;
+                    }
+
+                    if (fetchedHouses.Add((index.Region, house.Id)))
                     {
                         var attempt = new AuctionHouseImport
                         {
@@ -191,10 +196,7 @@ public sealed partial class BattleNetAuctionWorker(
     private async Task<AuctionHouseIndex?> GetIndexAsync(
         AppDbContext db, HttpClient client, string region, int ruleset, CancellationToken cancellationToken)
     {
-        var saved = await db.AuctionHouseIndexes.AsNoTracking().Include(index => index.Houses)
-            .Where(index => index.Region == region && index.Ruleset == ruleset)
-            .OrderByDescending(index => index.DownloadedUtc).ThenByDescending(index => index.Id)
-            .FirstOrDefaultAsync(cancellationToken);
+        var saved = await LoadLatestIndexAsync();
 
         if (saved is not null && saved.DownloadedUtc > clock.GetUtcNow().UtcDateTime.AddDays(-1))
         {
@@ -223,6 +225,7 @@ public sealed partial class BattleNetAuctionWorker(
         }
         catch (Exception error) when (IsDownloadFailure(error, cancellationToken))
         {
+            saved = await LoadLatestIndexAsync();
             if (saved is not null && saved.DownloadedUtc > clock.GetUtcNow().UtcDateTime - Retention)
             {
                 await AuditAsync($"Auction-house index download for {target} failed{FailureSuffix(error)}. Using the saved index.", cancellationToken);
@@ -232,6 +235,11 @@ public sealed partial class BattleNetAuctionWorker(
             await AuditAsync($"Auction-house index download for {target} failed{FailureSuffix(error)}. No eligible index is available.", cancellationToken);
             return null;
         }
+
+        Task<AuctionHouseIndex?> LoadLatestIndexAsync() => db.AuctionHouseIndexes.AsNoTracking().Include(index => index.Houses)
+            .Where(index => index.Region == region && index.Ruleset == ruleset)
+            .OrderByDescending(index => index.DownloadedUtc).ThenByDescending(index => index.Id)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     private async Task<CommoditySnapshot?> ImportHouseAsync(
@@ -258,12 +266,19 @@ public sealed partial class BattleNetAuctionWorker(
             request.Headers.IfModifiedSince = latest?.UpstreamSnapshotUtc;
             var hasValidator = request.Headers.IfNoneMatch.Count > 0 || request.Headers.IfModifiedSince.HasValue;
 
-            using var response = await SendAsync(client, request, cancellationToken);
+            using var conditionalResponse = await SendAsync(client, request, cancellationToken);
+            // Cleanup can remove the snapshot while Battle.net is handling the conditional request.
+            using var retry = conditionalResponse.StatusCode == HttpStatusCode.NotModified && hasValidator && latest is not null
+                && !await db.CommoditySnapshots.AnyAsync(saved => saved.Id == latest.Id, cancellationToken)
+                ? CreateRequest(region, ruleset, $"{houseId}/commodities")
+                : null;
+            using var retryResponse = retry is null ? null : await SendAsync(client, retry, cancellationToken);
+            var response = retryResponse ?? conditionalResponse;
             attempt.HttpStatus = (int)response.StatusCode;
             attempt.DownloadBytes = response.StatusCode == HttpStatusCode.NotModified
                 ? 0
                 : (await response.Content.ReadAsStreamAsync(cancellationToken)).Length;
-            if (response.StatusCode == HttpStatusCode.NotModified && hasValidator)
+            if (response.StatusCode == HttpStatusCode.NotModified && hasValidator && retry is null)
             {
                 attempt.Status = AuctionHouseImportStatus.Unchanged;
                 attempt.ListingsProcessed = 0;

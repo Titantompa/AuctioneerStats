@@ -3,10 +3,10 @@
 
 ## 1. Current Status
 
-- **Last Completed Step:** [Step 1.5](STEP1-5.md)
+- **Last Completed Step:** [Step 1.6](STEP1-6.md)
 - **Production Deployment:** Deployed after Step 1.5 as a Linux systemd service. Nginx runs on a separate host and proxies to port `5070`. The service uses private writable temporary directories (`PrivateTmp=true`).
 - **Solution / Project Name:** `WoWAHStats`
-- **Build & Run Status:** .NET 10 Release build and all 35 tests pass. Live `static-forever-eu` media search returned 50 requested item-media IDs on one page with `tags=item`, a double-pipe filter, and `_pageSize=50`.
+- **Build & Run Status:** .NET 10 Release build and all 38 tests pass. Live `static-forever-eu` media search returned 50 requested item-media IDs on one page with `tags=item`, a double-pipe filter, and `_pageSize=50`.
 
 ## 2. Configuration
 
@@ -37,6 +37,8 @@
 - The web host registers `BattleNetAuctionWorker` from `Importer`. It reads distinct saved guild domains on startup and every 30 minutes, refreshes the regional auction-house indexes when due, and appends changed commodity snapshots. It uses one application token in memory per active cycle and writes UTC audit events with origin `Importer`.
 - After commodity commits, `BattleNetAuctionWorker` deduplicates new observation IDs by regional `static-forever-{region}` namespace with locale `en_GB`. Item and media searches use double-pipe OR filters in batches of up to 50 distinct IDs and set the page size to the batch size. The worker honors shared API backoff and logs warnings for omitted items. Icon downloads use saved or newly downloaded `media.id` values with `tags=item` and cache one row per media key. Saved references allow icon retries alongside metadata downloads. Legacy items without references are eligible for a metadata lookup when a new observation includes the item.
 - `AuctionImportHistory` reads structured cycles and their house attempts from SQLite.
+- `DownloadedDataCleanup` runs after migrations and before the first import, then hourly. It deletes due indexes, snapshots, items, media, import cycles, and audit events in one SQLite transaction. Dependent rows cascade with their indexes, snapshots, and cycles.
+- `BattleNetAuctionWorker` rechecks stored index fallback after a failed refresh. If a conditional snapshot request returns HTTP 304 after its snapshot was purged, the worker retries without validators.
 - The web host registers Data Protection, static SSR with Interactive Server support, and systemd integration.
 
 ## 5. UI Pages & Routes
@@ -60,9 +62,10 @@
 - `AutoTest/BattleNetUserTests.cs` covers duplicate keys and deletion using the per-test migrated SQLite databases from `AutoTest/Utils/TestDbContextFactory.cs`.
 - `AutoTest/ImporterAuctionTests.cs` covers application credentials, index discovery and refresh, expiry and fallback, regional house selection, snapshot storage, HTTP validators, and request throttling.
 - `AutoTest/ImporterAuctionCatalogTests.cs` covers commit ordering, candidate deduplication, parallel searches with saved references, exact OR filters, distinct media and item IDs, batch sizing and shared media reuse, media-type ID collisions, restart retries, throttling, and catalog expiry and observation preservation.
+- `AutoTest/ImporterCleanupTests.cs` covers startup and hourly cleanup, expiry boundaries, cascades, outage recovery, and a conditional response whose snapshot expires during the request.
 - `AutoTest/AuctionImportHistoryHttpTests.cs` covers access control, pagination, the 30-day window, and display of house metrics.
 
 ## 7. Known Constraints / Pending Decisions
 
-- Structured import history starts with the migrations in this step. Earlier import text events remain available in `AuditEvent`.
-- Live guild membership verification requires a manual sign-in with the configured client registration. Catalog downloads expire independently after 30 days. Physical expiry cleanup is pending Step 1.6. Scan parsing and upload handling are pending.
+- Structured import history starts with the Step 1.4 migrations. Import cycles and text audit events are subject to the 30-day cleanup.
+- Live guild membership verification requires a manual sign-in with the configured client registration. The backup retention policy remains open in Step 8. Scan parsing and upload handling are pending.

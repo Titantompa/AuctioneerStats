@@ -14,6 +14,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using WoWAHStats.Services;
 
 namespace AutoTest;
 
@@ -282,7 +283,8 @@ public sealed partial class ImporterAuctionTests : IDisposable
     public void Dispose() => _storage.Delete(recursive: true);
 
     private sealed class ImportTestApp(
-        string dataDirectory, string connectionString, SimulatedBattleNet provider, bool explicitCredentials = false)
+        string dataDirectory, string connectionString, SimulatedBattleNet provider, bool explicitCredentials = false,
+        bool runCleanup = false)
         : TestWebApp(dataDirectory, runImporter: true)
     {
         public ImportClock Clock { get; } = new();
@@ -304,6 +306,10 @@ public sealed partial class ImporterAuctionTests : IDisposable
                 services.AddDbContextFactory<AppDbContext>(options => options.UseSqlite(connectionString));
                 services.AddSingleton<TimeProvider>(Clock);
                 services.AddHttpClient(BattleNetAuctionWorker.ClientName).ConfigurePrimaryHttpMessageHandler(() => provider);
+                if (!runCleanup)
+                {
+                    services.Remove(services.Single(service => service.ImplementationType == typeof(DownloadedDataCleanup)));
+                }
                 if (LoggerProvider is not null)
                 {
                     services.AddSingleton(LoggerProvider);
@@ -315,7 +321,8 @@ public sealed partial class ImporterAuctionTests : IDisposable
     private sealed class SimulatedBattleNet(
         Func<HttpRequestMessage, HttpResponseMessage> auctions, bool explicitCredentials = false,
         HttpStatusCode tokenStatus = HttpStatusCode.OK, bool omitToken = false,
-        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? catalog = null) : HttpMessageHandler
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? catalog = null,
+        Func<HttpRequestMessage, CancellationToken, Task>? beforeAuctionResponse = null) : HttpMessageHandler
     {
         private readonly ConcurrentQueue<string> _paths = new();
         public string[] Paths => _paths.ToArray();
@@ -350,6 +357,10 @@ public sealed partial class ImporterAuctionTests : IDisposable
 
             _paths.Enqueue(path);
             Assert.Equal($"?namespace=dynamic-forever-{uri.Host.Split('.')[0]}", uri.Query);
+            if (beforeAuctionResponse is not null)
+            {
+                await beforeAuctionResponse(request, cancellationToken);
+            }
             return auctions(request);
         }
     }
@@ -357,26 +368,30 @@ public sealed partial class ImporterAuctionTests : IDisposable
     private sealed class ImportClock : TimeProvider
     {
         private long _ticks = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero).Ticks;
-        private ImportTimer? _timer;
+        private readonly ConcurrentDictionary<ImportTimer, TimeSpan> _timers = new();
         public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
         public void SetUtcNow(DateTimeOffset utcNow) => Interlocked.Exchange(ref _ticks, utcNow.UtcTicks);
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            Assert.Equal(TimeSpan.FromMinutes(30), dueTime);
-            Assert.Equal(dueTime, period);
-            var timer = new ImportTimer(callback, state, GetUtcNow() + dueTime, period);
-            Assert.Null(Interlocked.CompareExchange(ref _timer, timer, null));
+            var timer = new ImportTimer(callback, state, GetUtcNow() + dueTime, period, this);
+            _timers.TryAdd(timer, period);
             return timer;
         }
+
+        public int PendingCleanupTimers => _timers.Values.Count(period => period == Timeout.InfiniteTimeSpan);
 
         public void Advance(TimeSpan interval)
         {
             Interlocked.Add(ref _ticks, interval.Ticks);
-            Volatile.Read(ref _timer)!.Tick(GetUtcNow());
+            foreach (var timer in _timers.Keys)
+            {
+                timer.Tick(GetUtcNow());
+            }
         }
 
-        private sealed class ImportTimer(TimerCallback callback, object? state, DateTimeOffset next, TimeSpan period) : ITimer
+        private sealed class ImportTimer(TimerCallback callback, object? state, DateTimeOffset next, TimeSpan period,
+            ImportClock clock) : ITimer
         {
             private DateTimeOffset _next = next;
             private volatile bool _disposed;
@@ -385,13 +400,24 @@ public sealed partial class ImporterAuctionTests : IDisposable
             {
                 if (!_disposed && now >= _next)
                 {
-                    _next += period * ((now - _next).Ticks / period.Ticks + 1);
+                    if (period == Timeout.InfiniteTimeSpan)
+                    {
+                        Dispose();
+                    }
+                    else
+                    {
+                        _next += period * ((now - _next).Ticks / period.Ticks + 1);
+                    }
                     callback(state);
                 }
             }
 
             public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException();
-            public void Dispose() => _disposed = true;
+            public void Dispose()
+            {
+                _disposed = true;
+                clock._timers.TryRemove(this, out _);
+            }
 
             public ValueTask DisposeAsync()
             {

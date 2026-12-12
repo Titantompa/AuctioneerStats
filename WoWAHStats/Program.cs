@@ -58,6 +58,7 @@ builder.Services.AddHttpClient(BattleNetAuctionWorker.ClientName, client => clie
         UseCookies = false
     })
     .RemoveAllLoggers();
+builder.Services.AddHostedService<DownloadedDataCleanup>();
 builder.Services.AddHostedService<BattleNetAuctionWorker>();
 builder.Services.AddScoped<AuctionImportHistory>();
 
