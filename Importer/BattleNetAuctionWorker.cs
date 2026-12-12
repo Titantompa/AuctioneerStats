@@ -20,7 +20,7 @@ public sealed class BattleNetImporterOptions
     public string? ClientSecret { get; set; }
 }
 
-public sealed class BattleNetAuctionWorker(
+public sealed partial class BattleNetAuctionWorker(
     IHttpClientFactory clients,
     IOptions<BattleNetImporterOptions> options,
     IDbContextFactory<AppDbContext> contexts,
@@ -31,7 +31,8 @@ public sealed class BattleNetAuctionWorker(
     private const string TokenEndpoint = "https://oauth.battle.net/token";
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan Retention = TimeSpan.FromDays(30);
-    private DateTimeOffset _retryAfterUtc;
+    private long _retryAfterUtcTicks;
+    private bool CanRequest => clock.GetUtcNow().UtcTicks >= Interlocked.Read(ref _retryAfterUtcTicks);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -54,7 +55,7 @@ public sealed class BattleNetAuctionWorker(
         await using var db = await contexts.CreateDbContextAsync(cancellationToken);
         var domains = await db.BattleNetUserDomains.Select(domain => new { domain.Region, domain.Ruleset })
             .Distinct().OrderBy(domain => domain.Region).ThenBy(domain => domain.Ruleset).ToListAsync(cancellationToken);
-        if (domains.Count == 0 || clock.GetUtcNow() < _retryAfterUtc)
+        if (domains.Count == 0 || !CanRequest)
         {
             return;
         }
@@ -66,9 +67,7 @@ public sealed class BattleNetAuctionWorker(
         var token = await GetTokenAsync(client, cancellationToken);
         if (token is null)
         {
-            var status = clock.GetUtcNow() < _retryAfterUtc
-                ? AuctionImportCycleStatus.RateLimited
-                : AuctionImportCycleStatus.TokenUnavailable;
+            var status = CanRequest ? AuctionImportCycleStatus.TokenUnavailable : AuctionImportCycleStatus.RateLimited;
             await FinishCycleAsync(db, cycle, status, cancellationToken);
             return;
         }
@@ -85,7 +84,7 @@ public sealed class BattleNetAuctionWorker(
                     indexes.Add(index);
                 }
 
-                if (clock.GetUtcNow() < _retryAfterUtc)
+                if (!CanRequest)
                 {
                     await FinishCycleAsync(db, cycle, AuctionImportCycleStatus.RateLimited, cancellationToken);
                     return;
@@ -93,6 +92,7 @@ public sealed class BattleNetAuctionWorker(
             }
 
             var fetchedHouses = new HashSet<(string Region, int HouseId)>();
+            var newItems = new Dictionary<string, HashSet<int>>();
             foreach (var index in indexes)
             {
                 foreach (var house in BattleNetAuctions.SelectHouses(index))
@@ -108,10 +108,20 @@ public sealed class BattleNetAuctionWorker(
                             HouseId = house.Id,
                             HouseName = house.Name
                         };
-                        await ImportHouseAsync(db, client, attempt, cancellationToken);
+                        var snapshot = await ImportHouseAsync(db, client, attempt, cancellationToken);
+                        if (snapshot is { Observations.Count: > 0 })
+                        {
+                            if (!newItems.TryGetValue(snapshot.Region, out var itemIds))
+                            {
+                                itemIds = [];
+                                newItems.Add(snapshot.Region, itemIds);
+                            }
+
+                            itemIds.UnionWith(snapshot.Observations.Select(observation => observation.ItemId));
+                        }
                     }
 
-                    if (clock.GetUtcNow() < _retryAfterUtc)
+                    if (!CanRequest)
                     {
                         await FinishCycleAsync(db, cycle, AuctionImportCycleStatus.RateLimited, cancellationToken);
                         return;
@@ -120,6 +130,10 @@ public sealed class BattleNetAuctionWorker(
             }
 
             await FinishCycleAsync(db, cycle, AuctionImportCycleStatus.Completed, cancellationToken);
+            foreach (var (region, itemIds) in newItems)
+            {
+                await ImportCatalogAsync(client, region, itemIds, cancellationToken);
+            }
         }
         finally
         {
@@ -220,7 +234,7 @@ public sealed class BattleNetAuctionWorker(
         }
     }
 
-    private async Task ImportHouseAsync(
+    private async Task<CommoditySnapshot?> ImportHouseAsync(
         AppDbContext db, HttpClient client, AuctionHouseImport attempt, CancellationToken cancellationToken)
     {
         var (region, ruleset, houseId) = (attempt.Region, attempt.Ruleset, attempt.HouseId);
@@ -233,6 +247,7 @@ public sealed class BattleNetAuctionWorker(
             .OrderByDescending(snapshot => snapshot.DownloadedUtc).ThenByDescending(snapshot => snapshot.Id)
             .FirstOrDefaultAsync(cancellationToken);
         string message;
+        CommoditySnapshot? snapshot = null;
         try
         {
             using var request = CreateRequest(region, ruleset, $"{houseId}/commodities");
@@ -261,7 +276,7 @@ public sealed class BattleNetAuctionWorker(
                 var downloadedUtc = clock.GetUtcNow().UtcDateTime;
                 var (listingCount, observations) = await BattleNetAuctions.ReadObservationsAsync(
                     response.Content, request.RequestUri!, cancellationToken);
-                db.CommoditySnapshots.Add(new CommoditySnapshot
+                snapshot = new CommoditySnapshot
                 {
                     Region = region,
                     Ruleset = ruleset,
@@ -271,7 +286,8 @@ public sealed class BattleNetAuctionWorker(
                     UpstreamSnapshotUtc = response.Content.Headers.LastModified?.UtcDateTime,
                     ETag = response.Headers.ETag?.ToString(),
                     Observations = observations
-                });
+                };
+                db.CommoditySnapshots.Add(snapshot);
                 attempt.Status = AuctionHouseImportStatus.Imported;
                 attempt.ListingsProcessed = listingCount;
                 attempt.ObservationsSaved = observations.Count;
@@ -290,6 +306,7 @@ public sealed class BattleNetAuctionWorker(
         await db.SaveChangesAsync(cancellationToken);
         db.ChangeTracker.Clear();
         await AuditAsync(message, cancellationToken);
+        return snapshot;
     }
 
     private static HttpRequestMessage CreateRequest(string region, int ruleset, string suffix) =>
@@ -304,7 +321,12 @@ public sealed class BattleNetAuctionWorker(
         {
             var now = clock.GetUtcNow();
             var retryAfter = response.Headers.RetryAfter;
-            _retryAfterUtc = retryAfter?.Date ?? now.Add(retryAfter?.Delta ?? Interval);
+            var until = (retryAfter?.Date ?? now.Add(retryAfter?.Delta ?? Interval)).UtcTicks;
+            long previous;
+            do
+            {
+                previous = Interlocked.Read(ref _retryAfterUtcTicks);
+            } while (until > previous && Interlocked.CompareExchange(ref _retryAfterUtcTicks, until, previous) != previous);
         }
 
         return response;

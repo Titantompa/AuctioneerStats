@@ -6,12 +6,19 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using WoWAHStats.Authentication;
 using WoWAHStats.Components;
 using WoWAHStats.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSystemd();
+if (builder.Configuration["http_ports"] is null && builder.Configuration["https_ports"] is null)
+{
+    builder.Configuration["urls"] ??= builder.Environment.IsDevelopment()
+        ? "http://localhost:5070"
+        : "http://0.0.0.0:5070";
+}
 
 var configuredDirectory = builder.Configuration["Storage:DataDirectory"];
 if (string.IsNullOrWhiteSpace(configuredDirectory))
@@ -28,7 +35,10 @@ var connectionString = new SqliteConnectionStringBuilder
 }.ToString();
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto);
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownProxies.Add(System.Net.IPAddress.Parse("10.10.8.6"));
+});
 builder.Services.AddDataProtection().PersistKeysToFileSystem(keyDirectory);
 builder.Services.AddDbContextFactory<AppDbContext>(options => options.UseSqlite(connectionString));
 builder.Services.AddRazorComponents().AddInteractiveServerComponents()

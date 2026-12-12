@@ -14,6 +14,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<CommodityObservation> CommodityObservations => Set<CommodityObservation>();
     public DbSet<AuctionImportCycle> AuctionImportCycles => Set<AuctionImportCycle>();
     public DbSet<AuctionHouseImport> AuctionHouseImports => Set<AuctionHouseImport>();
+    public DbSet<BattleNetItem> BattleNetItems => Set<BattleNetItem>();
+    public DbSet<BattleNetMedia> BattleNetMedia => Set<BattleNetMedia>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -54,6 +56,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             .OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<CommodityObservation>()
             .HasKey(entry => new { entry.SnapshotId, entry.ItemId, entry.UnitPriceCopper });
+
+        var items = modelBuilder.Entity<BattleNetItem>();
+        items.HasKey(item => new { item.Namespace, item.Locale, item.ItemId });
+        items.Property(item => item.DownloadedUtc).HasConversion(utc);
+        items.HasIndex(item => item.DownloadedUtc);
+
+        var media = modelBuilder.Entity<BattleNetMedia>();
+        media.HasKey(entry => new { entry.Namespace, entry.Locale, entry.MediaType, entry.MediaId });
+        media.Property(entry => entry.DownloadedUtc).HasConversion(utc);
+        media.HasIndex(entry => entry.DownloadedUtc);
 
         var cycles = modelBuilder.Entity<AuctionImportCycle>();
         cycles.Property(cycle => cycle.StartedUtc).HasConversion(utc);

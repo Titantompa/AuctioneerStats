@@ -13,10 +13,11 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace AutoTest;
 
-public sealed class ImporterAuctionTests : IDisposable
+public sealed partial class ImporterAuctionTests : IDisposable
 {
     private const string EuPvp = "https://eu.api.blizzard.com/data/wow/ruleset/1/auctions/";
     private const string EuRpPvp = "https://eu.api.blizzard.com/data/wow/ruleset/15/auctions/";
@@ -285,6 +286,7 @@ public sealed class ImporterAuctionTests : IDisposable
         : TestWebApp(dataDirectory, runImporter: true)
     {
         public ImportClock Clock { get; } = new();
+        public ILoggerProvider? LoggerProvider { get; init; }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -302,13 +304,18 @@ public sealed class ImporterAuctionTests : IDisposable
                 services.AddDbContextFactory<AppDbContext>(options => options.UseSqlite(connectionString));
                 services.AddSingleton<TimeProvider>(Clock);
                 services.AddHttpClient(BattleNetAuctionWorker.ClientName).ConfigurePrimaryHttpMessageHandler(() => provider);
+                if (LoggerProvider is not null)
+                {
+                    services.AddSingleton(LoggerProvider);
+                }
             });
         }
     }
 
     private sealed class SimulatedBattleNet(
         Func<HttpRequestMessage, HttpResponseMessage> auctions, bool explicitCredentials = false,
-        HttpStatusCode tokenStatus = HttpStatusCode.OK, bool omitToken = false) : HttpMessageHandler
+        HttpStatusCode tokenStatus = HttpStatusCode.OK, bool omitToken = false,
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? catalog = null) : HttpMessageHandler
     {
         private readonly ConcurrentQueue<string> _paths = new();
         public string[] Paths => _paths.ToArray();
@@ -317,9 +324,9 @@ public sealed class ImporterAuctionTests : IDisposable
         {
             var uri = request.RequestUri!;
             var path = uri.GetLeftPart(UriPartial.Path);
-            _paths.Enqueue(path);
             if (path == Token)
             {
+                _paths.Enqueue(path);
                 Assert.Equal(HttpMethod.Post, request.Method);
                 Assert.Equal("Basic", request.Headers.Authorization?.Scheme);
                 var credentials = explicitCredentials ? "explicit-client:explicit-secret" : "legacy-client:legacy-secret";
@@ -334,6 +341,14 @@ public sealed class ImporterAuctionTests : IDisposable
             Assert.Equal(HttpMethod.Get, request.Method);
             Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
             Assert.Equal("test-access-token", request.Headers.Authorization?.Parameter);
+            if (uri.AbsolutePath.StartsWith("/data/wow/search/", StringComparison.Ordinal))
+            {
+                return catalog is null
+                    ? Json("""{"pageCount":0,"results":[]}""")
+                    : await catalog(request, cancellationToken);
+            }
+
+            _paths.Enqueue(path);
             Assert.Equal($"?namespace=dynamic-forever-{uri.Host.Split('.')[0]}", uri.Query);
             return auctions(request);
         }
@@ -344,6 +359,7 @@ public sealed class ImporterAuctionTests : IDisposable
         private long _ticks = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero).Ticks;
         private ImportTimer? _timer;
         public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
+        public void SetUtcNow(DateTimeOffset utcNow) => Interlocked.Exchange(ref _ticks, utcNow.UtcTicks);
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {

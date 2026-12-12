@@ -151,6 +151,74 @@ namespace Core.Data.Migrations
                     b.ToTable("AuditEvent", (string)null);
                 });
 
+            modelBuilder.Entity("Core.Data.Entities.BattleNetItem", b =>
+                {
+                    b.Property<string>("Namespace")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Locale")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("BaseItemLevel")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ClassId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("DownloadedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("MediaId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Quality")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SubclassId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Namespace", "Locale", "ItemId");
+
+                    b.HasIndex("DownloadedUtc");
+
+                    b.ToTable("BattleNetItems");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetMedia", b =>
+                {
+                    b.Property<string>("Namespace")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Locale")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MediaType")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("MediaId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("DownloadedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IconUrl")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Namespace", "Locale", "MediaType", "MediaId");
+
+                    b.HasIndex("DownloadedUtc");
+
+                    b.ToTable("BattleNetMedia");
+                });
+
             modelBuilder.Entity("Core.Data.Entities.BattleNetUser", b =>
                 {
                     b.Property<string>("Id")

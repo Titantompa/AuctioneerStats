@@ -18,13 +18,13 @@ Create a `/deploy` directory containing clean, copy-paste-ready server configura
   - `WorkingDirectory=/opt/wowahstats`
   - `ExecStart=/opt/wowahstats/WoWAHStats` (or `dotnet /opt/wowahstats/WoWAHStats.dll`)
   - `Environment=ASPNETCORE_ENVIRONMENT=Production`
-  - `Environment=ASPNETCORE_URLS=http://127.0.0.1:5080`
+  - `Environment=ASPNETCORE_URLS=http://0.0.0.0:5070`
   - `Environment=Storage__DataDirectory=/var/lib/wowahstats`
   - `Restart=always`, `RestartSec=5`, and basic `systemd` hardening (`NoNewPrivileges=true`, `ProtectSystem=strict`, `ReadWritePaths=/var/lib/wowahstats`).
 - **`deploy/Caddyfile` (Recommended Zero-Config HTTPS Reverse Proxy):**
-  - Reverse-proxies to `127.0.0.1:5080` (automatically handles HTTPS certificates and Blazor SignalR WebSockets).
+  - Reverse-proxies to `127.0.0.1:5070` on the app host or to `APP_PRIVATE_IP:5070` on a separate proxy host (automatically handles HTTPS certificates and Blazor SignalR WebSockets).
 - **`deploy/nginx-wowahstats.conf` (Alternative Nginx Config):**
-  - Configures `proxy_pass http://127.0.0.1:5080`, `client_max_body_size 100M;`, `X-Forwarded-For` / `X-Forwarded-Proto` headers, WebSocket `Upgrade` headers for `/_blazor`, and `proxy_read_timeout 3600s;`.
+  - Configures `proxy_pass http://APP_PRIVATE_IP:5070` for a separate Nginx host, `client_max_body_size 100M;`, `X-Forwarded-For` / `X-Forwarded-Proto` headers, WebSocket `Upgrade` headers for `/_blazor`, and `proxy_read_timeout 3600s;`.
 - **`deploy/backup-sqlite.sh` + `deploy/wowahstats-backup.service` & `deploy/wowahstats-backup.timer`:**
   - Uses `sqlite3 /var/lib/wowahstats/wowahstats.db ".backup ..."` (safe while WAL mode is active and the app is running) to write timestamped backups to `/var/backups/wowahstats/` and prunes backups older than 14 days (`find ... -mtime +14 -delete`).
   - `systemd` timer scheduled daily at `03:15` UTC (`OnCalendar=*-*-* 03:15:00 UTC`).
