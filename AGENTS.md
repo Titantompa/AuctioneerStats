@@ -124,6 +124,8 @@ dotnet ef database update
 
 ### During Implementation
 
+- **When a specified approach fails:** Verify the failure, then stop the affected implementation and ask the user how to proceed. Report what failed, what you verified, and the available options and tradeoffs. Wait for the user's direction before adopting a workaround or substituting a different approach.
+- **Specification changes:** Get the user's approval before editing a specification or implementing behavior that departs from it.
 - **Token Efficiency:** Output complete code only for new files or specific sections being modified
 - **State Tracking:** Update `STATE.md` at end of each step with CURRENT implementation state (entities, services, routes actually defined)
 - **No Reuse:** Don't repeat content from STEP*.md in STATE.md \u2014 only document what's actually implemented
