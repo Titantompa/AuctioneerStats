@@ -1,16 +1,20 @@
 @using System.Globalization
 @using System.Text
 
+@{
+    var tickIntervals = Bands is { } bounds ? (int)Math.Min(4, bounds.AxisUpper - bounds.AxisLower) : 4;
+}
+
 <section class="intraday-plot" aria-label="@Model.Label">
     <h3>@Model.Label</h3>
     <div class="plot-body">
         <div class="price-axis" aria-label="Unit buyout price">
             @if (Bands is { } axis)
             {
-                @for (var tick = 0; tick <= 4; tick++)
+                @for (var tick = 0; tick <= tickIntervals; tick++)
                 {
-                    var price = axis.AxisUpper - (axis.AxisUpper - axis.AxisLower) * tick / 4;
-                    <span class="price-tick" style="top:@(tick * 25)%"><WowMoney Copper="IntradayBands.DisplayCopper(price)" /></span>
+                    var price = axis.AxisUpper - (axis.AxisUpper - axis.AxisLower) * tick / tickIntervals;
+                    <span class="price-tick" style="top:@Coordinate(tick * 100m / tickIntervals)%"><WowMoney Copper="IntradayBands.DisplayCopper(price)" /></span>
                 }
             }
         </div>
@@ -36,9 +40,10 @@
                 {
                     <line class="grid-line" x1="@hour" y1="0" x2="@hour" y2="100" />
                 }
-                @for (var tick = 0; tick <= 4; tick++)
+                @for (var tick = 0; tick <= tickIntervals; tick++)
                 {
-                    <line class="grid-line" x1="0" y1="@(tick * 25)" x2="24" y2="@(tick * 25)" />
+                    var y = Coordinate(tick * 100m / tickIntervals);
+                    <line class="grid-line" x1="0" y1="@y" x2="24" y2="@y" />
                 }
                 @if (Bands is { } priceBands)
                 {

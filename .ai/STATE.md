@@ -6,7 +6,7 @@
 - **Last Completed Step:** [Step 3.9](STEP3-9.md)
 - **Production Deployment:** Deployed after Step 1.5 as a Linux systemd service. Nginx runs on a separate host and proxies to port `5070`. The service uses private writable temporary directories (`PrivateTmp=true`).
 - **Solution / Project Name:** `WoWAHStats`
-- **Build & Run Status:** .NET 10 Release build and all 113 tests pass with the optional Edge browser test enabled.
+- **Build & Run Status:** .NET 10 Release build and all 114 tests pass with the optional Edge browser test enabled.
 
 ## 2. Configuration
 
@@ -51,7 +51,7 @@
 - `IArbitrageAnalyticsService.GetHistoryAsync(region, houseId, itemId, nowUtc, cancellationToken)` returns retained house time bounds, latest eligible item time and 72-hour freshness. `GetSlotsAsync(region, houseId, itemId, slots, cancellationToken)` returns a nullable summary per UTC interval. Single and batch requests share one cache path with parameterized multi-row inserts.
 - Scoped `IItemLookupService.SearchAsync(region, houseId, name, classId, subclassId, cancellationToken)` returns unique `ItemLookupMatch` records including optional subclass names for observed items with regional `en_GB` metadata. It supports literal case-insensitive name matching and class and subclass filters.
 - `IArbitrageAnalyticsService.GetLiquidityDepthAsync(region, houseId, itemId, cancellationToken)` uses the latest eligible snapshot. `CommodityStatistics.CalculateLiquidityDepth` returns ascending price levels or brackets bounded by that scan's quantity-weighted P5 and P95, with original price bounds, units, cumulative units, cost and supply percentage.
-- Scoped `IntradayChartData.LoadAsync(house, itemId, window, zone, mode, cancellationToken)` reads market scans and the selected item's eligible observations in one SQLite query. It returns 24 hourly summaries per displayed day group with P5, median, average units by shared price band, and folded end-band averages. Intraday band bounds are the pooled P5 and P95 of the displayed hours and day groups, regardless of band count. Both views use `PriceBrackets` to fall back to the full price range when their P5 and P95 are equal.
+- Scoped `IntradayChartData.LoadAsync(house, itemId, window, zone, mode, cancellationToken)` reads market scans and the selected item's eligible observations in one SQLite query. It returns 24 hourly summaries per displayed day group with P5, median, average units by shared price band, and folded end-band averages. The lowest hourly P5 and highest hourly P95 across the displayed day groups set the shared band range. The full observed range applies if the bounds coincide. The y-axis matches the band range or spans one copper on either side of a single observed price.
 - Scoped `AuctionBrowser` lists snapshot houses, joins lookup matches to batch statistics by ID, and resolves regional item details, auction house choices, and single-item statistics.
 - `AuctionStatisticsInvalidation` removes affected rows in the import or expiry transaction. It matches eligible observations by house, item, and resolved snapshot time. Whole slots exclude the end boundary and screener windows include it.
 - The web host registers Data Protection, static SSR with Interactive Server support, and systemd integration.

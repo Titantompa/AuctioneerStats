@@ -30,12 +30,18 @@ async function run() {
         await weekday.locator('.supply-cell[x="10"]').waitFor();
         await mode.selectOption('Weekends');
         await weekend.locator('.supply-cell[x="1"]').waitFor();
+        assert.deepEqual((await weekend.locator('.price-tick').allTextContents()).map(text => text.trim().replace(/\s+/g, ' ')),
+            ['1s 1c', '1s', '99c']);
         await mode.selectOption('Compare');
         await weekday.locator('.supply-cell[x="10"]').waitFor();
         await weekend.locator('.supply-cell[x="1"]').waitFor();
         assert.equal(await layout.inputValue(), 'SideBySide');
         assert.equal(await weekday.locator('.price-axis').innerText(), await weekend.locator('.price-axis').innerText());
         assert.equal(await weekday.locator('.hour-axis').innerText(), await weekend.locator('.hour-axis').innerText());
+        const topCell = weekday.locator('.supply-cell[x="13"]');
+        const bottomCell = weekend.locator('.supply-cell[x="1"]');
+        assert.equal(await topCell.getAttribute('y'), '0');
+        assert.equal(Number(await bottomCell.getAttribute('y')) + Number(await bottomCell.getAttribute('height')), 100);
         assert.equal(await weekday.locator('.hour-axis span').last().innerText(), '24:00');
         assert.equal((await weekday.locator('.plot-area').boundingBox()).height, 540);
         assert.equal((await weekday.boundingBox()).y, (await weekend.boundingBox()).y);

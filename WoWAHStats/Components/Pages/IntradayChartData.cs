@@ -24,16 +24,30 @@ internal sealed class IntradayChartData(IDbContextFactory<AppDbContext> contexts
         if (slots.Length > 0)
             await ReadAsync(house, itemId, slots, hours, token);
 
-        var pooled = hours.Values.SelectMany(day => day).SelectMany(hour => hour.UnitsByPrice)
-            .GroupBy(level => level.Key)
-            .Select(price => new ListedPrice(price.Key, price.Sum(level => level.Value)))
-            .OrderBy(level => level.Price).ToArray();
-        var bands = pooled.Length == 0 ? null : IntradayBands.Create(pooled, options.Value.MaxPriceBands);
-        var plots = hours.Select(day => new IntradayPlot(day.Key,
-            day.Value.Select(hour => hour.Calculate(bands)).ToArray())).ToArray();
+        var measured = hours.ToDictionary(day => day.Key, day => day.Value.Select(hour => hour.Measure()).ToArray());
+        var populated = measured.Values.SelectMany(day => day).OfType<HourPrices>().ToArray();
+        var bands = SelectBands(populated, options.Value.MaxPriceBands);
+        var emptyHour = new IntradayHour(null, null, new decimal[bands?.Brackets.Count ?? 0], 0, 0, 0);
+        var plots = measured.Select(day => new IntradayPlot(day.Key,
+            day.Value.Select(hour => hour?.Bin(bands!) ?? emptyHour).ToArray())).ToArray();
         var maximum = plots.SelectMany(plot => plot.Hours).SelectMany(hour => hour.BandAverages)
             .DefaultIfEmpty().Max();
         return new(bands, plots, maximum);
+    }
+
+    private static IntradayBands? SelectBands(HourPrices[] hours, int maximum)
+    {
+        if (hours.Length == 0)
+            return null;
+
+        var lower = hours.Min(hour => hour.P5);
+        var upper = hours.Max(hour => hour.P95);
+        if (lower == upper)
+        {
+            lower = hours.Min(hour => hour.Levels[0].Price);
+            upper = hours.Max(hour => hour.Levels[^1].Price);
+        }
+        return IntradayBands.Create(lower, upper, maximum);
     }
 
     private async Task ReadAsync(HouseOption house, int itemId, LocalSlot[] slots,
@@ -78,16 +92,26 @@ internal sealed class IntradayChartData(IDbContextFactory<AppDbContext> contexts
         public int ScanCount { get; set; }
         public SortedDictionary<decimal, decimal> UnitsByPrice { get; } = [];
 
-        public IntradayHour Calculate(IntradayBands? bands)
+        public HourPrices? Measure()
         {
-            var averages = new decimal[bands?.Brackets.Count ?? 0];
-            if (bands is null || UnitsByPrice.Count == 0)
-                return new(null, null, averages, 0, 0, 0);
+            if (UnitsByPrice.Count == 0)
+                return null;
 
             var prices = UnitsByPrice.Select(level => new ListedPrice(level.Key, level.Value)).ToArray();
             var total = prices.Sum(level => level.Units);
+            return new(prices, ScanCount, total, ListedPrice.Percentile(prices, total * 0.05m),
+                ListedPrice.Percentile(prices, total * 0.50m), ListedPrice.Percentile(prices, total * 0.95m));
+        }
+    }
+
+    private sealed record HourPrices(ListedPrice[] Levels, int ScanCount, decimal Total, decimal P5, decimal Median,
+        decimal P95)
+    {
+        public IntradayHour Bin(IntradayBands bands)
+        {
+            var averages = new decimal[bands.Brackets.Count];
             decimal below = 0, above = 0;
-            foreach (var level in prices)
+            foreach (var level in Levels)
             {
                 averages[bands.Brackets.IndexOf(level.Price)] += level.Units;
                 if (level.Price < bands.Brackets.Lower)
@@ -98,8 +122,7 @@ internal sealed class IntradayChartData(IDbContextFactory<AppDbContext> contexts
             for (var index = 0; index < averages.Length; index++)
                 averages[index] /= ScanCount;
 
-            return new(ListedPrice.Percentile(prices, total * 0.05m), ListedPrice.Percentile(prices, total * 0.50m),
-                averages, total / ScanCount, below / ScanCount, above / ScanCount);
+            return new(P5, Median, averages, Total / ScanCount, below / ScanCount, above / ScanCount);
         }
     }
 }
@@ -123,13 +146,14 @@ public sealed record IntradayHour(decimal? P5, decimal? Median, IReadOnlyList<de
 
 public sealed record IntradayBands(PriceBrackets Brackets, decimal AxisLower, decimal AxisUpper)
 {
-    public static IntradayBands Create(IReadOnlyList<ListedPrice> pooled, int maximum)
+    internal static IntradayBands Create(decimal lower, decimal upper, int maximum)
     {
-        var (lower, upper) = PriceBrackets.SelectBounds(pooled, pooled.Sum(level => level.Units));
         var span = upper - lower;
-        var padding = (span == 0 ? lower : span) * 0.05m;
-        var count = span == 0 ? 1 : (int)Math.Min(maximum, decimal.Floor(span));
-        return new(new(lower, upper, count), Math.Max(0, lower - padding), upper + padding);
+        if (span == 0)
+            return new(new(lower, upper, 1), Math.Max(0, lower - 1), upper + 1);
+
+        var count = (int)Math.Min(maximum, decimal.Floor(span));
+        return new(new(lower, upper, count), lower, upper);
     }
 
     // Chart coordinates grow downward. A single price occupies the middle third.
