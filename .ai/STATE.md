@@ -3,10 +3,10 @@
 
 ## 1. Current Status
 
-- **Last Completed Step:** [Step 2](STEP2.md)
+- **Last Completed Step:** [Step 3.1](STEP3-1.md)
 - **Production Deployment:** Deployed after Step 1.5 as a Linux systemd service. Nginx runs on a separate host and proxies to port `5070`. The service uses private writable temporary directories (`PrivateTmp=true`).
 - **Solution / Project Name:** `WoWAHStats`
-- **Build & Run Status:** .NET 10 Release build and all 39 tests pass.
+- **Build & Run Status:** .NET 10 Release build and all 53 tests pass.
 
 ## 2. Configuration
 
@@ -39,13 +39,14 @@
 - `AuctionImportHistory` reads structured cycles and their house attempts from SQLite.
 - `DownloadedDataCleanup` runs after migrations and before the first import, then hourly. It deletes due indexes, snapshots, items, media, import cycles, and audit events in one SQLite transaction. Dependent rows cascade with their indexes, snapshots, and cycles.
 - `BattleNetAuctionWorker` rechecks stored index fallback after a failed refresh. If a conditional snapshot request returns HTTP 304 after its snapshot was purged, the worker retries without validators.
+- `Core.Statistics.CommodityStatistics.CalculateSnapshots` accepts commodity snapshots, observations, region, house ID, and item ID and returns `CommoditySnapshotStatistics`. `CalculateSlots` accepts those results and `UtcSlot` bounds and returns `CommoditySlotStatistics`. Both methods are pure calculations.
 - The web host registers Data Protection, static SSR with Interactive Server support, and systemd integration.
 
 ## 5. UI Pages & Routes
 
 - `/sign-in` renders the privacy policy alongside the sign-in link and shows a retry message if Battle.net verification is unavailable. `/sign-in/battle-net` and `/oauth2redirect` handle OAuth.
 - `/` (`Home.razor`, Static SSR) shows distinct item IDs from retained commodity observations, retained snapshots including empty downloads, and registered Battle.net accounts. With zero snapshots it shows a message about the first Battle.net import.
-- The shared header links to `/import-history` and shows Last Import from the latest retained snapshot download, or Never when there are no snapshots. `BrowserLocalTime` renders a labeled UTC timestamp during SSR and converts it to the browser timezone when available.
+- The shared header links to `/import-history` and renders Last Import during SSR as the latest retained snapshot download time with a `UTC` suffix, or Never when there are no snapshots.
 - The protected pages' shared menu bar has a Sign out button that posts to `/sign-out` with an antiforgery token.
 - `/account` has antiforgery-protected POST actions at `/sign-out` and `/account/delete`. Deleting an account revokes all of its sessions.
 - `/privacy` renders the privacy policy after sign-in. Both privacy policy views disclose storage of verified guild regions and rulesets.
@@ -66,6 +67,7 @@
 - `AutoTest/ImporterCleanupTests.cs` covers startup and hourly cleanup, expiry boundaries, cascades, outage recovery, and a conditional response whose snapshot expires during the request.
 - `AutoTest/AuctionImportHistoryHttpTests.cs` covers access control, pagination, the 30-day window, and display of house metrics.
 - `AutoTest/DashboardHttpTests.cs` covers account counts, distinct tracked items, empty snapshots, the shared Last Import timestamp, failed and unchanged requests, and retention cleanup.
+- `AutoTest/CommodityStatisticsTests.cs` covers snapshot eligibility, percentile ranks, UTC assignment, slot medians, and supply aggregation.
 
 ## 7. Known Constraints / Pending Decisions
 

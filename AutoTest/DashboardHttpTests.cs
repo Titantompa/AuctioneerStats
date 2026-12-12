@@ -111,7 +111,7 @@ public sealed partial class ImporterAuctionTests
         {
             var instant = HtmlEncoder.Default.Encode(utc.ToString("O", CultureInfo.InvariantCulture));
             var display = utc.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture);
-            Assert.Matches($"""<span class="import-status">\s*Last Import:\s*<!--Blazor:[^>]*-->\s*<time datetime="{instant}">{display}</time>""",
+            Assert.Matches($"""<span class="import-status">\s*Last Import:\s*<time datetime="{instant}">{display}</time>""",
                 html);
         }
     }

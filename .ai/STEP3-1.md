@@ -8,6 +8,7 @@ Compute price and supply statistics for one auction house and item as a pure cal
 
 - Identify the selected auction house by `(Region, HouseId)`. The ruleset is encoded in `HouseId`.
 - Use `CommoditySnapshot.UpstreamSnapshotUtc` as the snapshot time when present and `DownloadedUtc` otherwise. Both timestamps are UTC. [Auction snapshot history](CONTEXT.md#auction-snapshot-history)
+- The dashboard's **Last Import** displays the latest retained `CommoditySnapshot.DownloadedUtc` in UTC with the `UTC` suffix. [Shared header](STEP2.md#shared-header)
 - Use the importer’s aggregated observations directly. `UnitPriceCopper` is the price per unit and `Quantity` is the total listed units at that price for the item in the snapshot.
 
 ## Deliverables

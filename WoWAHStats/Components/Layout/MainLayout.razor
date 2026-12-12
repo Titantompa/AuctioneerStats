@@ -1,9 +1,9 @@
 @inherits LayoutComponentBase
+@using System.Globalization
 @using Core.Data
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.AspNetCore.Diagnostics
 @using Microsoft.EntityFrameworkCore
-@using WoWAHStats.Components.Shared
 @inject IDbContextFactory<AppDbContext> DbContextFactory
 
 <header class="site-header">
@@ -25,7 +25,7 @@
                 Last Import:
                 @if (_lastImportUtc is DateTime lastImportUtc)
                 {
-                    <BrowserLocalTime UtcValue="lastImportUtc" @rendermode="InteractiveServer"/>
+                    <time datetime="@lastImportUtc.ToString("O", CultureInfo.InvariantCulture)">@lastImportUtc.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)</time>
                 }
                 else
                 {

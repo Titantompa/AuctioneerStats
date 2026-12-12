@@ -15,7 +15,7 @@ Use the Battle.net accounts and the auction data already stored by the importer 
 
 ## Shared Header
 
-- Show **Last Import** using the latest retained `CommoditySnapshot.DownloadedUtc`. Display `Never` when no snapshot is saved. Display the timestamp in the browser's timezone when available and label the UTC fallback.
+- Show **Last Import** using the latest retained `CommoditySnapshot.DownloadedUtc`. Display the timestamp in UTC as `yyyy-MM-dd HH:mm:ss UTC`. Display `Never` when no snapshot is saved.
 - Keep the link to `/import-history` for the status of individual cycles and house attempts.
 
 ## Database
@@ -25,5 +25,5 @@ Use the existing Battle.net account and commodity tables through `IDbContextFact
 ## Acceptance
 
 - In a migrated test database, verify zero snapshots and tracked items before the first import, and verify that the user count reflects all saved accounts.
-- Persist two snapshots that share an item and a third empty snapshot. Open the dashboard and verify that the shared item counts once, all three snapshots count, and the header uses the newest download time.
+- Persist two snapshots that share an item and a third empty snapshot. Open the dashboard and verify that the shared item counts once, all three snapshots count, and the header displays the newest download time with the `UTC` suffix.
 - Verify that failed attempts and unchanged responses leave the snapshot count and timestamp unchanged. Reload the page after a successful import or retention cleanup and verify that it reflects the current saved data.
