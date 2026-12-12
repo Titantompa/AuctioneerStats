@@ -299,12 +299,15 @@ public sealed partial class ImporterAuctionTests : IDisposable
         : TestWebApp(dataDirectory, runImporter: true)
     {
         public ImportClock Clock { get; } = new();
+        public int? MaxLevels { get; init; }
         public ILoggerProvider? LoggerProvider { get; init; }
         public IReadOnlyList<IInterceptor> DbInterceptors { get; init; } = [];
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             base.ConfigureWebHost(builder);
+            if (MaxLevels is { } limit)
+                builder.UseSetting("LiquidityDepth:MaxLevels", limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ClientID"] = "legacy-client",

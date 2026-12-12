@@ -2,14 +2,23 @@ using Core.Data;
 using Core.Data.Entities;
 using Core.Statistics;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace WoWAHStats.Services;
 
 public sealed record ItemStats(int ItemId, decimal MinimumUnitPriceCopper, decimal TotalUnitsAvailable,
     ScreenerSlotStatCache Screener);
 
+public sealed class LiquidityDepthOptions
+{
+    public int MaxLevels { get; set; } = 25;
+}
+
 public interface IArbitrageAnalyticsService
 {
+    Task<IReadOnlyList<LiquidityLevel>> GetLiquidityDepthAsync(string region, int houseId, int itemId,
+        CancellationToken cancellationToken);
+
     Task<ItemTimeSlotStatCache?> GetSlotAsync(string region, int houseId, int itemId, UtcSlot slot,
         CancellationToken cancellationToken);
 
@@ -26,8 +35,19 @@ public interface IArbitrageAnalyticsService
         CancellationToken cancellationToken);
 }
 
-public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> contexts) : IArbitrageAnalyticsService
+public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> contexts,
+    IOptions<LiquidityDepthOptions> liquidity) : IArbitrageAnalyticsService
 {
+    public async Task<IReadOnlyList<LiquidityLevel>> GetLiquidityDepthAsync(string region, int houseId, int itemId,
+        CancellationToken cancellationToken)
+    {
+        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+        var observations = await LatestEligibleSnapshot(db, region, houseId, itemId)
+            .SelectMany(s => s.Observations.Where(o => o.ItemId == itemId))
+            .ToListAsync(cancellationToken);
+        return CommodityStatistics.CalculateLiquidityDepth(observations, liquidity.Value.MaxLevels);
+    }
+
     public async Task<ItemTimeSlotStatCache?> GetSlotAsync(string region, int houseId, int itemId, UtcSlot slot,
         CancellationToken cancellationToken)
     {
@@ -131,10 +151,7 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         var results = new List<ItemStats>();
         foreach (var itemId in itemIds.Distinct())
         {
-            var snapshots = EligibleSnapshots(db, region, houseId, itemId)
-                .OrderByDescending(snapshot => snapshot.UpstreamSnapshotUtc ?? snapshot.DownloadedUtc)
-                .ThenByDescending(snapshot => snapshot.Id)
-                .Take(1);
+            var snapshots = LatestEligibleSnapshot(db, region, houseId, itemId);
             var history = await ReadStatisticsAsync(snapshots, region, houseId, itemId, cancellationToken);
             var latest = history.SingleOrDefault();
             if (latest is null)
@@ -195,6 +212,13 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         db.ScreenerSlotStatCache.Add(row);
         return row;
     }
+
+    private static IQueryable<CommoditySnapshot> LatestEligibleSnapshot(AppDbContext db, string region,
+        int houseId, int itemId) =>
+        EligibleSnapshots(db, region, houseId, itemId)
+            .OrderByDescending(snapshot => snapshot.UpstreamSnapshotUtc ?? snapshot.DownloadedUtc)
+            .ThenByDescending(snapshot => snapshot.Id)
+            .Take(1);
 
     private static IQueryable<CommoditySnapshot> EligibleSnapshots(AppDbContext db, string region, int houseId,
         int itemId) =>

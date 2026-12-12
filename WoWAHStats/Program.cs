@@ -61,6 +61,10 @@ builder.Services.AddHttpClient(BattleNetAuctionWorker.ClientName, client => clie
 builder.Services.AddHostedService<DownloadedDataCleanup>();
 builder.Services.AddHostedService<BattleNetAuctionWorker>();
 builder.Services.AddScoped<AuctionImportHistory>();
+builder.Services.AddOptions<LiquidityDepthOptions>()
+    .BindConfiguration("LiquidityDepth")
+    .Validate(options => options.MaxLevels > 0, "LiquidityDepth:MaxLevels must be a positive integer.")
+    .ValidateOnStart();
 builder.Services.AddScoped<IArbitrageAnalyticsService, ArbitrageAnalyticsService>();
 builder.Services.AddScoped<IItemLookupService, ItemLookupService>();
 builder.Services.AddScoped<AuctionBrowser>();

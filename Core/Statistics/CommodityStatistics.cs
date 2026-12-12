@@ -4,6 +4,9 @@ namespace Core.Statistics;
 
 public readonly record struct UtcSlot(DateTime StartUtc, DateTime EndUtc);
 
+public sealed record LiquidityLevel(long LowestUnitPrice, long UnitPrice, decimal UnitsAtLevel,
+    decimal CumulativeUnits, decimal CumulativeCostCopper, decimal PercentOfTotalSupply);
+
 public sealed record CommoditySnapshotStatistics(
     long SnapshotId,
     DateTime SnapshotUtc,
@@ -58,6 +61,55 @@ public static class CommodityStatistics
         }
 
         return results;
+    }
+
+    // The observation key guarantees one row per price for a single snapshot and item.
+    public static IReadOnlyList<LiquidityLevel> CalculateLiquidityDepth(
+        IEnumerable<CommodityObservation> observations, int maxLevels)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLevels);
+        var prices = observations.Where(o => o.UnitPriceCopper > 0 && o.Quantity > 0)
+            .OrderBy(o => o.UnitPriceCopper).ToArray();
+        if (prices.Length == 0)
+            return [];
+
+        var total = prices.Sum(o => (decimal)o.Quantity);
+        var compact = prices.Length > maxLevels;
+        var (lower, upper) = compact ? BracketBounds(prices, total) : (0L, 0L);
+        long LevelKey(CommodityObservation observation)
+        {
+            var price = observation.UnitPriceCopper;
+            if (!compact)
+                return price;
+            if (price >= upper)
+                return maxLevels - 1;
+            // Scale before dividing so exact boundaries start the higher bracket.
+            var offset = Math.Max(price - lower, 0);
+            return (long)((decimal)offset * maxLevels / (upper - lower));
+        }
+
+        decimal units = 0, cost = 0;
+        var levels = new List<LiquidityLevel>();
+        foreach (var group in prices.GroupBy(LevelKey))
+        {
+            var quantity = group.Sum(o => (decimal)o.Quantity);
+            units += quantity;
+            cost += group.Sum(o => (decimal)o.UnitPriceCopper * o.Quantity);
+            levels.Add(new LiquidityLevel(group.First().UnitPriceCopper, group.Last().UnitPriceCopper,
+                quantity, units, cost, units * 100 / total));
+        }
+        return levels;
+    }
+
+    private static (long Lower, long Upper) BracketBounds(CommodityObservation[] prices, decimal total)
+    {
+        var p5 = PriceAtRank(prices, decimal.Ceiling(total * 0.05m));
+        var p95 = PriceAtRank(prices, decimal.Ceiling(total * 0.95m));
+        var lower = prices.FirstOrDefault(o => o.UnitPriceCopper > p5)?.UnitPriceCopper;
+        var upper = prices.LastOrDefault(o => o.UnitPriceCopper < p95)?.UnitPriceCopper;
+        return lower < upper
+            ? (lower.Value, upper.Value)
+            : (prices[0].UnitPriceCopper, prices[^1].UnitPriceCopper);
     }
 
     public static IReadOnlyList<CommoditySlotStatistics> CalculateSlots(

@@ -1,5 +1,6 @@
 using Core.Data;
 using Core.Data.Entities;
+using Core.Statistics;
 using Microsoft.EntityFrameworkCore;
 
 namespace WoWAHStats.Services;
@@ -14,7 +15,7 @@ public sealed record HouseOption(string Region, int HouseId, string Name)
 public sealed record ScreenerRow(ItemLookupMatch Item, ItemStats? Stats);
 
 public sealed record ItemDetails(BattleNetItem Item, string ClassName, string SubclassName,
-    HouseOption[] Choices, HouseOption? Selected, ItemStats? Stats);
+    HouseOption[] Choices, HouseOption? Selected, ItemStats? Stats, IReadOnlyList<LiquidityLevel> Depth);
 
 public sealed class AuctionBrowser(IDbContextFactory<AppDbContext> contexts, IItemLookupService lookup,
     IArbitrageAnalyticsService analytics)
@@ -85,11 +86,13 @@ public sealed class AuctionBrowser(IDbContextFactory<AppDbContext> contexts, IIt
         var item = items[$"static-forever-{selected?.Region ?? choices[0].Region}"];
         var stats = selected is null ? null :
             await analytics.GetItemStatsAsync(selected.Region, selected.HouseId, itemId, token);
+        var depth = selected is null ? [] :
+            await analytics.GetLiquidityDepthAsync(selected.Region, selected.HouseId, itemId, token);
         var category = await db.BattleNetItemClasses.AsNoTracking().Include(c => c.Subclasses)
             .SingleOrDefaultAsync(c => c.Namespace == item.Namespace && c.Locale == item.Locale
                 && c.ClassId == item.ClassId, token);
         var subtype = category?.Subclasses.SingleOrDefault(s => s.SubclassId == item.SubclassId);
         return new ItemDetails(item, category?.Name ?? $"Class {item.ClassId}",
-            subtype?.Name ?? $"Subclass {item.SubclassId}", choices, selected, stats);
+            subtype?.Name ?? $"Subclass {item.SubclassId}", choices, selected, stats, depth);
     }
 }

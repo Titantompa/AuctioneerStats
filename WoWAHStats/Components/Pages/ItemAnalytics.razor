@@ -46,6 +46,57 @@
             </nav>
         }
     </section>
+    @if (details.Selected is not null)
+    {
+        <section class="card market" aria-labelledby="depth-heading">
+            <h2 id="depth-heading">Liquidity depth</h2>
+            @if (details.Depth.Count == 0)
+            {
+                <p>No eligible listings for this item in this auction house.</p>
+            }
+            else
+            {
+                var total = details.Depth[^1].CumulativeUnits;
+                <div class="market-scroll">
+                    <table class="market-table" aria-labelledby="depth-heading">
+                        <thead>
+                            <tr>
+                                <th scope="col">Unit price</th>
+                                <th scope="col">Units</th>
+                                <th scope="col">Cumulative units</th>
+                                <th scope="col">Cumulative buyout</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var level in details.Depth)
+                            {
+                                var width = FormattableString.Invariant($"{level.UnitsAtLevel * 100 / total:0.######}%");
+                                <tr>
+                                    <th scope="row">
+                                        @if (level.LowestUnitPrice != level.UnitPrice)
+                                        {
+                                            <WowMoney Copper="level.LowestUnitPrice" /><span> – </span>
+                                        }
+                                        <WowMoney Copper="level.UnitPrice" />
+                                    </th>
+                                    <td>
+                                        <div class="depth-units">
+                                            <span>@level.UnitsAtLevel.ToString("N0")</span>
+                                            <span class="depth-track" aria-hidden="true">
+                                                <span style="width: @width"></span>
+                                            </span>
+                                        </div>
+                                    </td>
+                                    <td>@level.CumulativeUnits.ToString("N0")</td>
+                                    <td><WowMoney Copper="@((long)level.CumulativeCostCopper)" /></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
 }
 
 @code {

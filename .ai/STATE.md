@@ -3,12 +3,14 @@
 
 ## 1. Current Status
 
-- **Last Completed Step:** [Step 3.6](STEP3-6.md)
+- **Last Completed Step:** [Step 3.7](STEP3-7.md)
 - **Production Deployment:** Deployed after Step 1.5 as a Linux systemd service. Nginx runs on a separate host and proxies to port `5070`. The service uses private writable temporary directories (`PrivateTmp=true`).
 - **Solution / Project Name:** `WoWAHStats`
-- **Build & Run Status:** .NET 10 Release build and all 84 tests pass.
+- **Build & Run Status:** .NET 10 Release build and all 93 tests pass.
 
 ## 2. Configuration
+
+- `LiquidityDepth:MaxLevels` defaults to 25 and is validated as a positive integer at startup.
 
 - `Storage:DataDirectory` uses `./data` relative to the app content root in development and `/var/lib/wowahstats` in production. Holds `wowahstats.db` and Data Protection keys in `keys/`.
 - `ClientID` and `ClientSecret` in the web app's .NET User Secrets select the OAuth registration shared by sign-in and the importer. A complete `BattleNet:ClientId` and `BattleNet:ClientSecret` pair takes precedence when configured.
@@ -46,6 +48,7 @@
 - Scoped `IArbitrageAnalyticsService` exposes `GetSlotAsync(region, houseId, itemId, UtcSlot, cancellationToken)` and `GetScreenerAsync(region, houseId, itemId, UtcSlot or TimeSpan, cancellationToken)`. It populates the corresponding cache on demand. A zero lookback spans all eligible snapshots. SQLite write transactions serialize cache materialization with snapshot import and expiry.
 - `IArbitrageAnalyticsService.GetItemStatsAsync(region, houseId, itemId or IReadOnlyList<int>, cancellationToken)` returns `ItemStats` with the latest eligible minimum unit price in decimal copper, total listed units, and a cached 7-day UTC screener summary. Snapshot ID breaks ties in resolved UTC time.
 - Scoped `IItemLookupService.SearchAsync(region, houseId, name, classId, subclassId, cancellationToken)` returns unique `ItemLookupMatch` records including optional subclass names for observed items with regional `en_GB` metadata. It supports literal case-insensitive name matching and class and subclass filters.
+- `IArbitrageAnalyticsService.GetLiquidityDepthAsync(region, houseId, itemId, cancellationToken)` uses the latest eligible snapshot. `CommodityStatistics.CalculateLiquidityDepth` returns ascending price levels or quantity-weighted P5/P95-based brackets with original price bounds, units, cumulative units, cost and supply percentage.
 - Scoped `AuctionBrowser` lists snapshot houses, joins lookup matches to batch statistics by ID, and resolves regional item details, auction house choices, and single-item statistics.
 - `AuctionStatisticsInvalidation` removes affected rows in the import or expiry transaction. It matches eligible observations by house, item, and resolved snapshot time. Whole slots exclude the end boundary and screener windows include it.
 - The web host registers Data Protection, static SSR with Interactive Server support, and systemd integration.
@@ -57,6 +60,7 @@
 - `/` (`Home.razor`, Static SSR) shows distinct item IDs from retained commodity observations, retained snapshots including empty downloads, and registered Battle.net accounts. With zero snapshots it shows a message about the first Battle.net import.
 - With snapshots, `/` renders Interactive Server `ItemScreener` with Alliance preferred, optional `q`, `region`, and `houseId` query parameters, 300 ms name search delay, spread and supply sorting, and links to the selected market. Blank searches skip lookup and analytics.
 - `/item/{ItemId:int}` (Interactive Server) accepts `region` and `houseId`, offers a house choice for ambiguous links, and displays regional labels with numeric fallbacks, a Wowhead link, and available market statistics. Missing matching metadata or observations returns 404.
+- The selected item market shows liquidity depth with unit price ranges, per-level supply bars, cumulative units and buyout cost, or an empty state when no listings qualify.
 - The shared header links to `/import-history` and renders Last Import during SSR as the latest retained snapshot download time with a `UTC` suffix, or Never when there are no snapshots.
 - The protected pages' shared menu bar has a Sign out button that posts to `/sign-out` with an antiforgery token.
 - `/account` has antiforgery-protected POST actions at `/sign-out` and `/account/delete`. Deleting an account revokes all of its sessions.
@@ -81,6 +85,7 @@
 - `AutoTest/CommodityStatisticsTests.cs` covers snapshot eligibility, percentile ranks, UTC assignment, slot medians, and supply aggregation.
 - `AutoTest/AuctionStatisticsCacheTests.cs` covers UTC and statistics round-trips, exact-key uniqueness in each cache, and auction house foreign-key restrictions.
 - `AutoTest/ArbitrageAnalyticsTests.cs` covers on-demand materialization, UTC bounds, endpoint membership, unrounded spread, import invalidation, rollback, and overlapping cache requests and imports.
+- `AutoTest/LiquidityDepthTests.cs` covers snapshot selection, weighted brackets and fallback ranges, cost and supply totals, configuration validation, and item page rendering.
 - `AutoTest/ItemScreenerTests.cs` covers catalog and house filtering, single and batch item analytics, snapshot eligibility and tie-breaking, item-specific UTC lookbacks, and fractional screener cache round-trips.
 
 ## 7. Known Constraints / Pending Decisions

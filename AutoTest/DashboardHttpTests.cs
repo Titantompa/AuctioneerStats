@@ -54,8 +54,8 @@ public sealed partial class ImporterAuctionTests
         var choose = await client.GetStringAsync("/item/7");
         Assert.Contains("Choose an auction house", choose);
         Assert.DoesNotContain("Units available", choose);
-        Assert.Contains("<h2>Alliance RP PVP", await client.GetStringAsync("/item/7?region=eu&houseId=123"));
-        Assert.Contains("<h2>Horde PVP", await client.GetStringAsync("/item/7?region=eu&houseId=113"));
+        Assert.Matches("<h2[^>]*>Alliance RP PVP", await client.GetStringAsync("/item/7?region=eu&houseId=123"));
+        Assert.Matches("<h2[^>]*>Horde PVP", await client.GetStringAsync("/item/7?region=eu&houseId=113"));
         var herbs = await client.GetStringAsync("/?q=herb");
         Assert.Contains("spread-badge high\">15%", herbs);
         Assert.Contains($"{14.99m}%", herbs);
