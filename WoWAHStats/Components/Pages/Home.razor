@@ -1,4 +1,7 @@
 @page "/"
+@using Core.Data
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbContextFactory
 
 <PageTitle>Dashboard | WoW AH Stats</PageTitle>
 
@@ -14,8 +17,8 @@
         <dd>0</dd>
     </div>
     <div class="card stat-card">
-        <dt>Faction</dt>
-        <dd>None</dd>
+        <dt>Users</dt>
+        <dd>@_userCount</dd>
     </div>
 </dl>
 
@@ -24,3 +27,13 @@
     <p>Upload your first <code>Auc-ScanData.lua</code> file to get started.</p>
     <a class="primary-button" href="/upload">Upload Scan</a>
 </section>
+
+@code {
+    private int _userCount;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var context = await DbContextFactory.CreateDbContextAsync();
+        _userCount = await context.BattleNetUsers.CountAsync();
+    }
+}

@@ -44,12 +44,12 @@
 ## 5. UI Pages & Routes
 
 - `/sign-in` renders the privacy policy alongside the sign-in link and shows a retry message if Battle.net verification is unavailable. `/sign-in/battle-net` and `/oauth2redirect` handle OAuth.
-- `/` (`Home.razor`, Static SSR) renders the protected dashboard.
+- `/` (`Home.razor`, Static SSR) renders the protected dashboard and counts registered `BattleNetUsers` for the Users KPI. The item and scan cards and the shared Last Scan badge still show placeholder values.
 - The protected pages' shared menu bar has a Sign out button that posts to `/sign-out` with an antiforgery token.
 - `/account` has antiforgery-protected POST actions at `/sign-out` and `/account/delete`. Deleting an account revokes all of its sessions.
 - `/privacy` renders the privacy policy after sign-in. Both privacy policy views disclose storage of verified guild regions and rulesets.
 - `/import-history` (Static SSR) shows the last 30 days of auction import cycles, newest first, with 50 cycles per page and expandable per-house results.
-- `/Error` and `/not-found` (Static SSR) render error pages. Both upload links point at `/upload`, which returns 404.
+- `/Error` and `/not-found` (Static SSR) render error pages. Legacy upload links on the dashboard, shared navigation, and error pages point at `/upload`, which returns 404.
 
 ## 6. Key Files & Folder Map
 
@@ -68,4 +68,4 @@
 ## 7. Known Constraints / Pending Decisions
 
 - Structured import history starts with the Step 1.4 migrations. Import cycles and text audit events are subject to the 30-day cleanup.
-- Live guild membership verification requires a manual sign-in with the configured client registration. The backup retention policy remains open in Step 8. Scan parsing and upload handling are pending.
+- Live guild membership verification requires a manual sign-in with the configured client registration. The backup retention policy remains open in Step 8.

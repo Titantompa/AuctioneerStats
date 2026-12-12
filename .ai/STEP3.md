@@ -2,7 +2,7 @@
 
 ## Goal
 
-Use imported auction scans to help users find items with price swings and see how much supply is available at each price. The dashboard at `/` gains a faction-aware screener alongside the existing uploader and KPI cards. The item page at `/item/{ItemId:int}` compares typical listed prices and listed supply by local hour on a shared price axis and shows depth from the latest eligible scan for the selected faction and item.
+Use imported auction scans to help users find items with price swings and see how much supply is available at each price. The dashboard at `/` gains a faction-aware screener alongside the existing KPI cards. The item page at `/item/{ItemId:int}` compares typical listed prices and listed supply by local hour on a shared price axis and shows depth from the latest eligible scan for the selected faction and item.
 
 ## Milestones
 
@@ -29,7 +29,7 @@ Complete the milestones in order. Each file contains its implementation details 
 - **Time and lookback.** Analytics support 7 days, 30 days, and all time (`0`). Build dated slots from local start and end times in the Blazor presentation layer. Assign weekday and weekend groups using the local dates and convert each boundary to UTC for analytics and caching. Use a labeled UTC fallback. [Timezone rules](CONTEXT.md#4-timezone--timestamp-handling-rule)
 - **Data access and caching.** Use `IDbContextFactory<AppDbContext>` for analytics data access. Save whole-slot statistics in `ItemTimeSlotStatCache` and screener summaries in `ScreenerSlotStatCache`. Each table is keyed by faction, item, and exact UTC bounds. Apply the same whole-slot statistics for any duration. Calculate the screener's spread from unrounded hourly prices before storing the whole-copper extrema and spread percentage. Purge affected entries when imports change their observations, including late-arriving and newer observations. Apply the cache migrations through startup under the existing [database replacement policy](CONTEXT.md#database-replacement-policy).
 - **Currency display.** Use `WowMoney` to show amounts throughout the UI in gold (`g`), silver (`s`), and copper (`c`). One silver equals 100 copper, and one gold equals 100 silver (10,000 copper). An amount of 12,345 copper displays as `1g 23s 45c`. [Step 3.5](STEP3-5.md)
-- **Presentation.** Use Interactive Server for the screener and item page, vanilla CSS with tabular figures for numeric data, and inline SVG for the chart. Preserve the dashboard uploader and per-file KPI refresh. [Step 2.5](STEP2-5.md)
+- **Presentation.** Use Interactive Server for the screener and item page, vanilla CSS with tabular figures for numeric data, and inline SVG for the chart. Preserve the dashboard KPIs. [Step 2](STEP2.md)
 
 ## Out of Scope
 

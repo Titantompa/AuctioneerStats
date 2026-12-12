@@ -53,4 +53,4 @@ The reported Forever ruleset IDs are PVP (`1`), Normal (`2`), RP (`3`), Hardcore
 
 ## Scope boundary
 
-Use this specification as the source of requirements for Battle.net auction imports. Review and update later steps to use the new data sources in a separate phase. Dashboard, upload, and analytics changes are outside this step.
+Use this specification as the source of requirements for Battle.net auction imports. [Step 2](STEP2.md) connects the dashboard to the imported data.

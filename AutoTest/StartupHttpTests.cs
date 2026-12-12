@@ -62,13 +62,17 @@ public sealed class StartupHttpTests : IDisposable
         await using var app = new TestWebApp(_storage.FullName, keysInMemory);
         using var client = app.CreateHttpsClient();
         await app.SeedSessionAsync(client);
+        var factory = app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var context = await factory.CreateDbContextAsync();
+        context.BattleNetUsers.Add(new BattleNetUser("another-registered-user"));
+        await context.SaveChangesAsync();
+
         var dashboard = await client.GetStringAsync("/");
 
         Assert.Contains("Tracked Items", dashboard);
         Assert.Contains("Imported Scans", dashboard);
-        Assert.Contains("Faction", dashboard);
+        Assert.Matches(@"<dt>Users</dt>\s*<dd>2</dd>", dashboard);
         Assert.Contains("<dd>0</dd>", dashboard);
-        Assert.Contains("<dd>None</dd>", dashboard);
         Assert.Contains("Last Scan: Never", dashboard);
         Assert.Contains("Auc-ScanData.lua", dashboard);
         Assert.Contains("href=\"/upload\"", dashboard);
@@ -82,8 +86,6 @@ public sealed class StartupHttpTests : IDisposable
         var css = await client.GetStringAsync("/css/app.css");
         Assert.Contains("color-scheme: dark", css);
 
-        var factory = app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-        await using var context = await factory.CreateDbContextAsync();
         Assert.Collection(await context.Database.GetAppliedMigrationsAsync(),
             migration => Assert.Equal(BaselineMigration, migration),
             migration => Assert.EndsWith("_AddBattleNetUser", migration),

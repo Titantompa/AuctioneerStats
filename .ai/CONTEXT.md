@@ -56,7 +56,7 @@
 ### Database Migration Policy
 
 - Include an EF Core migration in every step that changes the SQLite schema. Apply the migrations through app startup.
-- Starting with Step 3.10, apply pending migrations in place for databases on the supported migration chain. Preserve existing auction, import, and catalog data. An older migration can invalidate derived caches when its schema changes.
+- Apply pending migrations in place for databases on the supported migration chain. Preserve existing auction, import, and catalog data. A migration can invalidate derived caches when its schema changes.
 - If the applied migration history does not match the supported chain, stop startup and leave the database intact.
 
 ## 4. Timezone & Timestamp Handling Rule
@@ -99,7 +99,7 @@ Apply `MainLayout` to routed pages through the `RouteView` in `Components/Routes
 - Routable pages use the router default through their `@page` directive. A page that needs a different layout can use `@layout` to name it.
 
 ## 8. AI Execution Rules
-- **Step Order:** Complete [Step 1](STEP1.md), [Step 1.1](STEP1-1.md), [Step 1.2](STEP1-2.md), [Step 1.3](STEP1-3.md), [Step 1.4](STEP1-4.md), [Step 1.5](STEP1-5.md), [Step 1.6](STEP1-6.md), then [Step 2](STEP2.md) and its follow-ups. Continue in roadmap order through Step 8. Finish each step and record its implementation in `STATE.md` before starting the next one.
+- **Step Order:** Complete [Step 1](STEP1.md), [Step 1.1](STEP1-1.md), [Step 1.2](STEP1-2.md), [Step 1.3](STEP1-3.md), [Step 1.4](STEP1-4.md), [Step 1.5](STEP1-5.md), [Step 1.6](STEP1-6.md), then [Step 2](STEP2.md). Continue in roadmap order through Step 8. Finish each step and record its implementation in `STATE.md` before starting the next one.
 - **Step Location:** All step specifications are in `.ai/STEP*.md` files within the repository root. Read `.ai/STEP[N].md` to understand what that step delivers; do not infer requirements from other sources.
 - **Token Efficiency:** Output complete code only for new files or specific sections being modified. Summarize unchanged code clearly.
 - **State Tracking:** At the end of every step, update `STATE.md` to reflect the CURRENT implementation state (not a template): list actual entities in `AppDbContext`, actual services registered, actual routes defined, and actual config keys used—not placeholders or "to be added" entries.

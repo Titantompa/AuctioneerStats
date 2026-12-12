@@ -28,20 +28,19 @@ Scaffold the .NET 10 Blazor Web App (`WoWAHStats`), configure SQLite + Linux `sy
 - **Top Navbar (`MainLayout.razor`):**
   - Sticky dark header with backdrop blur effect.
   - Left: **WoW AH Stats** brand title with a warm gold accent.
-  - Center/Left nav links: **Dashboard** (`/`), **Upload Scan** (`/upload`).
-  - Right: Subtle status pill showing `Last Scan: Never`.
+  - Center/Left nav link: **Dashboard** (`/`).
+  - Right: Subtle status pill showing `Last Import: Never`.
 - **Dashboard Placeholder (`Home.razor` at `/`):**
   - Centered container with responsive layout.
   - 3 KPI stat cards in a responsive grid:
     1. **Tracked Items** (`0`)
-    2. **Imported Scans** (`0`)
+    2. **Imported Snapshots** (`0`)
     3. **Faction** (`None`)
-  - Empty-state card prompting the user to upload their first `Auc-ScanData.lua` file with a primary button linking to `/upload`.
+  - Empty-state card indicating that no auction data is available yet.
 
 ## Out of Scope (Do NOT Implement Yet)
-- **No `Upload.razor` page:** Include the navigation link and button, even though `/upload` will 404 until Step 2.
 - **No Database Entities:** `AppDbContext` must contain zero `DbSet` properties (only `DbContextOptions` and an empty `OnModelCreating`). The initial migration should be an empty baseline migration.
-- **No Parsing or Statistics Logic:** Do not create any Lua parsers, upload handlers, or statistics services. All KPI numbers on `Home.razor` must be hardcoded placeholders (`0` and `None`).
+- **No Statistics Logic:** All KPI values on `Home.razor` are hardcoded placeholders (`0` and `None`).
 
 ## Output Instructions
 - Provide the exact `dotnet` CLI commands to scaffold the project, add packages, and create the initial EF Core migration.
