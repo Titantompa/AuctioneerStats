@@ -1,0 +1,130 @@
+@using System.Globalization
+@using System.Text
+
+<section class="intraday-plot" aria-label="@Model.Label">
+    <h3>@Model.Label</h3>
+    <div class="plot-body">
+        <div class="price-axis" aria-label="Unit buyout price">
+            @if (Bands is { } axis)
+            {
+                @for (var tick = 0; tick <= 4; tick++)
+                {
+                    var price = axis.AxisUpper - (axis.AxisUpper - axis.AxisLower) * tick / 4;
+                    <span class="price-tick" style="top:@(tick * 25)%"><WowMoney Copper="IntradayBands.DisplayCopper(price)" /></span>
+                }
+            }
+        </div>
+        <div class="plot-area">
+            <svg viewBox="0 0 24 100" preserveAspectRatio="none" role="img"
+                 aria-label="@($"{Model.Label} hourly prices and listed supply")">
+                @if (Bands is { } bands)
+                {
+                    @for (var hour = 0; hour < 24; hour++)
+                    {
+                        var averages = Model.Hours[hour].BandAverages;
+                        @for (var band = 0; band < averages.Count; band++)
+                        {
+                            if (averages[band] <= 0)
+                                continue;
+                            var top = bands.BandY(band + 1);
+                            <rect class="supply-cell" x="@hour" y="@Coordinate(top)" width="1"
+                                  height="@Coordinate(bands.BandY(band) - top)" fill="@CellColor(averages[band])" />
+                        }
+                    }
+                }
+                @for (var hour = 0; hour <= 24; hour++)
+                {
+                    <line class="grid-line" x1="@hour" y1="0" x2="@hour" y2="100" />
+                }
+                @for (var tick = 0; tick <= 4; tick++)
+                {
+                    <line class="grid-line" x1="0" y1="@(tick * 25)" x2="24" y2="@(tick * 25)" />
+                }
+                @if (Bands is { } priceBands)
+                {
+                    <path class="price-curve p5" d="@CurvePath(Model.P5, priceBands)" />
+                    <path class="price-curve median" d="@CurvePath(Model.Median, priceBands)" />
+                    @foreach (var dot in Model.P5.Dots)
+                    {
+                        <path class="price-curve p5 dot" d="@DotPath(dot, Model.P5, priceBands)" />
+                    }
+                    @foreach (var dot in Model.Median.Dots)
+                    {
+                        <path class="price-curve median dot" d="@DotPath(dot, Model.Median, priceBands)" />
+                    }
+                    @if (Hour is { } inspected)
+                    {
+                        var top = priceBands.BandY(Band + 1);
+                        <rect class="inspected-cell" x="@inspected" y="@Coordinate(top)" width="1"
+                              height="@Coordinate(priceBands.BandY(Band) - top)" />
+                    }
+                }
+            </svg>
+            @if (!Model.HasListings)
+            {
+                <p class="empty-plot">No listings for this view.</p>
+            }
+            @if (Bands is { } bandLayout)
+            {
+                <div class="inspect-target" data-intraday-plot tabindex="0" role="group"
+                     aria-label="@($"Inspect {Model.Label.ToLowerInvariant()} by hour and price band. Use the arrow keys to move.")"
+                     data-band-top="@Coordinate(bandLayout.BandY(bandLayout.Brackets.Count))"
+                     data-band-bottom="@Coordinate(bandLayout.BandY(0))" data-band-count="@bandLayout.Brackets.Count"></div>
+            }
+        </div>
+        <div class="hour-axis" aria-label="Local hour">
+            @for (var hour = 0; hour <= 24; hour += 4)
+            {
+                <span style="left:@Coordinate(hour * 100m / 24)%">@($"{hour:00}:00")</span>
+            }
+        </div>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IntradayPlot Model { get; set; } = null!;
+    [Parameter, EditorRequired] public IntradayView View { get; set; } = null!;
+    [Parameter] public int? Hour { get; set; }
+    [Parameter] public int Band { get; set; }
+    private IntradayBands? Bands => View.Bands;
+
+    private static string Coordinate(decimal value) => value.ToString("0.########", CultureInfo.InvariantCulture);
+
+    private string CellColor(decimal average)
+    {
+        var intensity = View.Intensity(average);
+        var color = intensity <= 0.5
+            ? Mix((17, 40, 86), (31, 94, 195), intensity * 2)
+            : Mix((31, 94, 195), (103, 232, 249), intensity * 2 - 1);
+        return $"rgb({color.R} {color.G} {color.B})";
+    }
+
+    private static (int R, int G, int B) Mix((int R, int G, int B) a, (int R, int G, int B) b, double fraction) =>
+        ((int)Math.Round(a.R + (b.R - a.R) * fraction), (int)Math.Round(a.G + (b.G - a.G) * fraction),
+            (int)Math.Round(a.B + (b.B - a.B) * fraction));
+
+    private static string DotPath(int hour, IntradayCurve curve, IntradayBands bands) =>
+        $"M {Coordinate(hour + 0.5m)} {Coordinate(bands.Y(curve.Smoothed[hour]!.Value))} h 0";
+
+    private static string CurvePath(IntradayCurve curve, IntradayBands bands)
+    {
+        var path = new StringBuilder();
+        decimal? previousEnd = null;
+        foreach (var segment in curve.Segments.OrderBy(segment => segment.Start))
+        {
+            if (previousEnd != segment.Start)
+                path.Append($"M {Coordinate(segment.Start)} {Coordinate(bands.Y(segment.From))} ");
+            if (segment.IsLine)
+                path.Append($"L {Coordinate(segment.End)} {Coordinate(bands.Y(segment.To))} ");
+            else
+            {
+                var third = (segment.End - segment.Start) / 3;
+                path.Append($"C {Coordinate(segment.Start + third)} {Coordinate(bands.Y(segment.FirstControl))} ");
+                path.Append($"{Coordinate(segment.End - third)} {Coordinate(bands.Y(segment.SecondControl))} ");
+                path.Append($"{Coordinate(segment.End)} {Coordinate(bands.Y(segment.To))} ");
+            }
+            previousEnd = segment.End;
+        }
+        return path.ToString();
+    }
+}

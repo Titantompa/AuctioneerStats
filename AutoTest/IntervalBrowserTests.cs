@@ -28,6 +28,7 @@ public sealed partial class ImporterAuctionTests
         await app.SeedSessionAsync(client);
         await SeedDashboardAsync(db);
         AddScreenerSnapshot(db, 20, May(8, 23), [Listing(7, 100, 4)]);
+        AddScreenerSnapshot(db, 21, May(1, 8), [Listing(7, 400, 6)]);
         await db.SaveChangesAsync();
 
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("WOWAHSTATS_BROWSER_NODE")!)
@@ -50,6 +51,5 @@ public sealed partial class ImporterAuctionTests
                 browser.Kill(entireProcessTree: true);
         }
         Assert.True(browser.ExitCode == 0, await errors);
-        Assert.True(await db.ItemTimeSlotStatCache.AnyAsync(row => row.ItemId == 7 && row.HouseId == 123));
     }
 }

@@ -1,0 +1,139 @@
+.intraday {
+    margin-top: 1.25rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.chart-toolbar, .legend, .scale, .inspected-band {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .55rem 1rem;
+}
+
+.chart-toolbar {
+    justify-content: space-between;
+}
+
+.chart-toolbar:has(.legend:empty):not(:has(select)) {
+    display: none;
+}
+
+.curve-key::before {
+    content: "";
+    display: inline-block;
+    width: 1.4rem;
+    margin-right: .4rem;
+    border-top: 2px solid #fbbf24;
+    vertical-align: middle;
+}
+
+.median-key::before {
+    border-top: 2px dashed #fff;
+}
+
+.supply-key {
+    font-size: .85rem;
+}
+
+.scale {
+    gap: .45rem;
+}
+
+.ramp {
+    flex: 1;
+    min-width: 5rem;
+    height: .55rem;
+    background: linear-gradient(90deg, #0b1425, #112856 10%, #1f5ec3 50%, #67e8f9);
+    border-radius: .2rem;
+}
+
+.plots {
+    display: grid;
+    gap: 1.5rem;
+}
+
+@media (orientation: landscape) {
+    .plots.side-by-side {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.inspection {
+    display: none;
+    background: #101c30;
+    border: 1px solid #475569;
+    border-radius: .5rem;
+    padding: .8rem 1rem;
+    color: #e2e8f0;
+    font-size: .85rem;
+}
+
+.intraday[data-inspection="floating"] .inspection {
+    display: block;
+    position: fixed;
+    z-index: 20;
+    width: max-content;
+    max-width: min(36rem, calc(100vw - 1rem));
+    max-height: calc(100vh - 1rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+    box-shadow: 0 .4rem 1.5rem #0009;
+}
+
+.intraday[data-inspection="inline"] .inspection {
+    display: block;
+    margin-top: .75rem;
+}
+
+.inspected-band {
+    gap: .3rem;
+    margin-top: .2rem;
+}
+
+.inspection-groups {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem 1.3rem;
+    margin: .65rem 0;
+}
+
+.inspection-group dl {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: .15rem .8rem;
+    margin: .25rem 0;
+}
+
+.inspection-group dd {
+    text-align: right;
+}
+
+.inspection ::deep .currency-copper {
+    color: #fb923c;
+}
+
+.reading {
+    max-width: 64ch;
+    padding-left: 1.3rem;
+    margin: .45rem 0 0;
+}
+
+.reading-toggle {
+    padding: .2rem 0;
+    border: 0;
+    background: transparent;
+    color: #fbbf24;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.reading-toggle::before {
+    content: "▸";
+    padding-right: .3rem;
+    display: inline-block;
+}
+
+.reading-toggle[aria-expanded="true"]::before {
+    content: "▾";
+}

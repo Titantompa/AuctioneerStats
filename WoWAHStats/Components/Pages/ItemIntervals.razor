@@ -4,6 +4,7 @@
 @inject AuthenticationStateProvider Auth
 @inject BattleNetSessions Sessions
 @inject IArbitrageAnalyticsService Analytics
+@inject IntradayChartData ChartData
 @inject TimeProvider Clock
 
 @if (_history is { } history)
@@ -40,6 +41,14 @@
             </label>
         </div>
         <output>@_window.First.ToString("yyyy-MM-dd") – @_window.Last.ToString("yyyy-MM-dd")</output>
+        @if (_chart is { } chart)
+        {
+            <IntradayChart @key="chart" View="chart" Session="@_session" />
+        }
+        else
+        {
+            <p role="status">Loading hourly prices and listed supply…</p>
+        }
     </section>
 }
 
@@ -56,7 +65,7 @@
     private Lookback _lookback;
     private DayMode _mode;
     private LocalWindow _window;
-    private ILookup<HourGroup, LocalSlot>? _groups;
+    private IntradayView? _chart;
 
     protected override async Task OnInitializedAsync()
     {
@@ -86,10 +95,12 @@
         _pending?.Cancel();
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _pending = request;
-        _groups = null;
+        _chart = null;
         try
         {
-            _groups = await _window.GetGroupsAsync(Zone, _mode, Analytics, House, ItemId, request.Token);
+            var chart = await ChartData.LoadAsync(House, ItemId, _window, Zone, _mode, request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            _chart = chart;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         finally

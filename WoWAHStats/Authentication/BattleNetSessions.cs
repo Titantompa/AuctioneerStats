@@ -60,6 +60,30 @@ internal sealed class BattleNetSessions(BattleNetApi api, BattleNetAccounts acco
         }
     }
 
+    public IntradayPreferences GetIntraday(string? id)
+    {
+        lock (_lock)
+            return FindActive(id)?.Intraday ?? default;
+    }
+
+    public void SetIntradayLayout(string? id, PlotLayout layout)
+    {
+        lock (_lock)
+        {
+            if (FindActive(id) is { } session)
+                session.Intraday = session.Intraday with { Layout = layout };
+        }
+    }
+
+    public void SetIntradayExplanation(string? id, bool collapsed)
+    {
+        lock (_lock)
+        {
+            if (FindActive(id) is { } session)
+                session.Intraday = session.Intraday with { ExplanationCollapsed = collapsed };
+        }
+    }
+
     public CancellationToken? GetRevocationToken(string? sessionId)
     {
         lock (_lock)
@@ -238,6 +262,7 @@ internal sealed class BattleNetSessions(BattleNetApi api, BattleNetAccounts acco
         private readonly CancellationTokenSource _revoked = new();
         public string UserId { get; } = userId;
         public IntervalPreferences Intervals { get; set; }
+        public IntradayPreferences Intraday { get; set; }
         public string Token { get; } = token;
         public DateTimeOffset ExpiresAt { get; } = expiresAt;
         public DateTimeOffset CheckedAt { get; set; } = checkedAt;

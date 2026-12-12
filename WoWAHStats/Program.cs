@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using WoWAHStats.Authentication;
 using WoWAHStats.Components;
+using WoWAHStats.Components.Pages;
 using WoWAHStats.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -66,6 +67,11 @@ builder.Services.AddOptions<LiquidityDepthOptions>()
     .Validate(options => options.MaxLevels > 0, "LiquidityDepth:MaxLevels must be a positive integer.")
     .ValidateOnStart();
 builder.Services.AddScoped<IArbitrageAnalyticsService, ArbitrageAnalyticsService>();
+builder.Services.AddOptions<IntradayChartOptions>()
+    .BindConfiguration("IntradayChart")
+    .Validate(options => options.MaxPriceBands > 0, "IntradayChart:MaxPriceBands must be a positive integer.")
+    .ValidateOnStart();
+builder.Services.AddScoped<IntradayChartData>();
 builder.Services.AddScoped<IItemLookupService, ItemLookupService>();
 builder.Services.AddScoped<AuctionBrowser>();
 

@@ -300,6 +300,7 @@ public sealed partial class ImporterAuctionTests : IDisposable
     {
         public ImportClock Clock { get; } = new();
         public int? MaxLevels { get; init; }
+        public int? MaxPriceBands { get; init; }
         public ILoggerProvider? LoggerProvider { get; init; }
         public IReadOnlyList<IInterceptor> DbInterceptors { get; init; } = [];
 
@@ -308,6 +309,8 @@ public sealed partial class ImporterAuctionTests : IDisposable
             base.ConfigureWebHost(builder);
             if (MaxLevels is { } limit)
                 builder.UseSetting("LiquidityDepth:MaxLevels", limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (MaxPriceBands is { } bands)
+                builder.UseSetting("IntradayChart:MaxPriceBands", bands.ToString(System.Globalization.CultureInfo.InvariantCulture));
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ClientID"] = "legacy-client",

@@ -4,7 +4,7 @@ using WoWAHStats.Services;
 
 namespace WoWAHStats.Components.Pages;
 
-internal enum DayGroup { All, Weekday, Weekend }
+public enum DayGroup { All, Weekday, Weekend }
 internal readonly record struct HourGroup(int Hour, DayGroup Days);
 internal sealed record LocalSlot(DateOnly Date, HourGroup Group, UtcSlot Bounds, ItemTimeSlotStatCache? Summary = null);
 

@@ -1,0 +1,129 @@
+.intraday-plot {
+    min-width: 0;
+}
+
+h3 {
+    font-size: 1rem;
+    margin: .85rem 0;
+}
+
+.plot-body {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding-right: min(1.25rem, 3vw);
+}
+
+.plot-area {
+    position: relative;
+    height: 60vh;
+    background: #0b1425;
+    box-shadow: 0 0 0 1px #334155;
+}
+
+svg, .inspect-target {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+svg {
+    overflow: hidden;
+}
+
+.inspect-target {
+    touch-action: none;
+    cursor: crosshair;
+}
+
+.inspect-target:focus-visible {
+    outline: 2px solid #fbbf24;
+    outline-offset: 2px;
+}
+
+.price-axis, .hour-axis {
+    position: relative;
+    color: #94a3b8;
+    font-size: clamp(.58rem, 1.6vw, .75rem);
+}
+
+.price-axis {
+    display: grid;
+    justify-items: end;
+    padding-right: .45rem;
+}
+
+.price-tick {
+    position: relative;
+    grid-area: 1 / 1;
+    align-self: start;
+    transform: translateY(-50%);
+    white-space: nowrap;
+}
+
+.price-tick ::deep .currency-copper {
+    color: #fb923c;
+}
+
+.hour-axis {
+    grid-column: 2;
+    height: 1.3rem;
+    margin-top: .3rem;
+}
+
+.hour-axis span {
+    position: absolute;
+    transform: translateX(-50%);
+}
+
+.grid-line, .price-curve, .inspected-cell {
+    vector-effect: non-scaling-stroke;
+}
+
+.grid-line {
+    stroke: #64748b;
+    stroke-opacity: .38;
+    stroke-width: 1;
+}
+
+.price-curve {
+    fill: none;
+    stroke-width: 2;
+}
+
+.p5 {
+    stroke: #fbbf24;
+    stroke-width: 2.5;
+}
+
+.median {
+    stroke: #fff;
+    stroke-dasharray: 4 4;
+}
+
+.dot {
+    stroke-dasharray: none;
+    stroke-linecap: round;
+    stroke-width: 4;
+}
+
+.p5.dot {
+    stroke-width: 6;
+}
+
+.inspected-cell {
+    fill: #fff2;
+    stroke: #fff;
+    stroke-width: 1.5;
+}
+
+.empty-plot {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    margin: 0;
+    padding: .5rem;
+    text-align: center;
+    pointer-events: none;
+}

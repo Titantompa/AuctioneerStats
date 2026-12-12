@@ -75,22 +75,17 @@ public static class CommodityStatistics
 
         var total = prices.Sum(o => (decimal)o.Quantity);
         var compact = prices.Length > maxLevels;
-        var (lower, upper) = compact ? BracketBounds(prices, total) : (0L, 0L);
-        long LevelKey(CommodityObservation observation)
+        PriceBrackets brackets = default;
+        if (compact)
         {
-            var price = observation.UnitPriceCopper;
-            if (!compact)
-                return price;
-            if (price >= upper)
-                return maxLevels - 1;
-            // Scale before dividing so exact boundaries start the higher bracket.
-            var offset = Math.Max(price - lower, 0);
-            return (long)((decimal)offset * maxLevels / (upper - lower));
+            var distribution = prices.Select(o => new ListedPrice(o.UnitPriceCopper, o.Quantity)).ToArray();
+            var (lower, upper) = PriceBrackets.SelectBounds(distribution, total);
+            brackets = new(lower, upper, maxLevels);
         }
 
         decimal units = 0, cost = 0;
         var levels = new List<LiquidityLevel>();
-        foreach (var group in prices.GroupBy(LevelKey))
+        foreach (var group in prices.GroupBy(o => compact ? brackets.IndexOf(o.UnitPriceCopper) : o.UnitPriceCopper))
         {
             var quantity = group.Sum(o => (decimal)o.Quantity);
             units += quantity;
@@ -99,17 +94,6 @@ public static class CommodityStatistics
                 quantity, units, cost, units * 100 / total));
         }
         return levels;
-    }
-
-    private static (long Lower, long Upper) BracketBounds(CommodityObservation[] prices, decimal total)
-    {
-        var p5 = PriceAtRank(prices, decimal.Ceiling(total * 0.05m));
-        var p95 = PriceAtRank(prices, decimal.Ceiling(total * 0.95m));
-        var lower = prices.FirstOrDefault(o => o.UnitPriceCopper > p5)?.UnitPriceCopper;
-        var upper = prices.LastOrDefault(o => o.UnitPriceCopper < p95)?.UnitPriceCopper;
-        return lower < upper
-            ? (lower.Value, upper.Value)
-            : (prices[0].UnitPriceCopper, prices[^1].UnitPriceCopper);
     }
 
     public static IReadOnlyList<CommoditySlotStatistics> CalculateSlots(

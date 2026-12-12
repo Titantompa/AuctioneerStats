@@ -24,9 +24,13 @@ public sealed partial class ImporterAuctionTests
         var now = app.Clock.GetUtcNow();
         var first = sessions.Create("same-user", "token", now.AddHours(1), now);
         sessions.SetIntervals(first, new(Lookback.SevenDays, DayMode.Compare));
+        sessions.SetIntradayLayout(first, PlotLayout.Stacked);
+        sessions.SetIntradayExplanation(first, true);
         var second = sessions.Create("same-user", "token", now.AddHours(1), now);
         Assert.Equal(new IntervalPreferences(Lookback.ThirtyDays, DayMode.All), sessions.GetIntervals(second));
         Assert.Equal(new IntervalPreferences(Lookback.SevenDays, DayMode.Compare), sessions.GetIntervals(first));
+        Assert.Equal(new IntradayPreferences(PlotLayout.SideBySide, false), sessions.GetIntraday(second));
+        Assert.Equal(new IntradayPreferences(PlotLayout.Stacked, true), sessions.GetIntraday(first));
     }
 
     [Fact]
@@ -53,6 +57,12 @@ public sealed partial class ImporterAuctionTests
         Assert.All(weekend, s => Assert.Equal(1, s.Summary!.SnapshotCount));
         Assert.Equal(300, Assert.Single(groups[new(2, DayGroup.Weekday)]).Summary!.P5UnitPriceCopper);
         Assert.Null(Assert.Single(groups[new(3, DayGroup.Weekend)]).Summary);
+
+        var intraday = scope.ServiceProvider.GetRequiredService<IntradayChartData>();
+        var chart = await intraday.LoadAsync(new("eu", 123, "House"), 1, window, zone, DayMode.Compare, default);
+        var repeated = chart.Plots.Single(plot => plot.Days == DayGroup.Weekend).Hours[2];
+        Assert.Equal((100m, 100m, 4m), (repeated.P5, repeated.Median, repeated.TotalAverage));
+        Assert.Equal([2m, 2m], repeated.BandAverages.Where(average => average > 0));
     }
 
     [Fact]
