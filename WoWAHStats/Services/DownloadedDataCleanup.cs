@@ -50,7 +50,9 @@ public sealed class DownloadedDataCleanup(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
         await db.AuctionHouseIndexes.Where(index => index.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
-        await db.CommoditySnapshots.Where(snapshot => snapshot.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
+        var expiringSnapshots = db.CommoditySnapshots.Where(snapshot => snapshot.DownloadedUtc <= cutoffUtc);
+        await AuctionStatisticsInvalidation.ForExpiryAsync(db, expiringSnapshots, cancellationToken);
+        await expiringSnapshots.ExecuteDeleteAsync(cancellationToken);
         await db.BattleNetItems.Where(item => item.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
         await db.BattleNetMedia.Where(media => media.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
         await db.AuctionImportCycles.Where(cycle => cycle.StartedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
@@ -58,11 +60,13 @@ public sealed class DownloadedDataCleanup(
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"DELETE FROM AuditEvent WHERE TimestampUtc <= {cutoff}", cancellationToken);
 
-        await db.AuctionHouses.Where(house =>
-            !db.CommoditySnapshots.Any(snapshot => snapshot.Region == house.Region && snapshot.HouseId == house.HouseId)
-            && !db.ItemTimeSlotStatCache.Any(slot => slot.Region == house.Region && slot.HouseId == house.HouseId)
-            && !db.ScreenerSlotStatCache.Any(slot => slot.Region == house.Region && slot.HouseId == house.HouseId))
-            .ExecuteDeleteAsync(cancellationToken);
+        var emptyHouses = db.AuctionHouses.Where(house => !db.CommoditySnapshots.Any(snapshot =>
+            snapshot.Region == house.Region && snapshot.HouseId == house.HouseId));
+        await db.ItemTimeSlotStatCache.Where(slot => emptyHouses.Any(house =>
+            house.Region == slot.Region && house.HouseId == slot.HouseId)).ExecuteDeleteAsync(cancellationToken);
+        await db.ScreenerSlotStatCache.Where(slot => emptyHouses.Any(house =>
+            house.Region == slot.Region && house.HouseId == slot.HouseId)).ExecuteDeleteAsync(cancellationToken);
+        await emptyHouses.ExecuteDeleteAsync(cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
     }

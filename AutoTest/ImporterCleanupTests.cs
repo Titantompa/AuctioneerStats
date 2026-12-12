@@ -44,7 +44,7 @@ public sealed partial class ImporterAuctionTests
     }
 
     [Fact]
-    public async Task RemovesHousesAfterTheirLastSnapshotAndCacheReferenceAreGone()
+    public async Task PurgesAffectedCachesAndRemovesHousesAfterTheirLastSnapshotExpires()
     {
         await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
         await using var db = database.CreateDbContext();
@@ -57,8 +57,19 @@ public sealed partial class ImporterAuctionTests
         AddSnapshot("eu", 124, cutoff);
         AddSnapshot("eu", 125, cutoff);
         AddSnapshot("us", 123, now);
+        var expiredSnapshotTime = now.AddHours(-2);
+        db.CommoditySnapshots.Add(new CommoditySnapshot
+        {
+            Region = "us", HouseId = 123, Ruleset = 15, HouseName = "Auction House",
+            DownloadedUtc = cutoff, UpstreamSnapshotUtc = expiredSnapshotTime,
+            Observations = [new CommodityObservation { ItemId = 1, UnitPriceCopper = 100, Quantity = 5 }]
+        });
         db.ItemTimeSlotStatCache.Add(ItemSlot(cutoff.AddHours(-1), cutoff, houseId: 123));
         db.ScreenerSlotStatCache.Add(ScreenerSlot(cutoff.AddHours(-1), cutoff, houseId: 124));
+        db.ItemTimeSlotStatCache.Add(ItemSlot(expiredSnapshotTime, now.AddHours(1), region: "us"));
+        db.ScreenerSlotStatCache.Add(ScreenerSlot(expiredSnapshotTime, now.AddHours(1), region: "us"));
+        db.ItemTimeSlotStatCache.Add(ItemSlot(now, now.AddHours(1), region: "us"));
+        db.ScreenerSlotStatCache.Add(ScreenerSlot(now, now.AddHours(1), region: "us"));
         db.AuctionHouseIndexes.Add(new AuctionHouseIndex
         {
             Region = "eu", Ruleset = 15, DownloadedUtc = now,
@@ -72,18 +83,11 @@ public sealed partial class ImporterAuctionTests
         await db.SaveChangesAsync();
 
         _ = app.Services;
-        var retainedEuHouses = await db.AuctionHouses.Where(house => house.Region == "eu")
-            .OrderBy(house => house.HouseId).Select(house => house.HouseId).ToArrayAsync();
-        Assert.Equal([123, 124], retainedEuHouses);
         Assert.Equal("us", (await db.CommoditySnapshots.AsNoTracking().SingleAsync()).Region);
-        Assert.Equal(1, await db.ItemTimeSlotStatCache.CountAsync());
-        Assert.Equal(1, await db.ScreenerSlotStatCache.CountAsync());
-
-        await db.ItemTimeSlotStatCache.ExecuteDeleteAsync();
-        await db.ScreenerSlotStatCache.ExecuteDeleteAsync();
-        await WaitForCleanupTimerAsync(app.Clock);
-        app.Clock.Advance(TimeSpan.FromHours(1));
-        await WaitForCleanupTimerAsync(app.Clock);
+        var itemSlot = await db.ItemTimeSlotStatCache.AsNoTracking().SingleAsync();
+        var screenerSlot = await db.ScreenerSlotStatCache.AsNoTracking().SingleAsync();
+        Assert.Equal(("us", now), (itemSlot.Region, itemSlot.StartUtc));
+        Assert.Equal(("us", now), (screenerSlot.Region, screenerSlot.StartUtc));
 
         var remaining = await db.AuctionHouses.AsNoTracking().SingleAsync();
         Assert.Equal(("us", 123), (remaining.Region, remaining.HouseId));
@@ -95,7 +99,8 @@ public sealed partial class ImporterAuctionTests
             db.AuctionHouses.Add(new AuctionHouse { Region = region, HouseId = houseId });
             db.CommoditySnapshots.Add(new CommoditySnapshot
             {
-                Region = region, HouseId = houseId, Ruleset = 15, HouseName = "Auction House", DownloadedUtc = downloadedUtc
+                Region = region, HouseId = houseId, Ruleset = 15, HouseName = "Auction House", DownloadedUtc = downloadedUtc,
+                Observations = [new CommodityObservation { ItemId = 1, UnitPriceCopper = 120, Quantity = 10 }]
             });
         }
     }

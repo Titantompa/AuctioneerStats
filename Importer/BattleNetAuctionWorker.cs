@@ -329,6 +329,9 @@ public sealed partial class BattleNetAuctionWorker(
             }
 
             await db.SaveChangesAsync(cancellationToken);
+            if (snapshot is { Observations.Count: > 0 })
+                await AuctionStatisticsInvalidation.ForImportAsync(db, snapshot, cancellationToken);
+
             if (transaction is not null)
             {
                 await transaction.CommitAsync(cancellationToken);

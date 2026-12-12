@@ -86,6 +86,10 @@ public static class CommodityStatistics
         return results;
     }
 
+    public static IEnumerable<decimal> CalculateHourlyP5(IEnumerable<CommoditySnapshotStatistics> snapshots) =>
+        snapshots.GroupBy(snapshot => snapshot.SnapshotUtc.Ticks / TimeSpan.TicksPerHour)
+            .Select(hour => Median(hour.ToArray(), snapshot => snapshot.P5UnitPrice));
+
     private static long PriceAtRank(CommodityObservation[] priceLevels, decimal rank)
     {
         decimal cumulativeUnits = 0;

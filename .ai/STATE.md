@@ -3,10 +3,10 @@
 
 ## 1. Current Status
 
-- **Last Completed Step:** [Step 3.2](STEP3-2.md)
+- **Last Completed Step:** [Step 3.3](STEP3-3.md)
 - **Production Deployment:** Deployed after Step 1.5 as a Linux systemd service. Nginx runs on a separate host and proxies to port `5070`. The service uses private writable temporary directories (`PrivateTmp=true`).
 - **Solution / Project Name:** `WoWAHStats`
-- **Build & Run Status:** .NET 10 Release build and all 62 tests pass.
+- **Build & Run Status:** .NET 10 Release build and all 67 tests pass.
 
 ## 2. Configuration
 
@@ -39,9 +39,11 @@
 - The web host registers `BattleNetAuctionWorker` from `Importer`. It reads distinct saved guild domains on startup and every 30 minutes, refreshes the regional auction-house indexes when due, and appends changed commodity snapshots. It creates or reuses the auction house in the snapshot transaction. It uses one application token in memory per active cycle and writes UTC audit events with origin `Importer`.
 - After commodity commits, `BattleNetAuctionWorker` deduplicates new observation IDs by regional `static-forever-{region}` namespace with locale `en_GB`. Item and media searches use double-pipe OR filters in batches of up to 50 distinct IDs and set the page size to the batch size. The worker honors shared API backoff and logs warnings for omitted items. Icon downloads use saved or newly downloaded `media.id` values with `tags=item` and cache one row per media key. Saved references allow icon retries alongside metadata downloads. Legacy items without references are eligible for a metadata lookup when a new observation includes the item.
 - `AuctionImportHistory` reads structured cycles and their house attempts from SQLite.
-- `DownloadedDataCleanup` runs after migrations and before the first import, then hourly. It deletes due indexes, snapshots, items, media, import cycles, and audit events in one SQLite transaction. Dependent rows cascade with their indexes, snapshots, and cycles. It then deletes houses with no snapshots or cache references in the same transaction.
+- `DownloadedDataCleanup` runs after migrations and before the first import, then hourly. It invalidates cache rows affected by snapshot expiry and deletes due indexes, snapshots, items, media, import cycles, and audit events in one SQLite transaction. Dependent rows cascade with their indexes, snapshots, and cycles. It then deletes remaining cache rows and houses with no retained snapshots in the same transaction.
 - `BattleNetAuctionWorker` rechecks stored index fallback after a failed refresh. If a conditional snapshot request returns HTTP 304 after its snapshot was purged, the worker retries without validators.
 - `Core.Statistics.CommodityStatistics.CalculateSnapshots` accepts commodity snapshots, observations, region, house ID, and item ID and returns `CommoditySnapshotStatistics`. `CalculateSlots` accepts those results and `UtcSlot` bounds and returns `CommoditySlotStatistics`. Both methods are pure calculations.
+- Scoped `IArbitrageAnalyticsService` exposes `GetSlotAsync(region, houseId, itemId, UtcSlot, cancellationToken)` and `GetScreenerAsync(region, houseId, itemId, UtcSlot or TimeSpan, cancellationToken)`. It populates the corresponding cache on demand. A zero lookback spans all eligible snapshots. SQLite write transactions serialize cache materialization with snapshot import and expiry.
+- `AuctionStatisticsInvalidation` removes affected rows in the import or expiry transaction. It matches eligible observations by house, item, and resolved snapshot time. Whole slots exclude the end boundary and screener windows include it.
 - The web host registers Data Protection, static SSR with Interactive Server support, and systemd integration.
 
 ## 5. UI Pages & Routes
@@ -71,6 +73,7 @@
 - `AutoTest/DashboardHttpTests.cs` covers account counts, distinct tracked items, empty snapshots, the shared Last Import timestamp, failed and unchanged requests, and retention cleanup.
 - `AutoTest/CommodityStatisticsTests.cs` covers snapshot eligibility, percentile ranks, UTC assignment, slot medians, and supply aggregation.
 - `AutoTest/AuctionStatisticsCacheTests.cs` covers UTC and statistics round-trips, exact-key uniqueness in each cache, and auction house foreign-key restrictions.
+- `AutoTest/ArbitrageAnalyticsTests.cs` covers on-demand materialization, UTC bounds, endpoint membership, unrounded spread, import invalidation, rollback, and overlapping cache requests and imports.
 
 ## 7. Known Constraints / Pending Decisions
 

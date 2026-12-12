@@ -61,6 +61,7 @@ builder.Services.AddHttpClient(BattleNetAuctionWorker.ClientName, client => clie
 builder.Services.AddHostedService<DownloadedDataCleanup>();
 builder.Services.AddHostedService<BattleNetAuctionWorker>();
 builder.Services.AddScoped<AuctionImportHistory>();
+builder.Services.AddScoped<IArbitrageAnalyticsService, ArbitrageAnalyticsService>();
 
 var app = builder.Build();
 

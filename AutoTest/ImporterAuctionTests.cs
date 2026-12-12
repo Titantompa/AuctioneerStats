@@ -9,6 +9,7 @@ using Core.Data.Entities;
 using Importer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -299,6 +300,7 @@ public sealed partial class ImporterAuctionTests : IDisposable
     {
         public ImportClock Clock { get; } = new();
         public ILoggerProvider? LoggerProvider { get; init; }
+        public IReadOnlyList<IInterceptor> DbInterceptors { get; init; } = [];
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -313,7 +315,8 @@ public sealed partial class ImporterAuctionTests : IDisposable
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
-                services.AddDbContextFactory<AppDbContext>(options => options.UseSqlite(connectionString));
+                services.AddDbContextFactory<AppDbContext>(options =>
+                    options.UseSqlite(connectionString).AddInterceptors(DbInterceptors));
                 services.AddSingleton<TimeProvider>(Clock);
                 services.AddHttpClient(BattleNetAuctionWorker.ClientName).ConfigurePrimaryHttpMessageHandler(() => provider);
                 if (!runCleanup)
