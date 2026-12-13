@@ -1,0 +1,40 @@
+@{
+    RenderFragment content = @<text>
+        <span class="wow-item-icon" aria-hidden="true">
+            @if (Uri.TryCreate(IconUrl, UriKind.Absolute, out var icon) && icon.Scheme == Uri.UriSchemeHttps)
+            {
+                <img @key="IconUrl" src="@IconUrl" alt="" data-wow-item-icon />
+            }
+        </span>
+        <span>@Name</span>
+    </text>;
+    var badgeClass = $"wow-item-badge {Size} {QualityClass}";
+}
+@if (Href is { Length: > 0 })
+{
+    <a class="@badgeClass" data-item-id="@ItemId" href="@Href">@content</a>
+}
+else
+{
+    <span class="@badgeClass" data-item-id="@ItemId">@content</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public int ItemId { get; set; }
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter] public string? Quality { get; set; }
+    [Parameter] public string? IconUrl { get; set; }
+    [Parameter] public string Size { get; set; } = "md";
+    [Parameter] public string? Href { get; set; }
+
+    private string QualityClass => Quality switch
+    {
+        "POOR" => "quality-poor",
+        "UNCOMMON" => "quality-uncommon",
+        "RARE" => "quality-rare",
+        "EPIC" => "quality-epic",
+        "LEGENDARY" => "quality-legendary",
+        "ARTIFACT" => "quality-artifact",
+        _ => "quality-common"
+    };
+}

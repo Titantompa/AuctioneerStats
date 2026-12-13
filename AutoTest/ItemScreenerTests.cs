@@ -44,7 +44,7 @@ public sealed partial class ImporterAuctionTests
         Assert.Equal([1, 2, 3], (await lookup.SearchAsync("eu", 123)).Select(item => item.ItemId));
         Assert.Equal([1, 3], (await lookup.SearchAsync("eu", 123, "tOILE %_")).Select(item => item.ItemId));
         Assert.Equal([1, 2], (await lookup.SearchAsync("eu", 123, classId: 7)).Select(item => item.ItemId));
-        Assert.Equal([new ItemLookupMatch(1, "Étoile %_ Dust", 7, 9)],
+        Assert.Equal([new ItemLookupMatch(1, "Étoile %_ Dust", 7, 9, "COMMON", 0)],
             await lookup.SearchAsync("eu", 123, "éTOILE %_", classId: 7, subclassId: 9));
         Assert.Equal([3], (await lookup.SearchAsync("eu", 123, classId: 8, subclassId: 9)).Select(item => item.ItemId));
         await Assert.ThrowsAsync<ArgumentException>("subclassId", () => lookup.SearchAsync("eu", 123, subclassId: 9));

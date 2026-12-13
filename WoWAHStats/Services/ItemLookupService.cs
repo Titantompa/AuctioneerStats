@@ -3,7 +3,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace WoWAHStats.Services;
 
-public sealed record ItemLookupMatch(int ItemId, string Name, int ClassId, int SubclassId, string? SubclassName = null);
+public sealed record ItemLookupMatch(int ItemId, string Name, int ClassId, int SubclassId,
+    string Quality, int BaseItemLevel, string? IconUrl = null, string? ClassName = null, string? SubclassName = null);
 
 public interface IItemLookupService
 {
@@ -24,20 +25,19 @@ public sealed class ItemLookupService(IDbContextFactory<AppDbContext> contexts) 
             .Where(snapshot => snapshot.Region == region && snapshot.HouseId == houseId)
             .SelectMany(snapshot => snapshot.Observations)
             .Select(observation => observation.ItemId);
-        var itemNamespace = $"static-forever-{region}";
+        var itemNamespace = ItemCatalog.NamespacePrefix + region;
         var items = db.BattleNetItems
-            .Where(item => item.Namespace == itemNamespace && item.Locale == "en_GB"
+            .Where(item => item.Namespace == itemNamespace && item.Locale == ItemCatalog.Locale
                 && observedItemIds.Contains(item.ItemId));
         if (classId.HasValue)
             items = items.Where(item => item.ClassId == classId.Value);
         if (subclassId.HasValue)
             items = items.Where(item => item.SubclassId == subclassId.Value);
 
-        var matches = await items.OrderBy(item => item.ItemId)
-            .Select(item => new ItemLookupMatch(item.ItemId, item.Name, item.ClassId, item.SubclassId,
-                db.BattleNetItemSubclasses.Where(s => s.Namespace == item.Namespace && s.Locale == item.Locale
-                    && s.ClassId == item.ClassId && s.SubclassId == item.SubclassId)
-                    .Select(s => s.Name).FirstOrDefault()))
+        var matches = await ItemCatalog.WithDisplayData(db, items.OrderBy(item => item.ItemId))
+            .Select(display => new ItemLookupMatch(display.Item.ItemId, display.Item.Name, display.Item.ClassId,
+                display.Item.SubclassId, display.Item.Quality, display.Item.BaseItemLevel, display.IconUrl,
+                display.ClassName, display.SubclassName))
             .ToListAsync(cancellationToken);
 
         // OrdinalIgnoreCase handles non-ASCII names and treats SQL wildcard characters literally.

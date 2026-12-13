@@ -67,8 +67,9 @@
                     {
                         <tr @key="row.Item.ItemId">
                             <th scope="row">
-                                <a href="@current.ItemUrl(row.Item.ItemId)">@row.Item.Name</a>
-                                <small>@(row.Item.SubclassName ?? $"Subclass {row.Item.SubclassId}")</small>
+                                <WowItemBadge ItemId="row.Item.ItemId" Name="@row.Item.Name" Quality="@row.Item.Quality"
+                                              IconUrl="@row.Item.IconUrl" Size="sm" Href="@current.ItemUrl(row.Item.ItemId)" />
+                                <small>@(row.Item.ClassName ?? $"Class {row.Item.ClassId}") · @(row.Item.SubclassName ?? $"Subclass {row.Item.SubclassId}")</small>
                             </th>
                             @if (row.Stats is { } stats)
                             {

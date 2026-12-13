@@ -30,11 +30,29 @@ public sealed partial class ImporterAuctionTests
         AddScreenerSnapshot(db, 20, May(8, 23), [Listing(7, 100, 4)]);
         AddScreenerSnapshot(db, 21, May(1, 8), [Listing(7, 400, 6)]);
         await db.SaveChangesAsync();
+        await RunBrowserCheckAsync(client, "intervals.cjs");
+    }
 
+    [BrowserFact]
+    public async Task BrowserShowsTheItemIconFallbackWhenTheImageFails()
+    {
+        await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
+        await using var db = database.CreateDbContext();
+        using var provider = new SimulatedBattleNet(_ => throw new InvalidOperationException("Unexpected API request"));
+        await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider);
+        app.UseKestrel(0);
+        using var client = app.CreateClient();
+        await app.SeedSessionAsync(client);
+        await SeedDashboardAsync(db);
+        await RunBrowserCheckAsync(client, "itemBadges.cjs");
+    }
+
+    private static async Task RunBrowserCheckAsync(HttpClient client, string script)
+    {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("WOWAHSTATS_BROWSER_NODE")!)
         {
             RedirectStandardInput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
-            ArgumentList = { Path.Combine(AppContext.BaseDirectory, "intervals.cjs"), client.BaseAddress!.AbsoluteUri }
+            ArgumentList = { Path.Combine(AppContext.BaseDirectory, script), client.BaseAddress!.AbsoluteUri }
         };
         using var browser = Process.Start(start)!;
         var errors = browser.StandardError.ReadToEndAsync();

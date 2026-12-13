@@ -14,7 +14,7 @@ Show items with both regional Battle.net metadata and retained commodity observa
 ## Item Visibility and Reference Data
 
 - Preserve the literal case-insensitive name search and category filters in `ItemLookupService`. Return one result per item with a matching `CommodityObservation` in any retained snapshot for the selected `(Region, HouseId)`. An item can still appear when absent from the latest snapshot.
-- Update the dashboard's Tracked Items count to count each distinct item ID once across auction houses when at least one retained observation matches metadata in the item's snapshot region and the `en_GB` locale.
+- The dashboard's Tracked Items count includes every distinct item ID with a retained commodity observation, regardless of metadata availability. Count each ID once across all regions and auction houses. [Step 2 metrics](STEP2.md)
 - Keep the [item route](STEP3-6.md) at `/item/{ItemId:int}` and preserve the Wowhead link. Offer houses with retained observations and matching regional metadata. Return `404` when there are no matching houses in the requested region or the requested house is outside those choices. Show the analytics empty state when a valid selected house has no eligible statistics.
 - Resolve metadata at query time so new, updated, or expired Battle.net rows affect results without changing observation history. Apply the same eligibility rule in subsequent item views.
 
@@ -27,7 +27,8 @@ Show items with both regional Battle.net metadata and retained commodity observa
 
 ## Acceptance Checks
 
-- Verify that an observed item with matching metadata appears once in its house's screener and opens its detail page. Verify that metadata from another region or locale cannot qualify the item. Exclude items with only one source from lookup and the tracked count and return `404` for them on the regional item route.
+- Verify that an observed item with matching metadata appears once in its house's screener and opens its detail page. Verify that metadata from another region or locale cannot qualify the item. Exclude items with only one source from lookup and return `404` for them on the regional item route.
+- Verify that the tracked count includes distinct observed IDs with or without matching metadata. Check that metadata changes leave the count steady while the observations are retained.
 - Verify that adding, updating, or expiring metadata changes visibility or displayed values while preserving observations. Check the name, class and subclass IDs, quality, and base item level against the regional `BattleNetItem` row.
 - Verify that the screener and detail page use the stored HTTPS URL from the matching item media row. Seed the same media ID under a different namespace, locale, or media type to verify that those rows cannot supply the icon. Check the rendered image URL and empty `alt` text using synthetic data.
 - Verify that a detail link with house choices across regions uses the first available house's region for both the header metadata and icon. After choosing a house, verify that both resolve from the selected house's region.

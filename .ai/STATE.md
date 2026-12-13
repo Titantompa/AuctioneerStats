@@ -3,10 +3,10 @@
 
 ## 1. Current Status
 
-- **Last Completed Step:** [Step 3.9](STEP3-9.md)
+- **Last Completed Step:** [Step 4](STEP4.md)
 - **Production Deployment:** Deployed after Step 1.5 as a Linux systemd service. Nginx runs on a separate host and proxies to port `5070`. The service uses private writable temporary directories (`PrivateTmp=true`).
 - **Solution / Project Name:** `WoWAHStats`
-- **Build & Run Status:** .NET 10 Release build and all 114 tests pass with the optional Edge browser test enabled.
+- **Build & Run Status:** .NET 10 Release build and all eight dashboard tests pass after restoring the observation-based count. The preceding full Release run passed 116 tests with Edge enabled.
 
 ## 2. Configuration
 
@@ -49,20 +49,21 @@
 - Scoped `IArbitrageAnalyticsService` exposes `GetSlotAsync(region, houseId, itemId, UtcSlot, cancellationToken)` and `GetScreenerAsync(region, houseId, itemId, UtcSlot or TimeSpan, cancellationToken)`. It populates the corresponding cache on demand. A zero lookback spans all eligible snapshots. SQLite write transactions serialize cache materialization with snapshot import and expiry.
 - `IArbitrageAnalyticsService.GetItemStatsAsync(region, houseId, itemId or IReadOnlyList<int>, cancellationToken)` returns `ItemStats` with the latest eligible minimum unit price in decimal copper, total listed units, and a cached 7-day UTC screener summary. Snapshot ID breaks ties in resolved UTC time.
 - `IArbitrageAnalyticsService.GetHistoryAsync(region, houseId, itemId, nowUtc, cancellationToken)` returns retained house time bounds, latest eligible item time and 72-hour freshness. `GetSlotsAsync(region, houseId, itemId, slots, cancellationToken)` returns a nullable summary per UTC interval. Single and batch requests share one cache path with parameterized multi-row inserts.
-- Scoped `IItemLookupService.SearchAsync(region, houseId, name, classId, subclassId, cancellationToken)` returns unique `ItemLookupMatch` records including optional subclass names for observed items with regional `en_GB` metadata. It supports literal case-insensitive name matching and class and subclass filters.
+- Scoped `IItemLookupService.SearchAsync(region, houseId, name, classId, subclassId, cancellationToken)` returns one `ItemLookupMatch` per observed item with regional `en_GB` metadata. Matches include quality, base item level, optional class and subclass names, and an optional icon URL. The service supports literal case-insensitive name matching and class and subclass filters.
 - `IArbitrageAnalyticsService.GetLiquidityDepthAsync(region, houseId, itemId, cancellationToken)` uses the latest eligible snapshot. `CommodityStatistics.CalculateLiquidityDepth` returns ascending price levels or brackets bounded by that scan's quantity-weighted P5 and P95, with original price bounds, units, cumulative units, cost and supply percentage.
 - Scoped `IntradayChartData.LoadAsync(house, itemId, window, zone, mode, cancellationToken)` reads market scans and the selected item's eligible observations in one SQLite query. It returns 24 hourly summaries per displayed day group with P5, median, average units by shared price band, and folded end-band averages. The lowest hourly P5 and highest hourly P95 across the displayed day groups set the shared band range. The full observed range applies if the bounds coincide. The y-axis matches the band range or spans one copper on either side of a single observed price.
-- Scoped `AuctionBrowser` lists snapshot houses, joins lookup matches to batch statistics by ID, and resolves regional item details, auction house choices, and single-item statistics.
+- Scoped `AuctionBrowser` lists snapshot houses and joins lookup matches to batch statistics by ID. `GetItemAsync` returns `ItemDetails` with the regional item, category labels, optional icon URL, house choices, selected market statistics, and liquidity depth. `ItemCatalog` shares the catalog projection for lookup and details.
 - `AuctionStatisticsInvalidation` removes affected rows in the import or expiry transaction. It matches eligible observations by house, item, and resolved snapshot time. Whole slots exclude the end boundary and screener windows include it.
 - The web host registers Data Protection, static SSR with Interactive Server support, and systemd integration.
 
 ## 5. UI Pages & Routes
 
 - `Components/Shared/WowMoney.razor` renders signed `long Copper` amounts in colored gold, silver, and copper spans with inherited tabular figures.
+- `Components/Shared/WowItemBadge.razor` accepts `ItemId`, `Name`, `Quality`, `IconUrl`, `Size`, and `Href`. It displays a quality-colored name and icon border. `wwwroot/js/itemBadge.js` hides failed images, leaving the same square as an unavailable icon.
 - `/sign-in` renders the privacy policy alongside the sign-in link and shows a retry message if Battle.net verification is unavailable. `/sign-in/battle-net` and `/oauth2redirect` handle OAuth.
-- `/` (`Home.razor`, Static SSR) shows distinct item IDs from retained commodity observations, retained snapshots including empty downloads, and registered Battle.net accounts. With zero snapshots it shows a message about the first Battle.net import.
-- With snapshots, `/` renders Interactive Server `ItemScreener` with Alliance preferred, optional `q`, `region`, and `houseId` query parameters, 300 ms name search delay, spread and supply sorting, and links to the selected market. Blank searches skip lookup and analytics.
-- `/item/{ItemId:int}` (Interactive Server) accepts `region` and `houseId`, offers a house choice for ambiguous links, and displays regional labels with numeric fallbacks, a Wowhead link, and available market statistics. Missing matching metadata or observations returns 404.
+- `/` (`Home.razor`, Static SSR) shows distinct item IDs from retained commodity observations across all auction houses, retained snapshots including empty downloads, and registered Battle.net accounts. With zero snapshots it shows a message about the first Battle.net import.
+- With snapshots, `/` renders Interactive Server `ItemScreener` with Alliance preferred, optional `q`, `region`, and `houseId` query parameters, 300 ms name search delay, spread and supply sorting, and small linked item badges with class and subclass labels. Blank searches skip lookup and analytics.
+- `/item/{ItemId:int}` (Interactive Server) accepts `region` and `houseId` and offers a house choice for ambiguous links. It displays a large item badge, base item level and ID, regional labels with numeric fallbacks, a Wowhead link, and available market statistics. The badge follows the selected house's region or the first available house's region before selection. Missing matching metadata or observations returns 404.
 - The item header displays the browser timezone from `wwwroot/js/timeZone.js` or a labeled UTC fallback. `ItemIntervals` shows freshness warnings, a local date range, a `7d` or `30d` lookback, and the day controls above liquidity depth. `BattleNetSessions` holds both selections per sign-in, initially 30 days and all days.
 - `LocalWindow.GetGroupsAsync` groups dated intervals and nullable summaries by local hour and day group, including separate UTC intervals for repeated hours. Windows use the latest eligible item time or the last house scan.
 - `ItemIntervals` uses `LocalWindow.Slots` to render the intraday heatmap and smoothed price curves on the item page. The comparison plots share the price axis and supply scale. `BattleNetSessions` holds the comparison layout and Reading the chart preference per sign-in.
@@ -87,14 +88,14 @@
 - `AutoTest/ImporterAuctionCatalogTests.cs` covers commit ordering, candidate deduplication, parallel searches with saved references, exact OR filters, distinct media and item IDs, batch sizing and shared media reuse, media-type ID collisions, restart retries, throttling, and catalog expiry and observation preservation.
 - `AutoTest/ImporterCleanupTests.cs` covers startup and hourly cleanup, expiry boundaries, cascades, outage recovery, and a conditional response whose snapshot expires during the request.
 - `AutoTest/AuctionImportHistoryHttpTests.cs` covers access control, pagination, the 30-day window, and display of house metrics.
-- `AutoTest/DashboardHttpTests.cs` covers dashboard counts, Last Import, retention, house and region filtering, spread badges, unavailable statistics, item links, direct house selection, and 404s. Catalog and cleanup tests also cover class detail retries, label scoping, cache reuse, and cascading expiry.
+- `AutoTest/DashboardHttpTests.cs` covers dashboard counts, Last Import, catalog changes and expiry, house and region filtering, item media scoping and badge fallbacks, spread badges, unavailable statistics, item links, direct house selection, and 404s. Catalog and cleanup tests also cover class detail retries, label scoping, cache reuse, and cascading expiry.
 - `AutoTest/CommodityStatisticsTests.cs` covers snapshot eligibility, percentile ranks, UTC assignment, slot medians, and supply aggregation.
 - `AutoTest/AuctionStatisticsCacheTests.cs` covers UTC and statistics round-trips, exact-key uniqueness in each cache, and auction house foreign-key restrictions.
 - `AutoTest/ArbitrageAnalyticsTests.cs` covers on-demand materialization, UTC bounds, endpoint membership, unrounded spread, import invalidation, rollback, and overlapping cache requests and imports.
 - `AutoTest/LiquidityDepthTests.cs` covers snapshot selection, weighted brackets and fallback ranges, cost and supply totals, configuration validation, and item page rendering.
 - `AutoTest/ItemScreenerTests.cs` covers catalog and house filtering, single and batch item analytics, snapshot eligibility and tie-breaking, item-specific UTC lookbacks, and fractional screener cache round-trips.
 
-- `AutoTest/LocalIntervalTests.cs` and `IntervalAnalyticsTests.cs` cover clock transitions, day groups, cache batching, history bounds, freshness and session isolation. `IntradayChartTests.cs` covers scan denominators, pooled percentiles, bracket bounds, folded supply, the shared scale, curve gaps and midnight continuity. `IntervalBrowserTests.cs` runs `intervals.cjs` when `WOWAHSTATS_BROWSER_NODE` points to Node with Playwright available. The browser test covers chart controls, layouts, hover, touch and session preferences. `WOWAHSTATS_BROWSER_CHANNEL=msedge` selects Edge.
+- `AutoTest/LocalIntervalTests.cs` and `IntervalAnalyticsTests.cs` cover clock transitions, day groups, cache batching, history bounds, freshness and session isolation. `IntradayChartTests.cs` covers scan denominators, pooled percentiles, bracket bounds, folded supply, the shared scale, curve gaps and midnight continuity. `IntervalBrowserTests.cs` runs `intervals.cjs` and `itemBadges.cjs` when `WOWAHSTATS_BROWSER_NODE` points to Node with Playwright available. These cover chart interaction and session preferences, and the empty badge square after a failed image request. `WOWAHSTATS_BROWSER_CHANNEL=msedge` selects Edge.
 
 ## 7. Known Constraints / Pending Decisions
 

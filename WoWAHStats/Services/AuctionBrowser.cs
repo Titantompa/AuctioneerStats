@@ -14,7 +14,7 @@ public sealed record HouseOption(string Region, int HouseId, string Name)
 
 public sealed record ScreenerRow(ItemLookupMatch Item, ItemStats? Stats);
 
-public sealed record ItemDetails(BattleNetItem Item, string ClassName, string SubclassName,
+public sealed record ItemDetails(BattleNetItem Item, string ClassName, string SubclassName, string? IconUrl,
     HouseOption[] Choices, HouseOption? Selected, ItemStats? Stats, IReadOnlyList<LiquidityLevel> Depth);
 
 public sealed class AuctionBrowser(IDbContextFactory<AppDbContext> contexts, IItemLookupService lookup,
@@ -57,11 +57,11 @@ public sealed class AuctionBrowser(IDbContextFactory<AppDbContext> contexts, IIt
         if (houses.Count == 0)
             return null;
 
-        var namespaces = houses.Select(h => $"static-forever-{h.Region}").Distinct().ToArray();
-        var items = await db.BattleNetItems.AsNoTracking()
-            .Where(i => i.ItemId == itemId && i.Locale == "en_GB" && namespaces.Contains(i.Namespace))
-            .ToDictionaryAsync(i => i.Namespace, token);
-        var choices = houses.Where(h => items.ContainsKey($"static-forever-{h.Region}"))
+        var namespaces = houses.Select(h => ItemCatalog.NamespacePrefix + h.Region).Distinct().ToArray();
+        var items = db.BattleNetItems.AsNoTracking()
+            .Where(i => i.ItemId == itemId && i.Locale == ItemCatalog.Locale && namespaces.Contains(i.Namespace));
+        var displays = await ItemCatalog.WithDisplayData(db, items).ToDictionaryAsync(d => d.Item.Namespace, token);
+        var choices = houses.Where(h => displays.ContainsKey(ItemCatalog.NamespacePrefix + h.Region))
             .OrderBy(h => h.Region).ThenBy(h => h.HouseId).ToArray();
         if (choices.Length == 0)
             return null;
@@ -78,16 +78,12 @@ public sealed class AuctionBrowser(IDbContextFactory<AppDbContext> contexts, IIt
                 return null;
         }
 
-        var item = items[$"static-forever-{selected?.Region ?? choices[0].Region}"];
+        var display = displays[ItemCatalog.NamespacePrefix + (selected ?? choices[0]).Region];
         var stats = selected is null ? null :
             await analytics.GetItemStatsAsync(selected.Region, selected.HouseId, itemId, token);
         var depth = selected is null ? [] :
             await analytics.GetLiquidityDepthAsync(selected.Region, selected.HouseId, itemId, token);
-        var category = await db.BattleNetItemClasses.AsNoTracking().Include(c => c.Subclasses)
-            .SingleOrDefaultAsync(c => c.Namespace == item.Namespace && c.Locale == item.Locale
-                && c.ClassId == item.ClassId, token);
-        var subtype = category?.Subclasses.SingleOrDefault(s => s.SubclassId == item.SubclassId);
-        return new ItemDetails(item, category?.Name ?? $"Class {item.ClassId}",
-            subtype?.Name ?? $"Subclass {item.SubclassId}", choices, selected, stats, depth);
+        return new ItemDetails(display.Item, display.ClassName ?? $"Class {display.Item.ClassId}",
+            display.SubclassName ?? $"Subclass {display.Item.SubclassId}", display.IconUrl, choices, selected, stats, depth);
     }
 }

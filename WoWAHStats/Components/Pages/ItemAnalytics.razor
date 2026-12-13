@@ -11,12 +11,14 @@
     var item = details.Item;
     <PageTitle>@item.Name | WoW AH Stats</PageTitle>
     <div class="item-title">
-        <h1>@item.Name</h1>
+        <h1>
+            <WowItemBadge ItemId="item.ItemId" Name="@item.Name" Quality="@item.Quality" IconUrl="@details.IconUrl" Size="lg" />
+        </h1>
         <span class="zone-badge">@(_zone?.Id ?? "UTC (fallback)")</span>
     </div>
     <section class="card market" aria-label="Item analytics">
         <div class="market-heading">
-            <span>@item.Quality · @details.ClassName · @details.SubclassName · Item level @item.BaseItemLevel</span>
+            <span>@item.Quality · @details.ClassName · @details.SubclassName · Item level @item.BaseItemLevel · Item ID @item.ItemId</span>
             <a href="@($"https://www.wowhead.com/forever/item={item.ItemId}")">View on Wowhead ↗</a>
         </div>
         @if (details.Selected is { } house)
