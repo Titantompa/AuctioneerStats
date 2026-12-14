@@ -21,6 +21,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<BattleNetItemClass> BattleNetItemClasses => Set<BattleNetItemClass>();
     public DbSet<BattleNetItemSubclass> BattleNetItemSubclasses => Set<BattleNetItemSubclass>();
     public DbSet<BattleNetMedia> BattleNetMedia => Set<BattleNetMedia>();
+    public DbSet<BattleNetProfessionIndex> BattleNetProfessionIndexes => Set<BattleNetProfessionIndex>();
+    public DbSet<BattleNetProfession> BattleNetProfessions => Set<BattleNetProfession>();
+    public DbSet<BattleNetSkillTier> BattleNetSkillTiers => Set<BattleNetSkillTier>();
+    public DbSet<BattleNetSkillTierRecipe> BattleNetSkillTierRecipes => Set<BattleNetSkillTierRecipe>();
+    public DbSet<BattleNetRecipe> BattleNetRecipes => Set<BattleNetRecipe>();
+    public DbSet<BattleNetRecipeItem> BattleNetRecipeItems => Set<BattleNetRecipeItem>();
+    public DbSet<BattleNetCraftingRetry> BattleNetCraftingRetries => Set<BattleNetCraftingRetry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -105,5 +112,51 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         cycles.HasIndex(cycle => new { cycle.StartedUtc, cycle.Id });
         cycles.HasMany(cycle => cycle.Houses).WithOne().HasForeignKey(house => house.CycleId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        ConfigureCraftingCatalog(modelBuilder, utc);
+    }
+
+    private static void ConfigureCraftingCatalog(ModelBuilder modelBuilder, ValueConverter<DateTime, DateTime> utc)
+    {
+        ConfigureDownload<BattleNetProfessionIndex>().HasKey(row => new { row.Namespace, row.Locale });
+        var professions = ConfigureDownload<BattleNetProfession>();
+        professions.HasKey(row => new { row.Namespace, row.Locale, row.ProfessionId });
+        professions.HasMany(row => row.SkillTiers).WithOne()
+            .HasForeignKey(row => new { row.Namespace, row.Locale, row.ProfessionId }).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<BattleNetDiscoveredSkillTier>()
+            .HasKey(row => new { row.Namespace, row.Locale, row.ProfessionId, row.SkillTierId });
+
+        var tiers = ConfigureDownload<BattleNetSkillTier>();
+        tiers.HasKey(row => new { row.Namespace, row.Locale, row.ProfessionId, row.SkillTierId });
+        tiers.HasMany(row => row.Recipes).WithOne()
+            .HasForeignKey(row => new { row.Namespace, row.Locale, row.ProfessionId, row.SkillTierId })
+            .OnDelete(DeleteBehavior.Cascade);
+        var memberships = modelBuilder.Entity<BattleNetSkillTierRecipe>();
+        memberships.HasKey(row => new { row.Namespace, row.Locale, row.ProfessionId, row.SkillTierId, row.RecipeId });
+        memberships.HasIndex(row => new { row.Namespace, row.Locale, row.RecipeId });
+
+        var recipes = ConfigureDownload<BattleNetRecipe>();
+        recipes.HasKey(row => new { row.Namespace, row.Locale, row.RecipeId });
+        recipes.HasMany(row => row.Items).WithOne()
+            .HasForeignKey(row => new { row.Namespace, row.Locale, row.RecipeId }).OnDelete(DeleteBehavior.Cascade);
+        var recipeItems = modelBuilder.Entity<BattleNetRecipeItem>();
+        recipeItems.HasKey(row => new { row.Namespace, row.Locale, row.RecipeId, row.Position });
+        recipeItems.HasIndex(row => new { row.Namespace, row.Locale, row.ItemId });
+
+        var retries = modelBuilder.Entity<BattleNetCraftingRetry>();
+        retries.HasKey(row => new { row.Namespace, row.Locale, row.Resource });
+        retries.Property(row => row.AttemptedUtc).HasConversion(utc);
+        retries.Property(row => row.RetryAfterUtc).HasConversion(utc);
+        retries.HasIndex(row => row.AttemptedUtc);
+
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> ConfigureDownload<T>()
+            where T : class, IBattleNetCraftingDownload
+        {
+            var entity = modelBuilder.Entity<T>();
+            entity.Property(row => row.DownloadedUtc).HasConversion(utc);
+            entity.Property(row => row.LastModifiedUtc).HasConversion(utc);
+            entity.HasIndex(row => row.DownloadedUtc);
+            return entity;
+        }
     }
 }

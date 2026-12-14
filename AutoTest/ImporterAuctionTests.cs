@@ -370,7 +370,8 @@ public sealed partial class ImporterAuctionTests : IDisposable
         HttpStatusCode tokenStatus = HttpStatusCode.OK, bool omitToken = false,
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? catalog = null,
         Func<HttpRequestMessage, CancellationToken, Task>? beforeAuctionResponse = null,
-        Func<HttpRequestMessage, HttpResponseMessage>? classes = null) : HttpMessageHandler
+        Func<HttpRequestMessage, HttpResponseMessage>? classes = null,
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? crafting = null) : HttpMessageHandler
     {
         private readonly ConcurrentQueue<string> _paths = new();
         public string[] Paths => _paths.ToArray();
@@ -396,6 +397,15 @@ public sealed partial class ImporterAuctionTests : IDisposable
             Assert.Equal(HttpMethod.Get, request.Method);
             Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
             Assert.Equal("test-access-token", request.Headers.Authorization?.Parameter);
+            if (uri.AbsolutePath.StartsWith("/data/wow/profession/", StringComparison.Ordinal)
+                || uri.AbsolutePath.StartsWith("/data/wow/recipe/", StringComparison.Ordinal))
+            {
+                Assert.Equal("eu.api.blizzard.com", uri.Host);
+                Assert.Equal("?namespace=static-forever-eu&locale=en_GB", uri.Query);
+                return crafting is null
+                    ? Json("""{"professions":[]}""")
+                    : await crafting(request, cancellationToken);
+            }
             if (uri.AbsolutePath.StartsWith("/data/wow/item-class/", StringComparison.Ordinal))
             {
                 return classes?.Invoke(request) ?? (uri.AbsolutePath.EndsWith("/index", StringComparison.Ordinal)

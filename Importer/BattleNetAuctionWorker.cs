@@ -31,51 +31,96 @@ public sealed partial class BattleNetAuctionWorker(
     public const string ClientName = "BattleNetImporter";
     private const string TokenEndpoint = "https://oauth.battle.net/token";
     private static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromMinutes(30);
-    private static readonly TimeSpan Retention = TimeSpan.FromDays(30);
+    private static readonly TimeSpan Retention = DownloadedDataRetention.Lifetime;
     private long _retryAfterUtcTicks;
     private bool CanRequest => clock.GetUtcNow().UtcTicks >= Interlocked.Read(ref _retryAfterUtcTicks);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(options.Value.CommodityPollingInterval, clock);
-        do
+        var auctionInterval = options.Value.CommodityPollingInterval;
+        var nextAuctionUtc = clock.GetUtcNow().UtcDateTime;
+        _nextCraftingCheckUtc = nextAuctionUtc + CraftingCheckInterval;
+        using var auctionTimer = new PeriodicTimer(auctionInterval, clock);
+        using var craftingTimer = new PeriodicTimer(CraftingCheckInterval, clock);
+        Task<bool>? auctionTick = null;
+        Task<bool>? craftingTick = null;
+        while (!stoppingToken.IsCancellationRequested)
         {
-            try
+            var now = clock.GetUtcNow().UtcDateTime;
+            var pollAuctions = now >= nextAuctionUtc;
+            var checkCrafting = now >= _nextCraftingCheckUtc;
+            if (pollAuctions)
+                nextAuctionUtc = NextScheduledCheck(nextAuctionUtc, now, auctionInterval);
+            if (checkCrafting)
             {
-                await ImportAsync(stoppingToken);
+                _nextCraftingCheckUtc = NextScheduledCheck(_nextCraftingCheckUtc, now, CraftingCheckInterval);
+                _checkedCraftingDiscovery.Clear();
+                _craftingDiscoveryPending = true;
             }
-            catch (Exception error) when (error is DbUpdateException or SqliteException)
+
+            if (pollAuctions || checkCrafting)
             {
-                logger.LogError(error, "The auction import cycle could not complete its SQLite operations.");
+                try
+                {
+                    await ImportAsync(pollAuctions, stoppingToken);
+                }
+                catch (Exception error) when (error is DbUpdateException or SqliteException)
+                {
+                    logger.LogError(error, "The Battle.net import cycle could not complete its SQLite operations.");
+                }
             }
-        } while (await timer.WaitForNextTickAsync(stoppingToken));
+
+            auctionTick ??= auctionTimer.WaitForNextTickAsync(stoppingToken).AsTask();
+            craftingTick ??= craftingTimer.WaitForNextTickAsync(stoppingToken).AsTask();
+            await Task.WhenAny(auctionTick, craftingTick);
+            if (auctionTick.IsCompleted && await auctionTick)
+                auctionTick = null;
+            if (craftingTick.IsCompleted && await craftingTick)
+                craftingTick = null;
+        }
     }
 
-    private async Task ImportAsync(CancellationToken cancellationToken)
-    {
-        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
-        var domains = await db.BattleNetUserDomains.Select(domain => new { domain.Region, domain.Ruleset })
-            .Distinct().OrderBy(domain => domain.Region).ThenBy(domain => domain.Ruleset).ToListAsync(cancellationToken);
-        if (domains.Count == 0 || !CanRequest)
-        {
-            return;
-        }
+    private static DateTime NextScheduledCheck(DateTime scheduled, DateTime now, TimeSpan interval) =>
+        scheduled.AddTicks(interval.Ticks * ((now - scheduled).Ticks / interval.Ticks + 1));
 
-        var cycle = new AuctionImportCycle { StartedUtc = clock.GetUtcNow().UtcDateTime };
-        db.AuctionImportCycles.Add(cycle);
-        await db.SaveChangesAsync(cancellationToken);
+    private async Task ImportAsync(bool pollAuctions, CancellationToken cancellationToken)
+    {
+        if (!CanRequest)
+            return;
+
+        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+        var domains = !pollAuctions ? [] : await db.BattleNetUserDomains.Select(domain => new { domain.Region, domain.Ruleset })
+            .Distinct().OrderBy(domain => domain.Region).ThenBy(domain => domain.Ruleset).ToListAsync(cancellationToken);
+        if (domains.Count == 0 && !_craftingDiscoveryPending && !_craftingRetriesPending)
+            return;
+
+        var cycle = domains.Count == 0 ? null : new AuctionImportCycle { StartedUtc = clock.GetUtcNow().UtcDateTime };
+        if (cycle is not null)
+        {
+            db.AuctionImportCycles.Add(cycle);
+            await db.SaveChangesAsync(cancellationToken);
+        }
         using var client = clients.CreateClient(ClientName);
         var token = await GetTokenAsync(client, cancellationToken);
         if (token is null)
         {
-            var status = CanRequest ? AuctionImportCycleStatus.TokenUnavailable : AuctionImportCycleStatus.RateLimited;
-            await FinishCycleAsync(db, cycle, status, cancellationToken);
+            if (cycle is not null)
+            {
+                var status = CanRequest ? AuctionImportCycleStatus.TokenUnavailable : AuctionImportCycleStatus.RateLimited;
+                await FinishCycleAsync(db, cycle, status, cancellationToken);
+            }
             return;
         }
 
         client.DefaultRequestHeaders.Authorization = token;
         try
         {
+            if (cycle is null)
+            {
+                await ImportCraftingAsync(client, cancellationToken);
+                return;
+            }
+
             var indexes = new List<AuctionHouseIndex>();
             foreach (var domain in domains)
             {
@@ -141,6 +186,7 @@ public sealed partial class BattleNetAuctionWorker(
                 await ImportCatalogAsync(client, region, itemIds, cancellationToken);
                 await ImportClassesAsync(client, region, cancellationToken);
             }
+            await ImportCraftingAsync(client, cancellationToken);
         }
         finally
         {

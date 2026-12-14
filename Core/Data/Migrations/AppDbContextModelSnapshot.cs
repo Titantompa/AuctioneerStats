@@ -164,6 +164,53 @@ namespace Core.Data.Migrations
                     b.ToTable("AuditEvent", (string)null);
                 });
 
+            modelBuilder.Entity("Core.Data.Entities.BattleNetCraftingRetry", b =>
+                {
+                    b.Property<string>("Namespace")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Locale")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Resource")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("AttemptedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("RetryAfterUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Namespace", "Locale", "Resource");
+
+                    b.HasIndex("AttemptedUtc");
+
+                    b.ToTable("BattleNetCraftingRetries");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetDiscoveredSkillTier", b =>
+                {
+                    b.Property<string>("Namespace")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Locale")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ProfessionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SkillTierId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Namespace", "Locale", "ProfessionId", "SkillTierId");
+
+                    b.ToTable("BattleNetDiscoveredSkillTier");
+                });
+
             modelBuilder.Entity("Core.Data.Entities.BattleNetItem", b =>
                 {
                     b.Property<string>("Namespace")
@@ -281,6 +328,178 @@ namespace Core.Data.Migrations
                     b.HasIndex("DownloadedUtc");
 
                     b.ToTable("BattleNetMedia");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetProfession", b =>
+                {
+                    b.Property<string>("Namespace")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Locale")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ProfessionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("DownloadedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastModifiedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Namespace", "Locale", "ProfessionId");
+
+                    b.HasIndex("DownloadedUtc");
+
+                    b.ToTable("BattleNetProfessions");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetProfessionIndex", b =>
+                {
+                    b.Property<string>("Namespace")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Locale")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("DownloadedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastModifiedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.PrimitiveCollection<string>("ProfessionIds")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Namespace", "Locale");
+
+                    b.HasIndex("DownloadedUtc");
+
+                    b.ToTable("BattleNetProfessionIndexes");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetRecipe", b =>
+                {
+                    b.Property<string>("Namespace")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Locale")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RecipeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("DownloadedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastModifiedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Namespace", "Locale", "RecipeId");
+
+                    b.HasIndex("DownloadedUtc");
+
+                    b.ToTable("BattleNetRecipes");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetRecipeItem", b =>
+                {
+                    b.Property<string>("Namespace")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Locale")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RecipeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal?>("MaximumQuantity")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("MinimumQuantity")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Namespace", "Locale", "RecipeId", "Position");
+
+                    b.HasIndex("Namespace", "Locale", "ItemId");
+
+                    b.ToTable("BattleNetRecipeItems");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetSkillTier", b =>
+                {
+                    b.Property<string>("Namespace")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Locale")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ProfessionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SkillTierId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("DownloadedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastModifiedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Namespace", "Locale", "ProfessionId", "SkillTierId");
+
+                    b.HasIndex("DownloadedUtc");
+
+                    b.ToTable("BattleNetSkillTiers");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetSkillTierRecipe", b =>
+                {
+                    b.Property<string>("Namespace")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Locale")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ProfessionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SkillTierId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("RecipeId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Namespace", "Locale", "ProfessionId", "SkillTierId", "RecipeId");
+
+                    b.HasIndex("Namespace", "Locale", "RecipeId");
+
+                    b.ToTable("BattleNetSkillTierRecipes");
                 });
 
             modelBuilder.Entity("Core.Data.Entities.BattleNetUser", b =>
@@ -473,11 +692,38 @@ namespace Core.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Core.Data.Entities.BattleNetDiscoveredSkillTier", b =>
+                {
+                    b.HasOne("Core.Data.Entities.BattleNetProfession", null)
+                        .WithMany("SkillTiers")
+                        .HasForeignKey("Namespace", "Locale", "ProfessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Core.Data.Entities.BattleNetItemSubclass", b =>
                 {
                     b.HasOne("Core.Data.Entities.BattleNetItemClass", null)
                         .WithMany("Subclasses")
                         .HasForeignKey("Namespace", "Locale", "ClassId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetRecipeItem", b =>
+                {
+                    b.HasOne("Core.Data.Entities.BattleNetRecipe", null)
+                        .WithMany("Items")
+                        .HasForeignKey("Namespace", "Locale", "RecipeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetSkillTierRecipe", b =>
+                {
+                    b.HasOne("Core.Data.Entities.BattleNetSkillTier", null)
+                        .WithMany("Recipes")
+                        .HasForeignKey("Namespace", "Locale", "ProfessionId", "SkillTierId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -540,6 +786,21 @@ namespace Core.Data.Migrations
             modelBuilder.Entity("Core.Data.Entities.BattleNetItemClass", b =>
                 {
                     b.Navigation("Subclasses");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetProfession", b =>
+                {
+                    b.Navigation("SkillTiers");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetRecipe", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.BattleNetSkillTier", b =>
+                {
+                    b.Navigation("Recipes");
                 });
 
             modelBuilder.Entity("Core.Data.Entities.CommoditySnapshot", b =>

@@ -28,6 +28,7 @@ public sealed partial class ImporterAuctionTests
         await db.SaveChangesAsync();
 
         _ = app.Services;
+        await WaitForAuditAsync(db, Finished, 1);
         await AssertRemainingRowsAsync(db, 4, 5, 6);
         await WaitForCleanupTimerAsync(app.Clock);
         app.Clock.Advance(TimeSpan.FromHours(1) - TimeSpan.FromSeconds(1));
@@ -40,7 +41,7 @@ public sealed partial class ImporterAuctionTests
         app.Clock.Advance(TimeSpan.FromHours(1));
         await WaitForCleanupTimerAsync(app.Clock);
         await AssertRemainingRowsAsync(db, 6);
-        Assert.Empty(provider.Paths);
+        Assert.Equal([Token], provider.Paths);
     }
 
     [Fact]
@@ -259,7 +260,7 @@ public sealed partial class ImporterAuctionTests
             StartedUtc = timestamp.UtcDateTime,
             Houses = [new AuctionHouseImport { HouseName = "Auction House", HouseId = id, Region = "eu", Ruleset = id, CycleId = 0 }]
         });
-        db.AuditEvents.Add(new AuditEvent { TimestampUtc = timestamp, Origin = "Importer", Message = id.ToString() });
+        db.AuditEvents.Add(new AuditEvent { TimestampUtc = timestamp, Origin = "Test", Message = id.ToString() });
     }
 
     private static async Task AssertRemainingRowsAsync(AppDbContext db, params int[] expected)
@@ -277,6 +278,7 @@ public sealed partial class ImporterAuctionTests
         Assert.Equal(expected.Select(id => (long)id), await db.BattleNetMedia.OrderBy(media => media.MediaId).Select(media => media.MediaId).ToArrayAsync());
         Assert.Equal(expected.Length, await db.AuctionImportCycles.CountAsync());
         Assert.Equal(expected, await db.AuctionHouseImports.OrderBy(house => house.HouseId).Select(house => house.HouseId).ToArrayAsync());
-        Assert.Equal(expected.Select(id => id.ToString()), await db.AuditEvents.OrderBy(entry => entry.Id).Select(entry => entry.Message).ToArrayAsync());
+        Assert.Equal(expected.Select(id => id.ToString()), await db.AuditEvents.Where(entry => entry.Origin == "Test")
+            .OrderBy(entry => entry.Id).Select(entry => entry.Message).ToArrayAsync());
     }
 }

@@ -9,7 +9,7 @@ public sealed class DownloadedDataCleanup(
     TimeProvider clock,
     ILogger<DownloadedDataCleanup> logger) : BackgroundService
 {
-    private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan Interval = DownloadedDataRetention.CleanupInterval;
     private DateTimeOffset _firstScheduledRun;
 
     public override async Task StartAsync(CancellationToken cancellationToken)
@@ -44,7 +44,7 @@ public sealed class DownloadedDataCleanup(
 
     private async Task PurgeAsync(DateTimeOffset nextRun, CancellationToken cancellationToken)
     {
-        var cutoff = nextRun.AddDays(-30);
+        var cutoff = nextRun - DownloadedDataRetention.Lifetime;
         var cutoffUtc = cutoff.UtcDateTime;
         await using var db = await contexts.CreateDbContextAsync(cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -56,6 +56,14 @@ public sealed class DownloadedDataCleanup(
         await db.BattleNetItems.Where(item => item.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
         await db.BattleNetItemClasses.Where(c => c.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
         await db.BattleNetMedia.Where(media => media.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
+        await db.BattleNetProfessionIndexes.Where(index => index.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
+        await db.BattleNetProfessions.Where(profession => profession.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
+        await db.BattleNetSkillTiers.Where(tier => tier.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
+        await db.BattleNetRecipes.Where(recipe => recipe.DownloadedUtc <= cutoffUtc
+            || !db.BattleNetSkillTierRecipes.Any(membership => membership.Namespace == recipe.Namespace
+                && membership.Locale == recipe.Locale && membership.RecipeId == recipe.RecipeId))
+            .ExecuteDeleteAsync(cancellationToken);
+        await db.BattleNetCraftingRetries.Where(retry => retry.AttemptedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
         await db.AuctionImportCycles.Where(cycle => cycle.StartedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
         // SQLite stores these DateTimeOffset values as UTC text. EF cannot translate their range comparisons.
         await db.Database.ExecuteSqlInterpolatedAsync(
