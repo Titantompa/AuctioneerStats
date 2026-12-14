@@ -5,14 +5,6 @@ namespace Importer;
 
 public sealed partial class BattleNetAuctionWorker
 {
-    private static BattleNetDiscoveredSkillTier[] SelectedTiers(BattleNetProfession profession)
-    {
-        var forever = profession.SkillTiers.Where(tier => tier.Name.StartsWith("Forever ", StringComparison.Ordinal)).ToArray();
-        return forever.Length > 0
-            ? forever
-            : profession.SkillTiers.Where(tier => tier.Name.StartsWith("Classic ", StringComparison.Ordinal)).ToArray();
-    }
-
     private static BattleNetProfessionIndex ReadProfessionIndex(JsonElement body) => new()
     {
         ProfessionIds = Entries(body, "professions").Select(entry => CraftingId(entry)).Distinct().ToArray()

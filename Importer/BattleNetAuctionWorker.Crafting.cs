@@ -43,14 +43,14 @@ public sealed partial class BattleNetAuctionWorker
 
             await RefreshCraftingResourceAsync(client, ProfessionResource(professionId),
                 (BattleNetProfession row) => row.ProfessionId == professionId,
-                body => ReadProfession(body, professionId), token, refreshDiscovery, ReconcileSelectedTiersAsync);
+                body => ReadProfession(body, professionId), token, refreshDiscovery, ReconcileSkillTiersAsync);
 
             var profession = await CraftingScope<BattleNetProfession>(db).Include(row => row.SkillTiers)
                 .SingleOrDefaultAsync(row => row.ProfessionId == professionId, token);
             if (profession is null)
                 continue;
 
-            foreach (var tier in SelectedTiers(profession))
+            foreach (var tier in profession.SkillTiers)
             {
                 if (!CanRequest)
                     return;
@@ -282,17 +282,16 @@ public sealed partial class BattleNetAuctionWorker
         await PruneOrphanedRecipesAsync(db, token);
     }
 
-    private static async Task ReconcileSelectedTiersAsync(AppDbContext db, BattleNetProfession profession, CancellationToken token)
+    private static async Task ReconcileSkillTiersAsync(AppDbContext db, BattleNetProfession profession, CancellationToken token)
     {
-        var selected = SelectedTiers(profession);
-        var ids = selected.Select(tier => tier.SkillTierId).ToArray();
+        var ids = profession.SkillTiers.Select(tier => tier.SkillTierId).ToArray();
         await CraftingScope<BattleNetSkillTier>(db)
             .Where(row => row.ProfessionId == profession.ProfessionId && !ids.Contains(row.SkillTierId))
             .ExecuteDeleteAsync(token);
 
         var prefix = ProfessionResource(profession.ProfessionId) + "/skill-tier/";
-        var selectedResources = ids.Select(id => TierResource(profession.ProfessionId, id)).ToArray();
-        await CraftingRetryScope(db).Where(row => row.Resource.StartsWith(prefix) && !selectedResources.Contains(row.Resource))
+        var listedResources = ids.Select(id => TierResource(profession.ProfessionId, id)).ToArray();
+        await CraftingRetryScope(db).Where(row => row.Resource.StartsWith(prefix) && !listedResources.Contains(row.Resource))
             .ExecuteDeleteAsync(token);
         await PruneOrphanedRecipesAsync(db, token);
     }

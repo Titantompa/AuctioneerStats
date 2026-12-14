@@ -13,6 +13,10 @@
         <dd>@_counts.TrackedItems.ToString("N0")</dd>
     </div>
     <div class="card stat-card">
+        <dt>Tracked Recipes</dt>
+        <dd>@_counts.TrackedRecipes.ToString("N0")</dd>
+    </div>
+    <div class="card stat-card">
         <dt>Imported Snapshots</dt>
         <dd>@_counts.ImportedSnapshots.ToString("N0")</dd>
     </div>
@@ -42,7 +46,7 @@ else
     [CascadingParameter]
     private HttpContext? RequestContext { get; set; }
 
-    private DashboardCounts _counts = new(0, 0, 0);
+    private DashboardCounts _counts = new(0, 0, 0, 0);
 
     protected override async Task OnInitializedAsync()
     {
@@ -50,10 +54,11 @@ else
         await using var context = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         _counts = await context.Database.SqlQuery<DashboardCounts>($"""
             SELECT (SELECT COUNT(DISTINCT ItemId) FROM CommodityObservations) AS TrackedItems,
+                   (SELECT COUNT(DISTINCT RecipeId) FROM BattleNetRecipes) AS TrackedRecipes,
                    (SELECT COUNT(*) FROM CommoditySnapshots) AS ImportedSnapshots,
                    (SELECT COUNT(*) FROM BattleNetUser) AS Users
             """).SingleAsync(cancellationToken);
     }
 
-    private sealed record DashboardCounts(long TrackedItems, long ImportedSnapshots, long Users);
+    private sealed record DashboardCounts(long TrackedItems, long TrackedRecipes, long ImportedSnapshots, long Users);
 }

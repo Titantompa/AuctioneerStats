@@ -15,7 +15,7 @@ public sealed partial class ImporterAuctionTests
     private static readonly DateTimeOffset CraftingValidator = new(2025, 11, 1, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task DiscoversPreferredTiersAndSavesCompleteRecipesWithoutMarketData()
+    public async Task ImportsAllListedTiersAndSavesCompleteRecipesWithoutMarketData()
     {
         await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
         await using var db = database.CreateDbContext();
@@ -27,11 +27,13 @@ public sealed partial class ImporterAuctionTests
             return path switch
             {
                 CraftingIndex => ProfessionIndex(1, 2, 3, 4),
-                "/data/wow/profession/1" => Profession(1, (11, "Classic Smithing"), (12, "Forever Smithing"), (13, "Retail")),
-                "/data/wow/profession/2" => Profession(2, (21, "Classic Mining")),
+                "/data/wow/profession/1" => Profession(1, (11, "Classic Smithing"), (12, "Forever Smithing"), (13, "Smithing")),
+                "/data/wow/profession/2" => Profession(2, (21, "Mining")),
                 "/data/wow/profession/3" => Profession(3, (31, "Forever Tailoring")),
-                "/data/wow/profession/4" => Profession(4, (41, "Retail")),
+                "/data/wow/profession/4" => Profession(4),
+                "/data/wow/profession/1/skill-tier/11" => Tier(11, [100]),
                 "/data/wow/profession/1/skill-tier/12" => Tier(12, [100, 101, 102], [100, 103]),
+                "/data/wow/profession/1/skill-tier/13" => Tier(13, [107]),
                 "/data/wow/profession/2/skill-tier/21" => Tier(21, [100, 104]),
                 "/data/wow/profession/3/skill-tier/31" => Tier(31, []),
                 "/data/wow/recipe/100" => Json("""
@@ -45,6 +47,7 @@ public sealed partial class ImporterAuctionTests
                 "/data/wow/recipe/102" => Json("""{"id":102,"name":"No reagents field","crafted_item":{"id":9},"crafted_quantity":{"value":1}}"""),
                 "/data/wow/recipe/103" => Json("""{"id":103,"name":"Missing output","reagents":[],"crafted_quantity":{"value":1}}"""),
                 "/data/wow/recipe/104" => Json("""{"id":104,"name":"Missing reagent quantity","reagents":[{"reagent":{"id":7}}],"crafted_item":{"id":9},"crafted_quantity":{"value":1}}"""),
+                "/data/wow/recipe/107" => Recipe(107),
                 _ => throw new InvalidOperationException(path)
             };
         });
@@ -52,20 +55,21 @@ public sealed partial class ImporterAuctionTests
         _ = app.Services;
         await WaitForAuditAsync(db, Finished, 1);
 
-        Assert.Equal([CraftingIndex, "/data/wow/profession/1", "/data/wow/profession/1/skill-tier/12",
+        Assert.Equal([CraftingIndex, "/data/wow/profession/1", "/data/wow/profession/1/skill-tier/11",
+            "/data/wow/profession/1/skill-tier/12", "/data/wow/profession/1/skill-tier/13",
             "/data/wow/profession/2", "/data/wow/profession/2/skill-tier/21", "/data/wow/profession/3",
-            "/data/wow/profession/3/skill-tier/31", "/data/wow/profession/4"], requests.Take(8));
-        Assert.Equal(Enumerable.Range(100, 5).Select(id => $"/data/wow/recipe/{id}"), requests.Skip(8).Order());
+            "/data/wow/profession/3/skill-tier/31", "/data/wow/profession/4"], requests.Take(10));
+        Assert.Equal(new[] { 100, 101, 102, 103, 104, 107 }.Select(id => $"/data/wow/recipe/{id}"), requests.Skip(10).Order());
         var index = await db.BattleNetProfessionIndexes.SingleAsync();
         Assert.Equal([1, 2, 3, 4], index.ProfessionIds);
         var tierIds = await db.BattleNetSkillTiers.OrderBy(tier => tier.SkillTierId).Select(tier => tier.SkillTierId).ToArrayAsync();
-        Assert.Equal([12, 21, 31], tierIds);
-        Assert.Equal(2, await db.BattleNetSkillTierRecipes.CountAsync(row => row.RecipeId == 100));
-        Assert.Equal(6, await db.BattleNetSkillTierRecipes.CountAsync());
+        Assert.Equal([11, 12, 13, 21, 31], tierIds);
+        Assert.Equal(3, await db.BattleNetSkillTierRecipes.CountAsync(row => row.RecipeId == 100));
+        Assert.Equal(8, await db.BattleNetSkillTierRecipes.CountAsync());
         Assert.Empty(await db.CommodityObservations.ToListAsync());
         Assert.Empty(await db.BattleNetItems.ToListAsync());
         var recipes = await db.BattleNetRecipes.Include(recipe => recipe.Items).OrderBy(recipe => recipe.RecipeId).ToArrayAsync();
-        Assert.Equal([100, 101], recipes.Select(recipe => recipe.RecipeId));
+        Assert.Equal([100, 101, 107], recipes.Select(recipe => recipe.RecipeId));
         Assert.All(recipes, recipe =>
         {
             Assert.Equal(("static-forever-eu", "en_GB"), (recipe.Namespace, recipe.Locale));
@@ -78,6 +82,10 @@ public sealed partial class ImporterAuctionTests
         Assert.All(recipes[1].Items, row => Assert.Equal(2m, row.Quantity));
         Assert.Contains(recipes[1].Items, row => row.Kind == BattleNetRecipeItemKind.AllianceOutput && row.ItemId == 9);
         Assert.Contains(recipes[1].Items, row => row.Kind == BattleNetRecipeItemKind.HordeOutput && row.ItemId == 10);
+
+        using var client = app.CreateHttpsClient();
+        await app.SeedSessionAsync(client);
+        Assert.Matches(@"<dt>Tracked Recipes</dt>\s*<dd>3</dd>", await client.GetStringAsync("/"));
     }
 
     [Fact]
@@ -173,8 +181,8 @@ public sealed partial class ImporterAuctionTests
             {
                 CraftingIndex => ProfessionIndex(1),
                 "/data/wow/profession/1" => phase < 3
-                    ? Profession(1, (11, "Forever Blacksmithing"), (12, "Forever Mining"))
-                    : Profession(1, (11, "Forever Blacksmithing"), (12, "Classic Mining")),
+                    ? Profession(1, (11, "Blacksmithing"), (12, "Mining"))
+                    : Profession(1, (11, "Blacksmithing")),
                 "/data/wow/profession/1/skill-tier/11" => phase == 0 ? Tier(11, [100, 101, 102, 103, 104, 105]) : Tier(11, [101, 102, 103, 105, 106]),
                 "/data/wow/profession/1/skill-tier/12" => phase == 0 ? Tier(12, [100]) : Json("""{"id":12,"name":"Malformed"}"""),
                 "/data/wow/recipe/101" when phase == 1 => new HttpResponseMessage(HttpStatusCode.NotFound),

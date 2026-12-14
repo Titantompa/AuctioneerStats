@@ -11,8 +11,8 @@ Complete the milestones in order. Review each milestone's open decisions before 
 | Milestone | Deliverable |
 | --- | --- |
 | [5.1 Battle.net profession and recipe import](STEP5-1.md) | Import professions, skill tiers, and recipes with their ingredients and outputs. |
-| [5.2 Crafting conversion explorer](STEP5-2.md) | Browse the profession, skill tier, and recipe tree at `/crafting`. |
-| [5.3 Recipe statistics page](STEP5-3.md) | Calculate and cache recipe profit from cached item statistics. |
+| [5.2 Crafting conversion explorer](STEP5-2.md) | Browse the recipe tree at `/crafting` and load 7-day cost, reward, and profit estimates when a skill tier is opened. |
+| [5.3 Recipe statistics page](STEP5-3.md) | Show hourly recipe analysis and cache recipe profit calculations. |
 | [5.4 Recipes in the screener](STEP5-4.md) | Add a recipe results table to the existing commodity screener. |
 | [5.5 Recipe links on item pages](STEP5-5.md) | Navigate from commodities to the recipes that produce or use them. |
 

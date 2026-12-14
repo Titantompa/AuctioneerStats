@@ -88,6 +88,7 @@ public sealed class StartupHttpTests : IDisposable
 
         var savedSnapshotCount = hasSavedAuction ? 1 : 0;
         Assert.Matches($@"<dt>Tracked Items</dt>\s*<dd>{savedSnapshotCount}</dd>", dashboard);
+        Assert.Matches(@"<dt>Tracked Recipes</dt>\s*<dd>0</dd>", dashboard);
         Assert.Matches($@"<dt>Imported Snapshots</dt>\s*<dd>{savedSnapshotCount}</dd>", dashboard);
         Assert.Matches(@"<dt>Users</dt>\s*<dd>2</dd>", dashboard);
         Assert.DoesNotContain("href=\"/upload\"", dashboard);
