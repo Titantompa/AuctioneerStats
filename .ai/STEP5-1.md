@@ -4,4 +4,6 @@ Extend the Battle.net importer to download professions, skill tiers, and all rec
 
 Catalog import covers recipes independently of whether the selected auction house has observations for their ingredients or outputs.
 
+Track UTC download times for the catalog and purge expired data after 30 days through the existing cleanup job. When [Step 5.3](STEP5-3.md#recipe-profit-cache) adds the profit cache, invalidate the affected recipe's entries as part of committing a recipe update or removing an expired recipe.
+
 During review, confirm the Forever endpoints and available fields, then specify the schema and refresh behavior.
