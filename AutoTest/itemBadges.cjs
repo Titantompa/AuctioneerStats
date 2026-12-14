@@ -17,16 +17,20 @@ async function run() {
         await page.goto(new URL('/?q=dust&region=eu&houseId=123', url).href);
         const failed = await readEmptyIcon(page, 1, true);
         assert.deepEqual(failed.dimensions, [24, 24]);
-        assert.equal(failed.borderColor, 'rgb(251, 113, 133)');
-        assert.equal(failed.nameColor, failed.borderColor);
+        assert.equal(failed.nameColor, 'rgb(251, 113, 133)');
+        assert.notEqual(failed.borderColor, failed.nameColor);
 
         await page.goto(new URL('/?q=dust&region=eu&houseId=113', url).href);
         const missing = await readEmptyIcon(page, 2, false);
         assert.deepEqual(missing.dimensions, failed.dimensions);
-        assert.equal(missing.borderColor, 'rgb(203, 213, 225)');
+        assert.equal(missing.nameColor, 'rgb(203, 213, 225)');
+        assert.notEqual(missing.borderColor, missing.nameColor);
+        assert.notEqual(missing.borderColor, failed.borderColor);
 
         await page.goto(new URL('/item/1?region=eu&houseId=123', url).href);
-        assert.deepEqual((await readEmptyIcon(page, 1, true)).dimensions, [44, 44]);
+        const detail = await readEmptyIcon(page, 1, true);
+        assert.deepEqual(detail.dimensions, [44, 44]);
+        assert.equal(detail.borderColor, failed.borderColor);
     } finally {
         await browser.close();
     }

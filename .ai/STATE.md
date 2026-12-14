@@ -63,7 +63,7 @@
 ## 5. UI Pages & Routes
 
 - `Components/Shared/WowMoney.razor` renders signed `long Copper` amounts in colored gold, silver, and copper spans with inherited tabular figures.
-- `Components/Shared/WowItemBadge.razor` accepts `ItemId`, `Name`, `Quality`, `IconUrl`, `Size`, and `Href`. It displays a quality-colored name and icon border. `wwwroot/js/itemBadge.js` hides failed images, leaving the same square as an unavailable icon.
+- `Components/Shared/WowItemBadge.razor` accepts `ItemId`, `Name`, `Quality`, `IconUrl`, `Size`, and `Href`. It displays a quality-colored name and an icon border based on the shared form-field border with a subtle quality tint. `wwwroot/js/itemBadge.js` hides failed images, leaving the same square as an unavailable icon.
 - `/sign-in` renders the privacy policy alongside the sign-in link and shows a retry message if Battle.net verification is unavailable. `/sign-in/battle-net` and `/oauth2redirect` handle OAuth.
 - `/` (`Home.razor`, Static SSR) shows distinct item IDs from retained commodity observations across all auction houses, retained snapshots including empty downloads, and registered Battle.net accounts. With zero snapshots it shows a message about the first Battle.net import.
 - With snapshots, `/` renders Interactive Server `ItemScreener` with Alliance preferred, optional `q`, `region`, and `houseId` query parameters, 300 ms name search delay, spread and supply sorting, and small linked item badges with class and subclass labels. Blank searches skip lookup and analytics.
