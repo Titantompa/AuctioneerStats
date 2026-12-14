@@ -43,7 +43,8 @@ public sealed partial class BattleNetAuctionWorker
     {
         CheckCraftingId(body, recipeId);
         var recipe = new BattleNetRecipe { RecipeId = recipeId, Name = Text(body, "name") };
-        if (!body.TryGetProperty("reagents", out var reagents) || reagents.ValueKind != JsonValueKind.Array)
+        if (!body.TryGetProperty("reagents", out var reagents) || reagents.ValueKind != JsonValueKind.Array
+            || reagents.GetArrayLength() == 0)
             return null;
 
         foreach (var reagent in reagents.EnumerateArray())
@@ -80,7 +81,7 @@ public sealed partial class BattleNetAuctionWorker
             return false;
 
         var row = new BattleNetRecipeItem { ItemId = itemId, Position = recipe.Items.Count, Kind = kind };
-        if (quantity.ValueKind == JsonValueKind.Number && quantity.TryGetDecimal(out var fixedQuantity) && fixedQuantity >= 0)
+        if (quantity.ValueKind == JsonValueKind.Number && quantity.TryGetDecimal(out var fixedQuantity))
         {
             row.Quantity = fixedQuantity;
         }
@@ -91,8 +92,9 @@ public sealed partial class BattleNetAuctionWorker
             row.MaximumQuantity = ReadQuantity(quantity, "maximum");
         }
 
-        if (row.Quantity is null && (row.MinimumQuantity is null || row.MaximumQuantity is null
-            || row.MinimumQuantity > row.MaximumQuantity))
+        if (row.Quantity is <= 0 || row.MinimumQuantity is <= 0 || row.MaximumQuantity is <= 0
+            || (row.Quantity is null && (row.MinimumQuantity is null || row.MaximumQuantity is null
+                || row.MinimumQuantity > row.MaximumQuantity)))
             return false;
 
         recipe.Items.Add(row);
@@ -101,7 +103,7 @@ public sealed partial class BattleNetAuctionWorker
 
     private static decimal? ReadQuantity(JsonElement source, string field) =>
         source.TryGetProperty(field, out var value) && value.ValueKind == JsonValueKind.Number
-        && value.TryGetDecimal(out var amount) && amount >= 0 ? amount : null;
+        && value.TryGetDecimal(out var amount) ? amount : null;
 
     private static int CraftingId(JsonElement body)
     {

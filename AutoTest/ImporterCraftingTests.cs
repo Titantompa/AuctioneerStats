@@ -32,7 +32,7 @@ public sealed partial class ImporterAuctionTests
                 "/data/wow/profession/3" => Profession(3, (31, "Forever Tailoring")),
                 "/data/wow/profession/4" => Profession(4),
                 "/data/wow/profession/1/skill-tier/11" => Tier(11, [100]),
-                "/data/wow/profession/1/skill-tier/12" => Tier(12, [100, 101, 102], [100, 103]),
+                "/data/wow/profession/1/skill-tier/12" => Tier(12, [100, 101, 102], [100, 103, 105, 106, 108, 109]),
                 "/data/wow/profession/1/skill-tier/13" => Tier(13, [107]),
                 "/data/wow/profession/2/skill-tier/21" => Tier(21, [100, 104]),
                 "/data/wow/profession/3/skill-tier/31" => Tier(31, []),
@@ -41,13 +41,17 @@ public sealed partial class ImporterAuctionTests
                     "crafted_item":{"id":8},"crafted_quantity":{"minimum":1.0,"maximum":3.0}}
                     """),
                 "/data/wow/recipe/101" => Json("""
-                    {"id":101,"name":"Faction recipe","reagents":[],"alliance_crafted_item":{"id":9},
+                    {"id":101,"name":"Faction recipe","reagents":[{"reagent":{"id":7},"quantity":2}],"alliance_crafted_item":{"id":9},
                     "horde_crafted_item":{"id":10},"crafted_quantity":{"value":2}}
                     """),
                 "/data/wow/recipe/102" => Json("""{"id":102,"name":"No reagents field","crafted_item":{"id":9},"crafted_quantity":{"value":1}}"""),
-                "/data/wow/recipe/103" => Json("""{"id":103,"name":"Missing output","reagents":[],"crafted_quantity":{"value":1}}"""),
+                "/data/wow/recipe/103" => Json("""{"id":103,"name":"Missing output","reagents":[{"reagent":{"id":7},"quantity":1}],"crafted_quantity":{"value":1}}"""),
                 "/data/wow/recipe/104" => Json("""{"id":104,"name":"Missing reagent quantity","reagents":[{"reagent":{"id":7}}],"crafted_item":{"id":9},"crafted_quantity":{"value":1}}"""),
+                "/data/wow/recipe/105" => Json("""{"id":105,"name":"Zero reagent","reagents":[{"reagent":{"id":7},"quantity":0}],"crafted_item":{"id":9},"crafted_quantity":1}"""),
+                "/data/wow/recipe/106" => Json("""{"id":106,"name":"Zero output","reagents":[{"reagent":{"id":7},"quantity":1}],"crafted_item":{"id":9},"crafted_quantity":{"value":0,"minimum":1,"maximum":2}}"""),
                 "/data/wow/recipe/107" => Recipe(107),
+                "/data/wow/recipe/108" => Json("""{"id":108,"name":"Zero lower bound","reagents":[{"reagent":{"id":7},"quantity":1}],"horde_crafted_item":{"id":9},"crafted_quantity":{"minimum":0,"maximum":2}}"""),
+                "/data/wow/recipe/109" => Json("""{"id":109,"name":"Empty ingredient list","reagents":[],"crafted_item":{"id":9},"crafted_quantity":1}"""),
                 _ => throw new InvalidOperationException(path)
             };
         });
@@ -59,13 +63,13 @@ public sealed partial class ImporterAuctionTests
             "/data/wow/profession/1/skill-tier/12", "/data/wow/profession/1/skill-tier/13",
             "/data/wow/profession/2", "/data/wow/profession/2/skill-tier/21", "/data/wow/profession/3",
             "/data/wow/profession/3/skill-tier/31", "/data/wow/profession/4"], requests.Take(10));
-        Assert.Equal(new[] { 100, 101, 102, 103, 104, 107 }.Select(id => $"/data/wow/recipe/{id}"), requests.Skip(10).Order());
+        Assert.Equal(Enumerable.Range(100, 10).Select(id => $"/data/wow/recipe/{id}"), requests.Skip(10).Order());
         var index = await db.BattleNetProfessionIndexes.SingleAsync();
         Assert.Equal([1, 2, 3, 4], index.ProfessionIds);
         var tierIds = await db.BattleNetSkillTiers.OrderBy(tier => tier.SkillTierId).Select(tier => tier.SkillTierId).ToArrayAsync();
         Assert.Equal([11, 12, 13, 21, 31], tierIds);
         Assert.Equal(3, await db.BattleNetSkillTierRecipes.CountAsync(row => row.RecipeId == 100));
-        Assert.Equal(8, await db.BattleNetSkillTierRecipes.CountAsync());
+        Assert.Equal(12, await db.BattleNetSkillTierRecipes.CountAsync());
         Assert.Empty(await db.CommodityObservations.ToListAsync());
         Assert.Empty(await db.BattleNetItems.ToListAsync());
         var recipes = await db.BattleNetRecipes.Include(recipe => recipe.Items).OrderBy(recipe => recipe.RecipeId).ToArrayAsync();
@@ -109,7 +113,7 @@ public sealed partial class ImporterAuctionTests
                 "/data/wow/profession/1/skill-tier/11" => Tier(11, [100, 101, 102, 103, 104]),
                 "/data/wow/profession/1/skill-tier/12" => Tier(12, [100, 101, 102, 103, 104]),
                 "/data/wow/recipe/103" when phase == 0 => new HttpResponseMessage(HttpStatusCode.BadGateway),
-                "/data/wow/recipe/104" => Json("""{"id":104,"name":"Missing output quantity","reagents":[],"crafted_item":{"id":9}}"""),
+                "/data/wow/recipe/104" => Json("""{"id":104,"name":"Missing output quantity","reagents":[{"reagent":{"id":7},"quantity":1}],"crafted_item":{"id":9}}"""),
                 _ when path.StartsWith("/data/wow/recipe/", StringComparison.Ordinal) => Recipe(int.Parse(path.Split('/')[^1])),
                 _ => throw new InvalidOperationException(path)
             };
@@ -186,7 +190,7 @@ public sealed partial class ImporterAuctionTests
                 "/data/wow/profession/1/skill-tier/11" => phase == 0 ? Tier(11, [100, 101, 102, 103, 104, 105]) : Tier(11, [101, 102, 103, 105, 106]),
                 "/data/wow/profession/1/skill-tier/12" => phase == 0 ? Tier(12, [100]) : Json("""{"id":12,"name":"Malformed"}"""),
                 "/data/wow/recipe/101" when phase == 1 => new HttpResponseMessage(HttpStatusCode.NotFound),
-                "/data/wow/recipe/102" when phase > 0 => Json("""{"id":102,"name":"Now incomplete","reagents":[]}"""),
+                "/data/wow/recipe/102" when phase > 0 => Json("""{"id":102,"name":"Now has zero output","reagents":[{"reagent":{"id":7},"quantity":1}],"crafted_item":{"id":9},"crafted_quantity":0}"""),
                 "/data/wow/recipe/103" when phase == 1 => new HttpResponseMessage(HttpStatusCode.BadGateway),
                 "/data/wow/recipe/106" when phase == 1 => new HttpResponseMessage(HttpStatusCode.TooManyRequests)
                     { Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromHours(1)) } },
@@ -310,7 +314,11 @@ public sealed partial class ImporterAuctionTests
         {
             Namespace = "static-forever-eu", Locale = "en_GB", RecipeId = id,
             DownloadedUtc = downloaded, LastModifiedUtc = lastModified,
-            Items = [new() { ItemId = 9, Kind = BattleNetRecipeItemKind.Output, Quantity = 2m }]
+            Items =
+            [
+                new() { ItemId = 7, Kind = BattleNetRecipeItemKind.Ingredient, Quantity = 1m },
+                new() { Position = 1, ItemId = 9, Kind = BattleNetRecipeItemKind.Output, Quantity = 2m }
+            ]
         };
     }
 
@@ -384,5 +392,5 @@ public sealed partial class ImporterAuctionTests
         }));
 
     private static HttpResponseMessage Recipe(int id) =>
-        Json($$$"""{"id":{{{id}}},"name":"Recipe","reagents":[],"crafted_item":{"id":9},"crafted_quantity":{"value":2}}""");
+        Json($$$"""{"id":{{{id}}},"name":"Recipe","reagents":[{"reagent":{"id":7},"quantity":1}],"crafted_item":{"id":9},"crafted_quantity":{"value":2}}""");
 }

@@ -15,6 +15,7 @@ public sealed class StartupHttpTests : IDisposable
     private const string AuctionImportHistoryMigration = "20261211203148_AddAuctionImportHistory";
     private const string MediaReferencesMigration = "20261212062249_AddBattleNetMediaReferences";
     private const string SharedMediaMigration = "20261212063022_UseSharedBattleNetMedia";
+    private const string CraftingCatalogMigration = "20261214140952_AddBattleNetCraftingCatalog";
     private readonly DirectoryInfo _storage = Directory.CreateTempSubdirectory("wowahstats-tests-");
 
     private string DatabasePath => Path.Combine(_storage.FullName, "wowahstats.db");
@@ -25,10 +26,12 @@ public sealed class StartupHttpTests : IDisposable
     [InlineData(AuctionImportHistoryMigration)]
     [InlineData(MediaReferencesMigration)]
     [InlineData(SharedMediaMigration)]
+    [InlineData(CraftingCatalogMigration)]
     public async Task DashboardStartsWithCurrentSchemaInWalMode(string? startingMigration)
     {
         var savedUtc = DateTime.UtcNow;
         var hasSavedAuction = startingMigration is AuctionImportHistoryMigration or SharedMediaMigration;
+        var hasSavedRecipes = startingMigration == CraftingCatalogMigration;
         if (startingMigration is not null)
         {
             var connectionString = new SqliteConnectionStringBuilder
@@ -73,6 +76,33 @@ public sealed class StartupHttpTests : IDisposable
                     VALUES ('static-forever-eu', 'en_GB', 'item', 101, 'https://example.test/silverleaf.jpg', {savedUtc});
                     """);
             }
+
+            if (hasSavedRecipes)
+            {
+                await baselineContext.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO BattleNetRecipes (Namespace, Locale, RecipeId, Name, DownloadedUtc)
+                    VALUES ('static-forever-eu', 'en_GB', 100, 'Zero ingredient', {savedUtc}),
+                           ('static-forever-eu', 'en_GB', 101, 'Zero output range bound', {savedUtc}),
+                           ('static-forever-eu', 'en_GB', 102, 'No ingredients', {savedUtc}),
+                           ('static-forever-us', 'en_GB', 100, 'Valid recipe', {savedUtc});
+                    INSERT INTO BattleNetRecipeItems (Namespace, Locale, RecipeId, Position, ItemId, Kind, Quantity, MinimumQuantity, MaximumQuantity)
+                    VALUES ('static-forever-eu', 'en_GB', 100, 0, 7, 0, '0.0', NULL, NULL),
+                           ('static-forever-eu', 'en_GB', 100, 1, 8, 1, '1.0', NULL, NULL),
+                           ('static-forever-eu', 'en_GB', 101, 0, 7, 0, '1.0', NULL, NULL),
+                           ('static-forever-eu', 'en_GB', 101, 1, 9, 1, NULL, '0.0', '2.0'),
+                           ('static-forever-eu', 'en_GB', 102, 0, 9, 1, '1.0', NULL, NULL),
+                           ('static-forever-us', 'en_GB', 100, 0, 7, 0, '1.0', NULL, NULL),
+                           ('static-forever-us', 'en_GB', 100, 1, 8, 1, '1.0', NULL, NULL);
+                    INSERT INTO BattleNetSkillTiers (Namespace, Locale, ProfessionId, SkillTierId, Name, DownloadedUtc)
+                    VALUES ('static-forever-eu', 'en_GB', 1, 11, 'Smithing', {savedUtc}),
+                           ('static-forever-us', 'en_GB', 1, 11, 'Smithing', {savedUtc});
+                    INSERT INTO BattleNetSkillTierRecipes (Namespace, Locale, ProfessionId, SkillTierId, RecipeId)
+                    VALUES ('static-forever-eu', 'en_GB', 1, 11, 100),
+                           ('static-forever-eu', 'en_GB', 1, 11, 101),
+                           ('static-forever-eu', 'en_GB', 1, 11, 102),
+                           ('static-forever-us', 'en_GB', 1, 11, 100);
+                    """);
+            }
         }
 
         var keysInMemory = new InMemoryKeyRepository();
@@ -88,7 +118,7 @@ public sealed class StartupHttpTests : IDisposable
 
         var savedSnapshotCount = hasSavedAuction ? 1 : 0;
         Assert.Matches($@"<dt>Tracked Items</dt>\s*<dd>{savedSnapshotCount}</dd>", dashboard);
-        Assert.Matches(@"<dt>Tracked Recipes</dt>\s*<dd>0</dd>", dashboard);
+        Assert.Matches($@"<dt>Tracked Recipes</dt>\s*<dd>{(hasSavedRecipes ? 1 : 0)}</dd>", dashboard);
         Assert.Matches($@"<dt>Imported Snapshots</dt>\s*<dd>{savedSnapshotCount}</dd>", dashboard);
         Assert.Matches(@"<dt>Users</dt>\s*<dd>2</dd>", dashboard);
         Assert.DoesNotContain("href=\"/upload\"", dashboard);
@@ -116,7 +146,20 @@ public sealed class StartupHttpTests : IDisposable
             migration => Assert.Equal(SharedMediaMigration, migration),
             migration => Assert.EndsWith("_AddAuctionStatisticsCaches", migration),
             migration => Assert.EndsWith("_AddBattleNetItemClasses", migration),
-            migration => Assert.EndsWith("_AddBattleNetCraftingCatalog", migration));
+            migration => Assert.Equal(CraftingCatalogMigration, migration),
+            migration => Assert.EndsWith("_RemoveInvalidCraftingRecipes", migration));
+        if (hasSavedRecipes)
+        {
+            var recipe = await context.BattleNetRecipes.Include(row => row.Items).SingleAsync();
+            Assert.Equal(("static-forever-us", 100), (recipe.Namespace, recipe.RecipeId));
+            Assert.Equal(1m, Assert.Single(recipe.Items, row => row.Kind == BattleNetRecipeItemKind.Ingredient).Quantity);
+            Assert.Equal(1m, Assert.Single(recipe.Items, row => row.Kind == BattleNetRecipeItemKind.Output).Quantity);
+            Assert.Equal(2, await context.BattleNetRecipeItems.CountAsync());
+            var memberships = await context.BattleNetSkillTierRecipes.Where(row => row.Namespace == "static-forever-eu")
+                .OrderBy(row => row.RecipeId)
+                .Select(row => row.RecipeId).ToArrayAsync();
+            Assert.Equal([100, 101, 102], memberships);
+        }
         if (startingMigration == MediaReferencesMigration)
         {
             var media = await context.BattleNetMedia.SingleAsync();
