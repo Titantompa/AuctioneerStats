@@ -51,7 +51,12 @@ builder.Services.AddOptions<BattleNetImporterOptions>()
         var credentials = BattleNetAuthentication.ReadClientCredentials(configuration);
         options.ClientId = credentials?.ClientId;
         options.ClientSecret = credentials?.ClientSecret;
-    });
+        options.CommodityPollingInterval = configuration.GetValue(
+            "BattleNet:CommodityPollingInterval", options.CommodityPollingInterval);
+    })
+    .Validate(options => options.CommodityPollingInterval.TotalMilliseconds is >= 1 and <= uint.MaxValue - 1,
+        "BattleNet:CommodityPollingInterval must be between 1 and 4294967294 milliseconds.")
+    .ValidateOnStart();
 builder.Services.AddHttpClient(BattleNetAuctionWorker.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
     {

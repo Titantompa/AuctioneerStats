@@ -6,7 +6,7 @@
 - **Last Completed Step:** [Step 4](STEP4.md)
 - **Production Deployment:** Deployed after Step 1.5 as a Linux systemd service. Nginx runs on a separate host and proxies to port `5070`. The service uses private writable temporary directories (`PrivateTmp=true`).
 - **Solution / Project Name:** `WoWAHStats`
-- **Build & Run Status:** .NET 10 Release build and all eight dashboard tests pass after restoring the observation-based count. The preceding full Release run passed 116 tests with Edge enabled.
+- **Build & Run Status:** .NET 10 Release test run passed 118 tests with two browser tests skipped.
 
 ## 2. Configuration
 
@@ -16,6 +16,7 @@
 - `Storage:DataDirectory` uses `./data` relative to the app content root in development and `/var/lib/wowahstats` in production. Holds `wowahstats.db` and Data Protection keys in `keys/`.
 - `ClientID` and `ClientSecret` in the web app's .NET User Secrets select the OAuth registration shared by sign-in and the importer. A complete `BattleNet:ClientId` and `BattleNet:ClientSecret` pair takes precedence when configured.
 - `BattleNet:AllowedGuilds` matches character IDs from the regional WoW: Forever account profile to guild rosters. The default is EU ruleset `15`, guild `moonglade-tea-co`.
+- `BattleNet:CommodityPollingInterval` sets the commodity import cadence as a `TimeSpan` read at startup. It defaults to `00:30:00` and is validated against the timer's supported range.
 - `BattleNet:UserIdHashSecret` supplies the HMAC-SHA256 key for account IDs. Set a deployment-specific secret before the first deployed sign-in and keep it stable.
 - Kestrel defaults to `http://localhost:5070` in Development and `http://0.0.0.0:5070` in other environments. The development HTTP and HTTPS launch profiles each use port `5070`.
 - The OAuth registration uses the public HTTPS callback at `/oauth2redirect`. The app honors the scheme forwarded by a trusted proxy. The development callbacks are `http://localhost:5070/oauth2redirect` and `https://localhost:5070/oauth2redirect` for the respective profiles.
@@ -39,7 +40,7 @@
 - `IDbContextFactory<AppDbContext>` (singleton) creates SQLite contexts with foreign keys enabled.
 - `BattleNetOAuthHandler` exchanges the authorization code and verifies guild membership with `BattleNetApi`. `BattleNetAccounts` creates and deletes local accounts and synchronizes their verified domains on sign-in and session rechecks.
 - `BattleNetSessions` holds access tokens, expiry, and last successful verification time in memory. HTTP authentication and Blazor circuit guards share the 15-minute on-demand guild check. The circuit guard binds the authenticated session on the first connection and checks it on reconnect and inbound activity. Session revocation disconnects associated Blazor connections.
-- The web host registers `BattleNetAuctionWorker` from `Importer`. It reads distinct saved guild domains on startup and every 30 minutes, refreshes the regional auction-house indexes when due, and appends changed commodity snapshots. It creates or reuses the auction house in the snapshot transaction. It uses one application token in memory per active cycle and writes UTC audit events with origin `Importer`.
+- The web host registers `BattleNetAuctionWorker` from `Importer`. It reads distinct saved guild domains on startup and at the configured polling interval, refreshes the regional auction-house indexes when due, and appends changed commodity snapshots. HTTP 429 responses without `Retry-After` use a 30-minute backoff. The worker creates or reuses the auction house in the snapshot transaction, holds one application token in memory per active cycle, and writes UTC audit events with origin `Importer`.
 - After commodity commits, `BattleNetAuctionWorker` deduplicates new observation IDs by regional `static-forever-{region}` namespace with locale `en_GB`. Item and media searches use double-pipe OR filters in batches of up to 50 distinct IDs and set the page size to the batch size. The worker honors shared API backoff and logs warnings for omitted items. Icon downloads use saved or newly downloaded `media.id` values with `tags=item` and cache one row per media key. Saved references allow icon retries alongside metadata downloads. Legacy items without references are eligible for a metadata lookup when a new observation includes the item.
 - After regional catalog enrichment, the worker caches the Battle.net item class index and downloads missing subclass lists from class details. Subsequent enrichment retries incomplete lists. Hourly cleanup expires classes and their subclasses with the 30-day index retention period.
 - `AuctionImportHistory` reads structured cycles and their house attempts from SQLite.
@@ -84,7 +85,7 @@
 - `AutoTest/StartupHttpTests.cs` covers the dashboard, fresh and baseline database startup, in-place cache migration, cache persistence across restart, cache migration rollback, WAL, and unsupported databases.
 - `AutoTest/BattleNetAuthenticationTests.cs` covers sign-in, verified domain updates, proxy callback URLs, session expiry, account deletion, and circuit revocation using simulated Battle.net responses.
 - `AutoTest/BattleNetUserTests.cs` covers duplicate keys and deletion using the per-test migrated SQLite databases from `AutoTest/Utils/TestDbContextFactory.cs`.
-- `AutoTest/ImporterAuctionTests.cs` covers application credentials, index discovery and refresh, expiry and fallback, regional house selection, snapshot storage, HTTP validators, and request throttling.
+- `AutoTest/ImporterAuctionTests.cs` covers application credentials, polling cadence and interval validation, index discovery and refresh, expiry and fallback, regional house selection, snapshot storage, HTTP validators, and request throttling.
 - `AutoTest/ImporterAuctionCatalogTests.cs` covers commit ordering, candidate deduplication, parallel searches with saved references, exact OR filters, distinct media and item IDs, batch sizing and shared media reuse, media-type ID collisions, restart retries, throttling, and catalog expiry and observation preservation.
 - `AutoTest/ImporterCleanupTests.cs` covers startup and hourly cleanup, expiry boundaries, cascades, outage recovery, and a conditional response whose snapshot expires during the request.
 - `AutoTest/AuctionImportHistoryHttpTests.cs` covers access control, pagination, the 30-day window, and display of house metrics.

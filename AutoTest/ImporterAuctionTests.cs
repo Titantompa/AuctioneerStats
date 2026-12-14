@@ -15,6 +15,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using WoWAHStats.Services;
 
 namespace AutoTest;
@@ -28,9 +29,12 @@ public sealed partial class ImporterAuctionTests : IDisposable
     private const string Finished = "Discarded Battle.net token material locally.";
     private readonly DirectoryInfo _storage = Directory.CreateTempSubdirectory("wowahstats-importer-tests-");
 
-    [Fact]
-    public async Task DiscoversEachDomainAndImportsAtomicSnapshotsEveryThirtyMinutes()
+    [Theory]
+    [InlineData(null, 30)]
+    [InlineData("00:07:00", 7)]
+    public async Task DiscoversEachDomainAndImportsAtomicSnapshotsOnSchedule(string? configuredInterval, int intervalMinutes)
     {
+        var interval = TimeSpan.FromMinutes(intervalMinutes);
         await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
         await using var db = database.CreateDbContext();
         await AddUserAsync(db, "user-a", ("eu", 1), ("eu", 15), ("us", 15));
@@ -85,7 +89,10 @@ public sealed partial class ImporterAuctionTests : IDisposable
             return response;
         }
 
-        await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider);
+        await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider)
+        {
+            CommodityPollingInterval = configuredInterval
+        };
         _ = app.Services;
         var started = app.Clock.GetUtcNow().UtcDateTime;
         await WaitForAuditAsync(db, Finished, 1);
@@ -95,11 +102,11 @@ public sealed partial class ImporterAuctionTests : IDisposable
         (string, int)[] expectedHouses = [("eu", 110), ("eu", 123), ("eu", 124), ("us", 123)];
         Assert.Equal(expectedHouses, await ReadHouseKeysAsync());
 
-        app.Clock.Advance(TimeSpan.FromMinutes(30) - TimeSpan.FromSeconds(1));
+        app.Clock.Advance(interval - TimeSpan.FromSeconds(1));
         Assert.Single(provider.Paths, path => path == Token);
         app.Clock.Advance(TimeSpan.FromSeconds(1));
         await WaitForAuditAsync(db, Finished, 2);
-        app.Clock.Advance(TimeSpan.FromMinutes(30));
+        app.Clock.Advance(interval);
         await WaitForAuditAsync(db, Finished, 3);
 
         Assert.Equal(expectedHouses, await ReadHouseKeysAsync());
@@ -111,7 +118,7 @@ public sealed partial class ImporterAuctionTests : IDisposable
         var snapshots = await db.CommoditySnapshots.Include(snapshot => snapshot.Observations).ToListAsync();
         var euAlliance = snapshots.Where(snapshot => snapshot.Region == "eu" && snapshot.HouseId == 123)
             .OrderBy(snapshot => snapshot.DownloadedUtc).ToArray();
-        Assert.Equal([started, started.AddMinutes(30)], euAlliance.Select(snapshot => snapshot.DownloadedUtc));
+        Assert.Equal([started, started + interval], euAlliance.Select(snapshot => snapshot.DownloadedUtc));
         Assert.All(euAlliance, snapshot => Assert.Equal("Alliance RP PVP", snapshot.HouseName));
         Assert.Equal(DateTimeKind.Utc, euAlliance[0].DownloadedUtc.Kind);
         Assert.Equal(upstreamTime.UtcDateTime, euAlliance[0].UpstreamSnapshotUtc!.Value);
@@ -156,6 +163,24 @@ public sealed partial class ImporterAuctionTests : IDisposable
             var houses = await db.AuctionHouses.OrderBy(house => house.Region).ThenBy(house => house.HouseId).ToArrayAsync();
             return houses.Select(house => (house.Region, house.HouseId)).ToArray();
         }
+    }
+
+    [Theory]
+    [InlineData("00:00:00")]
+    [InlineData("-00:01:00")]
+    [InlineData("50.00:00:00")]
+    public async Task RejectsInvalidCommodityPollingIntervalsAtStartup(string configuredInterval)
+    {
+        await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
+        await using var db = database.CreateDbContext();
+        using var provider = new SimulatedBattleNet(_ => throw new InvalidOperationException("Unexpected API request"));
+        await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider)
+        {
+            CommodityPollingInterval = configuredInterval
+        };
+
+        var error = Assert.Throws<OptionsValidationException>(() => app.CreateHttpsClient());
+        Assert.Contains("BattleNet:CommodityPollingInterval", error.Message);
     }
 
     [Fact]
@@ -299,6 +324,7 @@ public sealed partial class ImporterAuctionTests : IDisposable
         : TestWebApp(dataDirectory, runImporter: true)
     {
         public ImportClock Clock { get; } = new();
+        public string? CommodityPollingInterval { get; init; }
         public int? MaxLevels { get; init; }
         public int? MaxPriceBands { get; init; }
         public ILoggerProvider? LoggerProvider { get; init; }
@@ -307,6 +333,8 @@ public sealed partial class ImporterAuctionTests : IDisposable
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             base.ConfigureWebHost(builder);
+            if (CommodityPollingInterval is { } interval)
+                builder.UseSetting("BattleNet:CommodityPollingInterval", interval);
             if (MaxLevels is { } limit)
                 builder.UseSetting("LiquidityDepth:MaxLevels", limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (MaxPriceBands is { } bands)

@@ -18,6 +18,7 @@ public sealed class BattleNetImporterOptions
 {
     public string? ClientId { get; set; }
     public string? ClientSecret { get; set; }
+    public TimeSpan CommodityPollingInterval { get; set; } = TimeSpan.FromMinutes(30);
 }
 
 public sealed partial class BattleNetAuctionWorker(
@@ -29,14 +30,14 @@ public sealed partial class BattleNetAuctionWorker(
 {
     public const string ClientName = "BattleNetImporter";
     private const string TokenEndpoint = "https://oauth.battle.net/token";
-    private static readonly TimeSpan Interval = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan Retention = TimeSpan.FromDays(30);
     private long _retryAfterUtcTicks;
     private bool CanRequest => clock.GetUtcNow().UtcTicks >= Interlocked.Read(ref _retryAfterUtcTicks);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(Interval, clock);
+        using var timer = new PeriodicTimer(options.Value.CommodityPollingInterval, clock);
         do
         {
             try
@@ -355,7 +356,7 @@ public sealed partial class BattleNetAuctionWorker(
         {
             var now = clock.GetUtcNow();
             var retryAfter = response.Headers.RetryAfter;
-            var until = (retryAfter?.Date ?? now.Add(retryAfter?.Delta ?? Interval)).UtcTicks;
+            var until = (retryAfter?.Date ?? now.Add(retryAfter?.Delta ?? DefaultRetryDelay)).UtcTicks;
             long previous;
             do
             {
