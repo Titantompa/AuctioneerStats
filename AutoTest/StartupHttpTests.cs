@@ -80,10 +80,15 @@ public sealed class StartupHttpTests : IDisposable
             if (hasSavedRecipes)
             {
                 await baselineContext.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO BattleNetItems (Namespace, Locale, ItemId, Name, ClassId, SubclassId, Quality, BaseItemLevel, DownloadedUtc)
+                    VALUES ('static-forever-us', 'en_GB', 7, 'Input', 7, 9, 'COMMON', 1, {savedUtc}),
+                           ('static-forever-us', 'en_GB', 8, 'Output', 7, 9, 'COMMON', 1, {savedUtc}),
+                           ('static-forever-eu', 'en_GB', 7, 'Input', 7, 9, 'COMMON', 1, {savedUtc});
                     INSERT INTO BattleNetRecipes (Namespace, Locale, RecipeId, Name, DownloadedUtc)
                     VALUES ('static-forever-eu', 'en_GB', 100, 'Zero ingredient', {savedUtc}),
                            ('static-forever-eu', 'en_GB', 101, 'Zero output range bound', {savedUtc}),
                            ('static-forever-eu', 'en_GB', 102, 'No ingredients', {savedUtc}),
+                           ('static-forever-eu', 'en_GB', 103, 'Unknown regional output', {savedUtc}),
                            ('static-forever-us', 'en_GB', 100, 'Valid recipe', {savedUtc});
                     INSERT INTO BattleNetRecipeItems (Namespace, Locale, RecipeId, Position, ItemId, Kind, Quantity, MinimumQuantity, MaximumQuantity)
                     VALUES ('static-forever-eu', 'en_GB', 100, 0, 7, 0, '0.0', NULL, NULL),
@@ -91,6 +96,8 @@ public sealed class StartupHttpTests : IDisposable
                            ('static-forever-eu', 'en_GB', 101, 0, 7, 0, '1.0', NULL, NULL),
                            ('static-forever-eu', 'en_GB', 101, 1, 9, 1, NULL, '0.0', '2.0'),
                            ('static-forever-eu', 'en_GB', 102, 0, 9, 1, '1.0', NULL, NULL),
+                           ('static-forever-eu', 'en_GB', 103, 0, 7, 0, '1.0', NULL, NULL),
+                           ('static-forever-eu', 'en_GB', 103, 1, 8, 1, '1.0', NULL, NULL),
                            ('static-forever-us', 'en_GB', 100, 0, 7, 0, '1.0', NULL, NULL),
                            ('static-forever-us', 'en_GB', 100, 1, 8, 1, '1.0', NULL, NULL);
                     INSERT INTO BattleNetSkillTiers (Namespace, Locale, ProfessionId, SkillTierId, Name, DownloadedUtc)
@@ -100,6 +107,7 @@ public sealed class StartupHttpTests : IDisposable
                     VALUES ('static-forever-eu', 'en_GB', 1, 11, 100),
                            ('static-forever-eu', 'en_GB', 1, 11, 101),
                            ('static-forever-eu', 'en_GB', 1, 11, 102),
+                           ('static-forever-eu', 'en_GB', 1, 11, 103),
                            ('static-forever-us', 'en_GB', 1, 11, 100);
                     """);
             }
@@ -147,7 +155,9 @@ public sealed class StartupHttpTests : IDisposable
             migration => Assert.EndsWith("_AddAuctionStatisticsCaches", migration),
             migration => Assert.EndsWith("_AddBattleNetItemClasses", migration),
             migration => Assert.Equal(CraftingCatalogMigration, migration),
-            migration => Assert.EndsWith("_RemoveInvalidCraftingRecipes", migration));
+            migration => Assert.EndsWith("_RemoveInvalidCraftingRecipes", migration),
+            migration => Assert.EndsWith("_AddMedianHourlyP5", migration),
+            migration => Assert.EndsWith("_RemoveRecipesWithUnknownItems", migration));
         if (hasSavedRecipes)
         {
             var recipe = await context.BattleNetRecipes.Include(row => row.Items).SingleAsync();
@@ -158,7 +168,7 @@ public sealed class StartupHttpTests : IDisposable
             var memberships = await context.BattleNetSkillTierRecipes.Where(row => row.Namespace == "static-forever-eu")
                 .OrderBy(row => row.RecipeId)
                 .Select(row => row.RecipeId).ToArrayAsync();
-            Assert.Equal([100, 101, 102], memberships);
+            Assert.Equal([100, 101, 102, 103], memberships);
         }
         if (startingMigration == MediaReferencesMigration)
         {

@@ -1,0 +1,25 @@
+.crafting-tree,
+.crafting-tree ul {
+    list-style: none;
+    padding-left: 1rem;
+}
+
+.crafting-tree {
+    padding-left: 0;
+}
+
+.crafting-tree li {
+    margin-block: .5rem;
+}
+
+.crafting-tree ::deep button[aria-expanded]::before {
+    content: "";
+    display: inline-block;
+    margin-inline-end: .5rem;
+    border-block: .28em solid transparent;
+    border-inline-start: .4em solid currentColor;
+}
+
+.crafting-tree ::deep button[aria-expanded="true"]::before {
+    transform: rotate(90deg);
+}

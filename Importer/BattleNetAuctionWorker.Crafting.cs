@@ -171,6 +171,18 @@ public sealed partial class BattleNetAuctionWorker
                 row.Namespace == CraftingNamespace && row.Locale == ItemLocale && row.RecipeId == id, token))
                 return false; // Cleanup may have removed the last membership during the request.
 
+            if (downloaded is BattleNetRecipe recipe)
+            {
+                var itemIds = recipe.Items.Select(item => item.ItemId).Distinct().ToArray();
+                var knownCount = await db.BattleNetItems.CountAsync(item => item.Namespace == recipe.Namespace
+                    && item.Locale == recipe.Locale && itemIds.Contains(item.ItemId), token);
+                if (knownCount != itemIds.Length)
+                {
+                    downloaded = null;
+                    retryAfter = _nextCraftingCheckUtc;
+                }
+            }
+
             if (replace)
                 await CraftingScope<T>(db).Where(identity).ExecuteDeleteAsync(token);
 

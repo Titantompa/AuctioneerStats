@@ -2,7 +2,7 @@
 
 ## Goal
 
-Browse the imported profession catalog by auction house and show **Cost → Reward → Profit** per craft, with the percentage increase or decrease from cost to net reward when all required items have prices. Calculate estimates when the user expands a skill tier. [Step 5 shared conventions](STEP5.md#shared-conventions)
+Browse fully priced recipes by auction house and show **Cost → Reward → Profit** per craft, with the percentage increase or decrease from cost to net reward. Calculate estimates when the user expands a skill tier. [Step 5 shared conventions](STEP5.md#shared-conventions)
 
 ## Deliverables
 
@@ -10,8 +10,8 @@ Browse the imported profession catalog by auction house and show **Cost → Rewa
 
 - Add **Crafting** to the main navigation and build the protected `/crafting` route. Use an Interactive Server component for the market selector and expandable branches. Reuse the item screener's `(Region, HouseId)` selection, house ordering, and `region` and `houseId` query parameters.
 - Show professions, imported skill tiers, and recipes as an expandable tree. Start with the branches collapsed. At each level, order siblings by name, then ID. Show each recipe once per tier membership. Expanding a recipe reveals its ingredients and outputs in catalog order, with the supplied fixed quantities or ranges.
-- Read the crafting catalog from the selected region's `static-forever-{region}` namespace and `en_GB` locale. Show recipes with a complete imported definition under Step 5.1, including at least one ingredient, when at least one ingredient or output has retained commodity observations in the selected house. Keep recipes with partial price coverage browsable and show **Price data incomplete** in place of their estimate. Show an empty state when the selected market has no matching recipes. [Recipe import rules](STEP5-1.md#profession-and-recipe-discovery)
-- Reuse `WowItemBadge` for ingredient and output names and icons when regional metadata exists. Fall back to `Item {id}` when it is missing. Link eligible items using the current region and house ID. [Step 4 item visibility](STEP4.md#item-visibility-and-reference-data)
+- Read the crafting catalog from the selected region's `static-forever-{region}` namespace and `en_GB` locale. Show complete imported definitions only when every ingredient and output has matching item metadata and eligible observations in the selected house. Render a recipe after its tier load confirms that every item has a representative price. Show an empty state when the selected market or expanded tier has no matching recipes. [Recipe import rules](STEP5-1.md#profession-and-recipe-discovery)
+- Reuse `WowItemBadge` for ingredient and output names and available icons. Link the items using the current region and house ID. [Step 4 item visibility](STEP4.md#item-visibility-and-reference-data)
 
 ### On-Demand Pricing
 
@@ -30,7 +30,7 @@ Browse the imported profession catalog by auction house and show **Cost → Rewa
 
 ## Acceptance Checks
 
-- With the authenticated integration test host and migrated SQLite, verify the navigation link, regional catalog and house isolation, recipe membership, quantity display, metadata fallbacks, and market-preserving links. Verify that a recipe with only partial coverage remains browsable and that a recipe with observations only in another house is omitted.
+- With the authenticated integration test host and migrated SQLite, verify the navigation link, regional catalog and house isolation, recipe membership, quantity display, and market-preserving links. Verify that recipes with missing metadata, partial price coverage, or observations only in another house are omitted.
 - Verify that visiting `/crafting` and expanding a profession leave the item analytics caches untouched. Open one tier and verify that analytics requests contain only its distinct recipe item IDs. Check that pricing a recipe shared by multiple tiers reuses the relevant item cache rows and that switching houses discards an outstanding result for the former house.
 - Verify the representative price with odd and even numbers of observed hours, including gaps and fractional hourly P5 values. Cover item-specific UTC bounds, first calculation and cache hits, an existing cache row without a median, and recalculation after an import or expiry invalidates the row. Verify that the screener still returns the same low, high, and spread.
 - With two units of an ingredient priced at 100 copper per unit and one output unit priced at 300 copper, verify cost 200, reward 285, profit 85, and a displayed change of `+42.5%`. With the same cost and an output unit priced at 180 copper, verify reward 171, profit −29, and a change of `−14.5%`. Cover break-even, multiple ingredient rows, ranged quantities, faction alternatives replacing a generic output, and missing input or output prices.

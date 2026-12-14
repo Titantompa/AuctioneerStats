@@ -18,7 +18,7 @@ Complete the milestones in order. Review each milestone's open decisions before 
 
 ## Shared Conventions
 
-- Import the full recipe catalog for the existing WoW: Forever region even when recipes have no auction data. Use retained commodity observations in the selected auction house to decide which recipes to surface. Data for any ingredient or output can make a recipe worth showing. Profit estimates require enough data to calculate them.
+- Import complete definitions for recipes whose ingredients and outputs all have Battle.net item metadata in the catalog namespace and locale. The Crafting explorer lists recipes only when every item can be priced from retained eligible commodity observations in the selected auction house.
 - Carry the selected region and auction house across links between the explorer, screener, recipe pages, and item pages. Apply the existing eligibility rules when linking to an item page. [Step 4 item visibility](STEP4.md#item-visibility-and-reference-data)
 - Apply the existing 30-day cleanup policy to the imported crafting catalog and derived recipe statistics. Cached profit calculations also depend on current recipe definitions and retained commodity observations. [Downloaded data cleanup](STEP1-6.md) · [Recipe profit cache](STEP5-3.md#recipe-profit-cache)
 - Follow the existing UTC, copper amount, and downloaded data conventions. Record implemented behavior in `STATE.md` after completing each milestone. [Project conventions](CONTEXT.md)

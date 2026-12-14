@@ -10,6 +10,14 @@ public sealed record HouseOption(string Region, int HouseId, string Name)
     public string Key => $"{Region}-{HouseId}";
     public string Label => $"{Name} ({Region.ToUpperInvariant()} · {HouseId})";
     public string ItemUrl(int itemId) => $"/item/{itemId}?region={Uri.EscapeDataString(Region)}&houseId={HouseId}";
+
+    public static string? SelectKey(HouseOption[] houses, string? region, int? houseId)
+    {
+        region = region?.ToLowerInvariant();
+        return houseId is null ? houses.FirstOrDefault()?.Key :
+            houses.FirstOrDefault(h => h.HouseId == houseId && (region == null || h.Region == region))?.Key
+            ?? $"{region}-{houseId}";
+    }
 }
 
 public sealed record ScreenerRow(ItemLookupMatch Item, ItemStats? Stats);

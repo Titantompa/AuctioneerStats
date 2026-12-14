@@ -43,6 +43,9 @@ public interface IArbitrageAnalyticsService
 
     Task<IReadOnlyList<ItemStats>> GetItemStatsAsync(string region, int houseId, IReadOnlyList<int> itemIds,
         CancellationToken cancellationToken);
+
+    Task<IReadOnlyDictionary<int, long>> GetRepresentativePricesAsync(string region, int houseId,
+        IReadOnlyCollection<int> itemIds, CancellationToken cancellationToken);
 }
 
 public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> contexts,
@@ -231,7 +234,7 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
             if (latest is null)
                 continue;
 
-            var bounds = ResolveLookback(latest.SnapshotUtc, TimeSpan.FromDays(7));
+            var bounds = SevenDayWindow(latest.SnapshotUtc);
             var screener = await ReadOrAddScreenerAsync(db, region, houseId, itemId, bounds, cancellationToken)
                 ?? throw new InvalidOperationException($"Missing screener statistics for item {itemId} in {region} house {houseId}.");
             results.Add(new ItemStats(itemId, latest.MinimumUnitPrice, latest.TotalListedUnits, screener));
@@ -241,6 +244,37 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         await transaction.CommitAsync(cancellationToken);
         return results;
     }
+
+    public async Task<IReadOnlyDictionary<int, long>> GetRepresentativePricesAsync(string region, int houseId,
+        IReadOnlyCollection<int> itemIds, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var prices = new Dictionary<int, long>();
+        if (itemIds.Count == 0)
+            return prices;
+
+        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        foreach (var itemId in itemIds.Distinct())
+        {
+            var latest = await EligibleSnapshots(db, region, houseId, itemId)
+                .MaxAsync(snapshot => (DateTime?)(snapshot.UpstreamSnapshotUtc ?? snapshot.DownloadedUtc), cancellationToken);
+            if (latest is null)
+                continue;
+
+            var bounds = SevenDayWindow(DateTime.SpecifyKind(latest.Value, DateTimeKind.Utc));
+            var summary = await ReadOrAddScreenerAsync(db, region, houseId, itemId, bounds, cancellationToken,
+                requireMedian: true);
+            if (summary?.MedianHourlyP5Copper is long price)
+                prices.Add(itemId, price);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return prices;
+    }
+
+    private static UtcSlot SevenDayWindow(DateTime anchorUtc) => ResolveLookback(anchorUtc, TimeSpan.FromDays(7));
 
     private static UtcSlot ResolveLookback(DateTime anchorUtc, TimeSpan lookback)
     {
@@ -254,12 +288,12 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
     }
 
     private static async Task<ScreenerSlotStatCache?> ReadOrAddScreenerAsync(AppDbContext db, string region,
-        int houseId, int itemId, UtcSlot bounds, CancellationToken cancellationToken)
+        int houseId, int itemId, UtcSlot bounds, CancellationToken cancellationToken, bool requireMedian = false)
     {
-        var cached = await db.ScreenerSlotStatCache.AsNoTracking().SingleOrDefaultAsync(row =>
+        var cached = await db.ScreenerSlotStatCache.SingleOrDefaultAsync(row =>
             row.Region == region && row.HouseId == houseId && row.ItemId == itemId
             && row.StartUtc == bounds.StartUtc && row.EndUtc == bounds.EndUtc, cancellationToken);
-        if (cached is not null)
+        if (cached is not null && (!requireMedian || cached.MedianHourlyP5Copper.HasValue))
             return cached;
 
         var snapshots = EligibleSnapshots(db, region, houseId, itemId).Where(snapshot =>
@@ -269,9 +303,16 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         if (history.Count == 0)
             return null;
 
-        var hourlyP5 = CommodityStatistics.CalculateHourlyP5(history).ToArray();
-        var low = hourlyP5.Min();
-        var high = hourlyP5.Max();
+        var hourlyP5 = CommodityStatistics.CalculateHourlyP5(history).Order().ToArray();
+        var median = WholeCopper((hourlyP5[(hourlyP5.Length - 1) / 2] + hourlyP5[hourlyP5.Length / 2]) / 2);
+        if (cached is not null)
+        {
+            cached.MedianHourlyP5Copper = median;
+            return cached;
+        }
+
+        var low = hourlyP5[0];
+        var high = hourlyP5[^1];
         var row = new ScreenerSlotStatCache
         {
             Region = region,
@@ -281,6 +322,7 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
             EndUtc = bounds.EndUtc,
             LowestHourlyP5Copper = WholeCopper(low),
             HighestHourlyP5Copper = WholeCopper(high),
+            MedianHourlyP5Copper = median,
             SpreadPercentage = low > 0 ? (high - low) / low * 100 : null
         };
         db.ScreenerSlotStatCache.Add(row);

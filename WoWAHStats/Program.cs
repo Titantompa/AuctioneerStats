@@ -79,6 +79,7 @@ builder.Services.AddOptions<IntradayChartOptions>()
 builder.Services.AddScoped<IntradayChartData>();
 builder.Services.AddScoped<IItemLookupService, ItemLookupService>();
 builder.Services.AddScoped<AuctionBrowser>();
+builder.Services.AddScoped<CraftingExplorer>();
 
 var app = builder.Build();
 

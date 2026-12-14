@@ -11,4 +11,5 @@ public sealed class ScreenerSlotStatCache
     public required long LowestHourlyP5Copper { get; init; }
     public required long HighestHourlyP5Copper { get; init; }
     public decimal? SpreadPercentage { get; init; }
+    public long? MedianHourlyP5Copper { get; set; }
 }

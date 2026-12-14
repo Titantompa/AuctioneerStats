@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using AutoTest.Utils;
+using Core.Data;
 using Core.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,6 +20,10 @@ public sealed partial class ImporterAuctionTests
     {
         await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
         await using var db = database.CreateDbContext();
+        await SeedCraftingItemsAsync(db, 7, 8, 9, 10);
+        db.BattleNetItems.AddRange(CatalogItem(11, "US output", 7, 9, "us"),
+            CatalogItem(11, "French output", 7, 9, locale: "fr_FR"));
+        await db.SaveChangesAsync();
         var requests = new ConcurrentQueue<string>();
         using var provider = CraftingProvider(request =>
         {
@@ -49,7 +54,7 @@ public sealed partial class ImporterAuctionTests
                 "/data/wow/recipe/104" => Json("""{"id":104,"name":"Missing reagent quantity","reagents":[{"reagent":{"id":7}}],"crafted_item":{"id":9},"crafted_quantity":{"value":1}}"""),
                 "/data/wow/recipe/105" => Json("""{"id":105,"name":"Zero reagent","reagents":[{"reagent":{"id":7},"quantity":0}],"crafted_item":{"id":9},"crafted_quantity":1}"""),
                 "/data/wow/recipe/106" => Json("""{"id":106,"name":"Zero output","reagents":[{"reagent":{"id":7},"quantity":1}],"crafted_item":{"id":9},"crafted_quantity":{"value":0,"minimum":1,"maximum":2}}"""),
-                "/data/wow/recipe/107" => Recipe(107),
+                "/data/wow/recipe/107" => Json("""{"id":107,"name":"Unknown output","reagents":[{"reagent":{"id":7},"quantity":1}],"crafted_item":{"id":11},"crafted_quantity":1}"""),
                 "/data/wow/recipe/108" => Json("""{"id":108,"name":"Zero lower bound","reagents":[{"reagent":{"id":7},"quantity":1}],"horde_crafted_item":{"id":9},"crafted_quantity":{"minimum":0,"maximum":2}}"""),
                 "/data/wow/recipe/109" => Json("""{"id":109,"name":"Empty ingredient list","reagents":[],"crafted_item":{"id":9},"crafted_quantity":1}"""),
                 _ => throw new InvalidOperationException(path)
@@ -71,9 +76,12 @@ public sealed partial class ImporterAuctionTests
         Assert.Equal(3, await db.BattleNetSkillTierRecipes.CountAsync(row => row.RecipeId == 100));
         Assert.Equal(12, await db.BattleNetSkillTierRecipes.CountAsync());
         Assert.Empty(await db.CommodityObservations.ToListAsync());
-        Assert.Empty(await db.BattleNetItems.ToListAsync());
         var recipes = await db.BattleNetRecipes.Include(recipe => recipe.Items).OrderBy(recipe => recipe.RecipeId).ToArrayAsync();
-        Assert.Equal([100, 101, 107], recipes.Select(recipe => recipe.RecipeId));
+        Assert.Equal([100, 101], recipes.Select(recipe => recipe.RecipeId));
+        Assert.True(await db.BattleNetSkillTierRecipes.AnyAsync(row => row.RecipeId == 107));
+        Assert.False(await db.BattleNetRecipeItems.AnyAsync(row => row.RecipeId == 107));
+        var retry = await db.BattleNetCraftingRetries.SingleAsync(row => row.Resource == "recipe/107");
+        Assert.Equal(app.Clock.GetUtcNow().UtcDateTime.AddDays(7), retry.RetryAfterUtc);
         Assert.All(recipes, recipe =>
         {
             Assert.Equal(("static-forever-eu", "en_GB"), (recipe.Namespace, recipe.Locale));
@@ -89,7 +97,12 @@ public sealed partial class ImporterAuctionTests
 
         using var client = app.CreateHttpsClient();
         await app.SeedSessionAsync(client);
-        Assert.Matches(@"<dt>Tracked Recipes</dt>\s*<dd>3</dd>", await client.GetStringAsync("/"));
+        Assert.Matches(@"<dt>Tracked Recipes</dt>\s*<dd>2</dd>", await client.GetStringAsync("/"));
+
+        await SeedCraftingItemsAsync(db, 11);
+        app.Clock.Advance(TimeSpan.FromDays(7));
+        await WaitForAuditAsync(db, Finished, 2);
+        Assert.True(await db.BattleNetRecipes.AnyAsync(recipe => recipe.RecipeId == 107));
     }
 
     [Fact]
@@ -97,6 +110,7 @@ public sealed partial class ImporterAuctionTests
     {
         await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
         await using var db = database.CreateDbContext();
+        await SeedCraftingItemsAsync(db, 7, 9);
         var requests = new ConcurrentQueue<(string Path, DateTimeOffset? Validator)>();
         var phase = 0;
         using var provider = CraftingProvider(request =>
@@ -175,6 +189,7 @@ public sealed partial class ImporterAuctionTests
     {
         await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
         await using var db = database.CreateDbContext();
+        await SeedCraftingItemsAsync(db, 7, 9);
         var requested = new ConcurrentQueue<string>();
         var phase = 0;
         using var provider = CraftingProvider(request =>
@@ -272,6 +287,10 @@ public sealed partial class ImporterAuctionTests
         await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider, runCleanup: true);
         var now = app.Clock.GetUtcNow().UtcDateTime;
         var cutoff = now.AddDays(-30).AddHours(1);
+        await SeedCraftingItemsAsync(db, 7, 9);
+        var expiringItem = CatalogItem(10, "Expiring output", 7, 9);
+        expiringItem.DownloadedUtc = cutoff.AddHours(1);
+        db.BattleNetItems.Add(expiringItem);
         db.BattleNetProfessionIndexes.Add(new BattleNetProfessionIndex
         {
             Namespace = "static-forever-eu", Locale = "en_GB", ProfessionIds = [1],
@@ -280,9 +299,10 @@ public sealed partial class ImporterAuctionTests
         db.BattleNetSkillTiers.Add(new BattleNetSkillTier
         {
             Namespace = "static-forever-eu", Locale = "en_GB", ProfessionId = 1, SkillTierId = 11, DownloadedUtc = now,
-            Recipes = [new() { RecipeId = 100 }, new() { RecipeId = 101 }]
+            Recipes = [new() { RecipeId = 100 }, new() { RecipeId = 101 }, new() { RecipeId = 102 }]
         });
-        db.BattleNetRecipes.AddRange(SavedRecipe(100, cutoff, now), SavedRecipe(101, now, CraftingValidator.UtcDateTime));
+        db.BattleNetRecipes.AddRange(SavedRecipe(100, cutoff, now), SavedRecipe(101, now, CraftingValidator.UtcDateTime),
+            SavedRecipe(102, now, CraftingValidator.UtcDateTime, outputId: 10));
         await db.SaveChangesAsync();
 
         _ = app.Services;
@@ -291,12 +311,16 @@ public sealed partial class ImporterAuctionTests
             await indexRequested.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.False(await db.BattleNetRecipeItems.AnyAsync(row => row.RecipeId == 100));
             Assert.True(await db.BattleNetRecipeItems.AnyAsync(row => row.RecipeId == 101));
+            Assert.True(await db.BattleNetRecipeItems.AnyAsync(row => row.RecipeId == 102));
             await db.BattleNetProfessionIndexes.ExecuteUpdateAsync(update =>
                 update.SetProperty(row => row.DownloadedUtc, cutoff.AddHours(1)));
             await WaitForCleanupTimerAsync(app.Clock);
             app.Clock.Advance(TimeSpan.FromHours(1));
             await WaitForCleanupTimerAsync(app.Clock);
             Assert.False(await db.BattleNetProfessionIndexes.AnyAsync());
+            Assert.False(await db.BattleNetRecipes.AnyAsync(row => row.RecipeId == 102));
+            Assert.False(await db.BattleNetRecipeItems.AnyAsync(row => row.RecipeId == 102));
+            Assert.True(await db.BattleNetSkillTierRecipes.AnyAsync(row => row.RecipeId == 102));
         }
         finally
         {
@@ -310,14 +334,14 @@ public sealed partial class ImporterAuctionTests
         var recipe = await db.BattleNetRecipes.AsNoTracking().SingleAsync(row => row.RecipeId == 100);
         Assert.Equal(now.AddHours(1), recipe.DownloadedUtc);
 
-        static BattleNetRecipe SavedRecipe(int id, DateTime downloaded, DateTime lastModified) => new()
+        static BattleNetRecipe SavedRecipe(int id, DateTime downloaded, DateTime lastModified, int outputId = 9) => new()
         {
             Namespace = "static-forever-eu", Locale = "en_GB", RecipeId = id,
             DownloadedUtc = downloaded, LastModifiedUtc = lastModified,
             Items =
             [
                 new() { ItemId = 7, Kind = BattleNetRecipeItemKind.Ingredient, Quantity = 1m },
-                new() { Position = 1, ItemId = 9, Kind = BattleNetRecipeItemKind.Output, Quantity = 2m }
+                new() { Position = 1, ItemId = outputId, Kind = BattleNetRecipeItemKind.Output, Quantity = 2m }
             ]
         };
     }
@@ -377,6 +401,18 @@ public sealed partial class ImporterAuctionTests
     private static SimulatedBattleNet CraftingProvider(Func<HttpRequestMessage, HttpResponseMessage> respond) =>
         new(request => throw new InvalidOperationException(request.RequestUri!.AbsolutePath),
             crafting: (request, _) => Task.FromResult(respond(request)));
+
+    private static async Task SeedCraftingItemsAsync(AppDbContext db, params int[] ids)
+    {
+        var now = new ImportClock().GetUtcNow().UtcDateTime;
+        foreach (var id in ids)
+        {
+            var item = CatalogItem(id, $"Crafting item {id}", 7, 9);
+            item.DownloadedUtc = now;
+            db.BattleNetItems.Add(item);
+        }
+        await db.SaveChangesAsync();
+    }
 
     private static HttpResponseMessage ProfessionIndex(params int[] ids) =>
         Json(JsonSerializer.Serialize(new { professions = ids.Select(id => new { id }) }));

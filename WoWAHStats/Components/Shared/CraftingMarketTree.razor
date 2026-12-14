@@ -1,0 +1,120 @@
+@implements IDisposable
+@inject AuctionBrowser Browser
+@inject CraftingExplorer Explorer
+
+<section class="card market" aria-label="Crafting conversion explorer">
+    <div class="market-controls">
+        <label>Auction house
+            <select @bind="_key" @bind:after="LoadMarketAsync" disabled="@(!RendererInfo.IsInteractive || _houses.Length == 0)">
+                @if (Selected is null)
+                {
+                    <option value="@_key" disabled>@(_key ?? "No auction houses")</option>
+                }
+                @foreach (var house in _houses)
+                {
+                    <option value="@house.Key">@house.Label</option>
+                }
+            </select>
+        </label>
+    </div>
+    <p>Prices use the 7-day median of hourly P5. Rewards include the 5% auction house cut.</p>
+    @if (_pending is not null)
+    {
+        <p role="status">Loading crafting catalog…</p>
+    }
+    else if (Selected is not { } current)
+    {
+        <p>No snapshots for this auction house.</p>
+    }
+    else if (_market is not { Professions.Length: > 0 } market)
+    {
+        <p>No matching recipes in this auction house.</p>
+    }
+    else
+    {
+        <ul class="crafting-tree">
+            @foreach (var profession in market.Professions)
+            {
+                var open = _openProfessions.Contains(profession.Id);
+                <li @key="profession.Id">
+                    <button class="profession-toggle" type="button" aria-expanded="@(open ? "true" : "false")"
+                            disabled="@(!RendererInfo.IsInteractive)"
+                            @onclick="() => ToggleProfession(profession.Id)">@profession.Name</button>
+                    @if (open)
+                    {
+                        <ul>
+                            @foreach (var tier in profession.Tiers)
+                            {
+                                <li @key="tier.Id">
+                                    <CraftingTier Tier="tier" House="current" Items="market.Items" />
+                                </li>
+                            }
+                        </ul>
+                    }
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    [Parameter] public string? InitialRegion { get; set; }
+    [Parameter] public int? InitialHouseId { get; set; }
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly HashSet<int> _openProfessions = [];
+    private HouseOption[] _houses = [];
+    private string? _key;
+    private CraftingMarket? _market;
+    private CancellationTokenSource? _pending;
+    private HouseOption? Selected => _houses.FirstOrDefault(house => house.Key == _key);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var token = _lifetime.Token;
+            _houses = await Browser.GetHousesAsync(token);
+            token.ThrowIfCancellationRequested();
+            _key = HouseOption.SelectKey(_houses, InitialRegion, InitialHouseId);
+            await LoadMarketAsync();
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+    }
+
+    private void ToggleProfession(int id)
+    {
+        if (!_openProfessions.Add(id))
+            _openProfessions.Remove(id);
+    }
+
+    private async Task LoadMarketAsync()
+    {
+        _pending?.Cancel();
+        _openProfessions.Clear();
+        _market = null;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _pending = request;
+        try
+        {
+            if (Selected is { } house)
+            {
+                var market = await Explorer.GetMarketAsync(house, request.Token);
+                request.Token.ThrowIfCancellationRequested();
+                _market = market;
+            }
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        finally
+        {
+            if (_pending == request)
+                _pending = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}
