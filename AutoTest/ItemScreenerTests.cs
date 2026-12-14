@@ -143,10 +143,11 @@ public sealed partial class ImporterAuctionTests
         new() { ItemId = itemId, UnitPriceCopper = price, Quantity = quantity };
 
     private static void AddScreenerSnapshot(AppDbContext db, long id, DateTime downloadedUtc,
-        List<CommodityObservation> observations, string region = "eu", int houseId = 123, DateTime? upstreamUtc = null) =>
+        List<CommodityObservation> observations, string region = "eu", int houseId = 123, DateTime? upstreamUtc = null,
+        string houseName = "Auction House") =>
         db.CommoditySnapshots.Add(new CommoditySnapshot
         {
-            Id = id, Region = region, HouseId = houseId, Ruleset = 15, HouseName = "Auction House",
+            Id = id, Region = region, HouseId = houseId, Ruleset = 15, HouseName = houseName,
             DownloadedUtc = downloadedUtc, UpstreamSnapshotUtc = upstreamUtc, Observations = observations
         });
 }

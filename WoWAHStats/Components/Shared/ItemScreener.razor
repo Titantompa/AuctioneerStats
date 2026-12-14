@@ -135,12 +135,7 @@
             token.ThrowIfCancellationRequested();
             _houses = houses;
             if (initial)
-            {
-                var region = InitialRegion?.ToLowerInvariant();
-                _key = InitialHouseId is null ? houses.FirstOrDefault()?.Key :
-                    houses.FirstOrDefault(h => h.HouseId == InitialHouseId && (region == null || h.Region == region))?.Key
-                    ?? $"{region}-{InitialHouseId}";
-            }
+                _key = HouseOption.SelectKey(houses, InitialRegion, InitialHouseId);
             if (Selected is { } house && !string.IsNullOrEmpty(name))
             {
                 var rows = await Browser.SearchAsync(house, name, token);

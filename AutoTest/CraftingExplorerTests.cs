@@ -1,0 +1,298 @@
+using System.Data.Common;
+using System.Net;
+using AutoTest.Utils;
+using Core.Data;
+using Core.Data.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using WoWAHStats.Services;
+using static Core.Data.Entities.BattleNetRecipeItemKind;
+
+namespace AutoTest;
+
+public sealed partial class ImporterAuctionTests
+{
+    [Fact]
+    public async Task CraftingCatalogUsesTheSelectedMarketAndPricesOnlyRequestedTiers()
+    {
+        await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
+        await using var db = database.CreateDbContext();
+        using var provider = new SimulatedBattleNet(_ => throw new InvalidOperationException("Unexpected API request"),
+            tokenStatus: HttpStatusCode.ServiceUnavailable);
+        await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider);
+        using var client = app.CreateHttpsClient();
+        using var anonymous = await client.GetAsync("/crafting");
+        Assert.Equal(HttpStatusCode.Redirect, anonymous.StatusCode);
+
+        await SeedCraftingMarketAsync(db);
+        await app.SeedSessionAsync(client);
+        Assert.Contains("href=\"/crafting\">Crafting</a>", await client.GetStringAsync("/"));
+        var initial = await client.GetStringAsync("/crafting");
+        Assert.Contains("Alchemy", initial);
+        Assert.DoesNotContain("Basics", initial);
+        var americanPage = await client.GetStringAsync("/crafting?region=US&houseId=123");
+        Assert.Contains("US Alchemy", americanPage);
+        Assert.DoesNotContain(">Alchemy</button>", americanPage);
+        Assert.Contains("No matching recipes", await client.GetStringAsync("/crafting?region=eu&houseId=125"));
+
+        using var scope = app.Services.CreateScope();
+        var explorer = scope.ServiceProvider.GetRequiredService<CraftingExplorer>();
+        var house = new HouseOption("eu", 123, "Alliance");
+        var market = await explorer.GetMarketAsync(house, default);
+        Assert.Equal("Earth Root", market.Items[1].Name);
+        Assert.Equal(EuropeanDustIcon, market.Items[1].IconUrl);
+        Assert.False(market.Items.ContainsKey(8));
+        var tiers = Assert.Single(market.Professions).Tiers;
+        Assert.Equal(["Basics", "More", "Shared"], tiers.Select(t => t.Name));
+        Assert.Equal("Potion", Assert.Single(tiers[0].Recipes).Name);
+        Assert.Empty(await db.ScreenerSlotStatCache.ToListAsync());
+        Assert.Empty(await db.ItemTimeSlotStatCache.ToListAsync());
+
+        var estimates = await explorer.GetEstimatesAsync(house, tiers[0], default);
+        Assert.Equal(new CraftingAmounts(200, 285), Assert.Single(estimates[100]).Amounts);
+        var cache = await db.ScreenerSlotStatCache.AsNoTracking().OrderBy(row => row.ItemId).ToArrayAsync();
+        Assert.Equal([1, 2], cache.Select(row => row.ItemId));
+        await explorer.GetEstimatesAsync(house, tiers[2], default);
+        Assert.Equal(cache.Select(row => row.Id), await db.ScreenerSlotStatCache.OrderBy(row => row.ItemId)
+            .Select(row => row.Id).ToArrayAsync());
+        await db.CommodityObservations.Where(row => row.SnapshotId == 1 && row.ItemId == 2).ExecuteDeleteAsync();
+        Assert.Empty(await explorer.GetEstimatesAsync(house, tiers[0], default));
+    }
+
+    [Fact]
+    public async Task RepresentativePricesBackfillExistingRowsAndUseEachItemsObservedHours()
+    {
+        await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
+        await using var db = database.CreateDbContext();
+        await db.Database.MigrateAsync("20261214154759_RemoveInvalidCraftingRecipes");
+        db.AuctionHouses.Add(new AuctionHouse { Region = "eu", HouseId = 123 });
+        AddAnalyticsSnapshot(db, May(1, 23), 1000);
+        AddAnalyticsSnapshot(db, May(2), 10);
+        AddAnalyticsSnapshot(db, May(2).AddMinutes(30), 11);
+        AddAnalyticsSnapshot(db, May(4), 15);
+        AddAnalyticsSnapshot(db, May(8), 20);
+        AddAnalyticsSnapshot(db, May(3), 1, item: 2, quantity: 3);
+        AddAnalyticsSnapshot(db, May(3).AddMinutes(30), 2, item: 2, quantity: 1);
+        AddAnalyticsSnapshot(db, May(7), 2, item: 2, quantity: 3);
+        AddAnalyticsSnapshot(db, May(7).AddMinutes(30), 3, item: 2, quantity: 1);
+        AddAnalyticsSnapshot(db, May(9), 0, item: 3);
+        await db.SaveChangesAsync();
+        var spread = (20m - 10.5m) / 10.5m * 100;
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO ScreenerSlotStatCache
+                (Id, Region, HouseId, ItemId, StartUtc, EndUtc, LowestHourlyP5Copper, HighestHourlyP5Copper, SpreadPercentage)
+            VALUES (41, 'eu', 123, 1, {May(2)}, {May(9)}, 11, 20, {spread});
+            """);
+
+        using var provider = new SimulatedBattleNet(_ => throw new InvalidOperationException("Unexpected API request"));
+        await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider);
+        using var scope = app.Services.CreateScope();
+        var analytics = scope.ServiceProvider.GetRequiredService<IArbitrageAnalyticsService>();
+        var original = await db.ScreenerSlotStatCache.AsNoTracking().SingleAsync();
+        Assert.Equal(41, original.Id);
+        Assert.Null(original.MedianHourlyP5Copper);
+        Assert.Null((await analytics.GetItemStatsAsync("eu", 123, 1, default))!.Screener.MedianHourlyP5Copper);
+
+        var prices = await analytics.GetRepresentativePricesAsync("eu", 123, [1, 1, 2, 3], default);
+        Assert.Equal(2, prices.Count);
+        Assert.Equal(15, prices[1]);
+        Assert.Equal(2, prices[2]);
+        var rows = await db.ScreenerSlotStatCache.AsNoTracking().OrderBy(row => row.ItemId).ToArrayAsync();
+        Assert.Equal(original.Id, rows[0].Id);
+        Assert.Equal(Summary(original), Summary(rows[0]));
+        Assert.Equal((May(1), May(8), 2L, 3L, 80m), Summary(rows[1]));
+        var hit = await analytics.GetRepresentativePricesAsync("eu", 123, [1, 2], default);
+        Assert.Equal(prices, hit);
+        Assert.Equal(rows.Select(row => row.Id), await db.ScreenerSlotStatCache
+            .OrderBy(row => row.ItemId).Select(row => row.Id).ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task CommodityImportRefreshesTheMedianWithinTheSameWindow()
+    {
+        await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
+        await using var db = database.CreateDbContext();
+        await AddUserAsync(db, "user", ("eu", 15));
+        var time = May(8, 11);
+        var price = 100L;
+        using var provider = new SimulatedBattleNet(request => request.RequestUri!.AbsolutePath.EndsWith('/')
+            ? Json(Index((123, "Alliance Auction House")))
+            : CommodityAt(time, price));
+        await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider);
+        using var scope = app.Services.CreateScope();
+        await WaitForAuditAsync(db, Finished, 1);
+        var analytics = scope.ServiceProvider.GetRequiredService<IArbitrageAnalyticsService>();
+        Assert.Equal(100, (await analytics.GetRepresentativePricesAsync("eu", 123, [1], default))[1]);
+
+        (time, price) = (May(8, 12), 149L);
+        app.Clock.Advance(TimeSpan.FromMinutes(30));
+        await WaitForAuditAsync(db, Finished, 2);
+        Assert.Empty(await db.ScreenerSlotStatCache.ToListAsync());
+        Assert.Equal(125, (await analytics.GetRepresentativePricesAsync("eu", 123, [1], default))[1]);
+        var updated = await db.ScreenerSlotStatCache.AsNoTracking().SingleAsync();
+        Assert.Equal((May(2), May(9), 100L, 149L, 49m), Summary(updated));
+    }
+
+    [Theory]
+    [InlineData(100, 300, 285, 85, "42.5")]
+    [InlineData(100, 180, 171, -29, "-14.5")]
+    [InlineData(95, 200, 190, 0, "0")]
+    public void EstimatesKeepGainsLossesAndBreakEven(int inputPrice, int outputPrice, int reward, int profit, string change)
+    {
+        var recipe = new BattleNetRecipe { Items = [CraftItem(1, Ingredient, 1), CraftItem(1, Ingredient, 1),
+            CraftItem(2, Output, 1)] };
+        var estimate = Assert.Single(CraftingExplorer.Estimate(recipe,
+            new Dictionary<int, long> { [1] = inputPrice, [2] = outputPrice }));
+        var amounts = Assert.IsType<CraftingAmounts>(estimate.Amounts);
+        Assert.Equal((2m * inputPrice, (decimal)reward, (decimal)profit),
+            (amounts.Cost, amounts.Reward, amounts.Profit));
+        Assert.Equal(decimal.Parse(change, System.Globalization.CultureInfo.InvariantCulture), amounts.ChangeFromCost);
+    }
+
+    [Fact]
+    public void FactionOutputsUseOnlyTheirOwnPricesAndRangeMidpoints()
+    {
+        var recipe = new BattleNetRecipe { Items = [
+            CraftItem(1, Ingredient, 2), CraftItem(2, Ingredient, 0.5m),
+            CraftItem(3, Output, 10), CraftItem(4, AllianceOutput, null, 1, 2), CraftItem(5, HordeOutput, 1)] };
+        var prices = new Dictionary<int, long> { [1] = 100, [2] = 11, [3] = 1000, [4] = 300, [5] = 200 };
+        var estimates = CraftingExplorer.Estimate(recipe, prices);
+        Assert.Collection(estimates,
+            alliance =>
+            {
+                Assert.Equal(AllianceOutput, alliance.OutputKind);
+                Assert.True(alliance.UsesMidpoint);
+                Assert.Equal(new CraftingAmounts(205.5m, 427.5m), alliance.Amounts);
+            },
+            horde =>
+            {
+                Assert.Equal(HordeOutput, horde.OutputKind);
+                Assert.False(horde.UsesMidpoint);
+                Assert.Equal(new CraftingAmounts(205.5m, 190m), horde.Amounts);
+            });
+        foreach (var itemId in new[] { 2, 3, 5 })
+        {
+            var price = prices[itemId];
+            prices.Remove(itemId);
+            Assert.Empty(CraftingExplorer.Estimate(recipe, prices));
+            prices.Add(itemId, price);
+        }
+    }
+
+    [BrowserFact]
+    public async Task BrowserLoadsCraftingTiersAndDiscardsSupersededPrices()
+    {
+        await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
+        await using var db = database.CreateDbContext();
+        using var provider = new SimulatedBattleNet(_ => throw new InvalidOperationException("Unexpected API request"),
+            tokenStatus: HttpStatusCode.ServiceUnavailable);
+        var gate = new CraftingPriceGate();
+        await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider)
+        {
+            DbInterceptors = [gate]
+        };
+        await SeedCraftingMarketAsync(db);
+        app.UseKestrel(0);
+        using var client = app.CreateClient();
+        await app.SeedSessionAsync(client);
+        await RunBrowserCheckAsync(client, "crafting.cjs");
+        Assert.True(gate.Canceled);
+        var prices = await db.ScreenerSlotStatCache.AsNoTracking().OrderBy(row => row.HouseId).ThenBy(row => row.ItemId)
+            .Select(row => new { row.HouseId, row.ItemId, row.MedianHourlyP5Copper }).ToListAsync();
+        Assert.Equal([(113, 1, 100L), (113, 2, 180L), (123, 1, 100L), (123, 2, 300L)],
+            prices.Select(row => (row.HouseId, row.ItemId, row.MedianHourlyP5Copper!.Value)));
+    }
+
+    private static async Task SeedCraftingMarketAsync(AppDbContext db)
+    {
+        db.AuctionHouses.AddRange(new[] { 113, 123, 125 }.Select(id => new AuctionHouse { Region = "eu", HouseId = id }));
+        db.AuctionHouses.Add(new AuctionHouse { Region = "us", HouseId = 123 });
+        AddScreenerSnapshot(db, 1, May(8), [Listing(1, 100, 4), Listing(2, 300, 6), Listing(7, 100, 1),
+            Listing(8, 200, 1), Listing(11, 0, 1)],
+            houseName: "Alliance");
+        AddScreenerSnapshot(db, 2, May(8), [Listing(1, 100, 4), Listing(2, 180, 6), Listing(9, 100, 1)], houseId: 113);
+        AddScreenerSnapshot(db, 3, May(8), [Listing(1, 400, 4), Listing(8, 200, 6)], region: "us");
+        AddScreenerSnapshot(db, 4, May(8), [], houseId: 125);
+        var root = CatalogItem(1, "Earth Root", 7, 9);
+        root.MediaId = 101;
+        db.BattleNetItems.AddRange(root, CatalogItem(2, "Tonic", 7, 9),
+            CatalogItem(7, "Other Input", 7, 9), CatalogItem(9, "Horde Input", 7, 9),
+            CatalogItem(10, "Other Output", 7, 9), CatalogItem(11, "Unpriced Output", 7, 9),
+            CatalogItem(1, "US Root", 7, 9, "us"), CatalogItem(8, "US Output", 7, 9, "us"));
+        db.BattleNetMedia.Add(DashboardMedia(101, EuropeanDustIcon));
+        AddCraftingBranches(db, "eu", "Alchemy", (11, "Basics", [100, 101, 103, 104, 105]),
+            (12, "Shared", [100]), (13, "More", [102]));
+        AddCraftingBranches(db, "us", "US Alchemy", (11, "US Basics", [100]));
+        AddRecipe(db, "eu", 100, "Potion", CraftItem(1, Ingredient, null, 1, 3), CraftItem(2, Output, 1));
+        AddRecipe(db, "eu", 101, "Attunement", CraftItem(1, Ingredient, null, 1, 3), CraftItem(8, Output, 1));
+        AddRecipe(db, "eu", 102, "Additional", CraftItem(7, Ingredient, 1), CraftItem(2, Output, 1));
+        AddRecipe(db, "eu", 103, "Horde only", CraftItem(9, Ingredient, 1), CraftItem(10, Output, 1));
+        AddRecipe(db, "eu", 105, "Unpriced", CraftItem(1, Ingredient, 1), CraftItem(11, Output, 1));
+        AddRecipe(db, "us", 100, "US Potion", CraftItem(1, Ingredient, 1), CraftItem(8, Output, 1));
+        await db.SaveChangesAsync();
+    }
+
+    private static BattleNetRecipeItem CraftItem(int id, BattleNetRecipeItemKind kind, decimal? quantity,
+        decimal? low = null, decimal? high = null) =>
+        new() { ItemId = id, Kind = kind, Quantity = quantity, MinimumQuantity = low, MaximumQuantity = high };
+
+    private static void AddRecipe(AppDbContext db, string region, int id, string name, params BattleNetRecipeItem[] items)
+    {
+        for (var position = 0; position < items.Length; position++)
+            items[position].Position = position;
+        db.BattleNetRecipes.Add(new BattleNetRecipe
+        {
+            Namespace = $"static-forever-{region}", Locale = "en_GB", RecipeId = id, Name = name,
+            DownloadedUtc = May(8), Items = [.. items]
+        });
+    }
+
+    private static void AddCraftingBranches(AppDbContext db, string region, string name,
+        params (int Id, string Name, int[] Recipes)[] tiers)
+    {
+        var ns = $"static-forever-{region}";
+        db.BattleNetProfessions.Add(new BattleNetProfession
+        {
+            Namespace = ns, Locale = "en_GB", ProfessionId = 1, Name = name, DownloadedUtc = May(8)
+        });
+        db.BattleNetSkillTiers.AddRange(tiers.Select(tier => new BattleNetSkillTier
+        {
+            Namespace = ns, Locale = "en_GB", ProfessionId = 1, SkillTierId = tier.Id, Name = tier.Name,
+            DownloadedUtc = May(8), Recipes = tier.Recipes.Select(id => new BattleNetSkillTierRecipe { RecipeId = id }).ToList()
+        }));
+    }
+
+    private sealed class CraftingPriceGate : DbCommandInterceptor
+    {
+        private int _reads;
+        public bool Canceled { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!command.CommandText.Contains("FROM \"ScreenerSlotStatCache\"", StringComparison.Ordinal))
+                return result;
+
+            var read = Interlocked.Increment(ref _reads);
+            if (read == 1)
+            {
+                try
+                {
+                    await new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously).Task
+                        .WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    Canceled = true;
+                    throw;
+                }
+            }
+            if (read == 2)
+                throw new InvalidOperationException("Synthetic tier load failure");
+
+            return result;
+        }
+    }
+}

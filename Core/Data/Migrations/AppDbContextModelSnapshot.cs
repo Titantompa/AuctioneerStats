@@ -656,6 +656,9 @@ namespace Core.Data.Migrations
                     b.Property<long>("LowestHourlyP5Copper")
                         .HasColumnType("INTEGER");
 
+                    b.Property<long?>("MedianHourlyP5Copper")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Region")
                         .IsRequired()
                         .HasColumnType("TEXT");

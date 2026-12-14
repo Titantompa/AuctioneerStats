@@ -1,0 +1,11 @@
+@page "/crafting"
+
+<PageTitle>Crafting | WoW AH Stats</PageTitle>
+
+<h1>Crafting</h1>
+<CraftingMarketTree @rendermode="InteractiveServer" InitialRegion="@Region" InitialHouseId="HouseId" />
+
+@code {
+    [SupplyParameterFromQuery] private string? Region { get; set; }
+    [SupplyParameterFromQuery] private int? HouseId { get; set; }
+}

@@ -1,0 +1,41 @@
+.recipe-list,
+.recipe-items {
+    list-style: none;
+    padding-left: 1rem;
+}
+
+.recipe-list > li {
+    border-block-start: 1px solid var(--border);
+    padding-block: .65rem;
+}
+
+.recipe-list summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.recipe-items li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    margin-block: .45rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.estimate {
+    margin: .5rem 0 0 1rem;
+}
+
+.estimate dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem 1.5rem;
+    margin: .25rem 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.estimate dd {
+    margin: 0;
+}
+

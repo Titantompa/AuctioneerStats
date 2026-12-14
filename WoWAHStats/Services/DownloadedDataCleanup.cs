@@ -61,7 +61,9 @@ public sealed class DownloadedDataCleanup(
         await db.BattleNetSkillTiers.Where(tier => tier.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
         await db.BattleNetRecipes.Where(recipe => recipe.DownloadedUtc <= cutoffUtc
             || !db.BattleNetSkillTierRecipes.Any(membership => membership.Namespace == recipe.Namespace
-                && membership.Locale == recipe.Locale && membership.RecipeId == recipe.RecipeId))
+                && membership.Locale == recipe.Locale && membership.RecipeId == recipe.RecipeId)
+            || recipe.Items.Any(row => !db.BattleNetItems.Any(item => item.Namespace == row.Namespace
+                && item.Locale == row.Locale && item.ItemId == row.ItemId)))
             .ExecuteDeleteAsync(cancellationToken);
         await db.BattleNetCraftingRetries.Where(retry => retry.AttemptedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
         await db.AuctionImportCycles.Where(cycle => cycle.StartedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
