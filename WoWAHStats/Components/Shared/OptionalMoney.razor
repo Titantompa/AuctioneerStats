@@ -1,0 +1,12 @@
+@if (Copper is long value)
+{
+    <WowMoney Copper="value" />
+}
+else
+{
+    <span aria-label="Unavailable">—</span>
+}
+
+@code {
+    [Parameter] public long? Copper { get; set; }
+}

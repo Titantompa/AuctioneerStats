@@ -1,0 +1,134 @@
+@page "/recipe/{RecipeId:int}"
+@rendermode InteractiveServer
+@using Microsoft.JSInterop
+@implements IDisposable
+@inject RecipeCatalog Catalog
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject ILogger<RecipeDetails> Logger
+
+@if (_details is { } details)
+{
+    <PageTitle>@(details.Recipe?.Name ?? "Recipe") | WoW AH Stats</PageTitle>
+    <div class="item-title">
+        <h1>@(details.Recipe?.Name ?? "Recipe")</h1>
+        <span class="zone-badge">@(_zone?.Id ?? "UTC (fallback)")</span>
+    </div>
+    <section class="card market" aria-label="Recipe catalog">
+        @if (details.Selected is { } market)
+        {
+            <h2>@market.Label</h2>
+        }
+        @if (details.Markets.Any(market => market != details.Selected))
+        {
+            <nav aria-label="Recipe markets" class="market-heading">
+                <strong>Choose a market</strong>
+                @foreach (var choice in details.Markets.Where(market => market != details.Selected))
+                {
+                    <a href="@choice.RecipeUrl(RecipeId)">@choice.Label</a>
+                }
+            </nav>
+        }
+        @if (details.Recipe is { } recipe)
+        {
+            <div class="market-scroll">
+                <table class="market-table" aria-label="Ingredients and outputs">
+                    <thead>
+                        <tr><th scope="col">Item</th><th scope="col">Quantity</th><th scope="col">Battle.net price estimate</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in recipe.Items)
+                        {
+                            var item = details.Items[row.ItemId];
+                            var ingredient = row.Kind == Core.Data.Entities.BattleNetRecipeItemKind.Ingredient;
+                            <tr>
+                                <th scope="row">
+                                    <WowItemBadge ItemId="row.ItemId" Name="@item.Name" Quality="@item.Quality" Size="sm"
+                                                  IconUrl="@item.IconUrl" Href="@(item.HasItemPage ? details.Selected?.House?.ItemUrl(row.ItemId) : null)" />
+                                    <small>@RecipePricing.ItemRole(row.Kind)</small>
+                                </th>
+                                <td>@RecipePricing.QuantityText(row)</td>
+                                <td><OptionalMoney Copper="@RecipePricing.WholeCopper(ingredient ? item.Vendor.Purchase : item.Vendor.Sell)" /></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+    @if (details.Recipe is not null)
+    {
+        <RecipeIntervals @key="details" Details="details" Zone="@(_zone ?? TimeZoneInfo.Utc)" Ready="_detected" />
+    }
+}
+else if (_pending is not null)
+{
+    <p role="status">Loading recipe…</p>
+}
+else if (_failed)
+{
+    <p role="status">The recipe could not be loaded.</p>
+    <button class="primary-button" type="button" disabled="@(!RendererInfo.IsInteractive)" @onclick="LoadAsync">Retry recipe</button>
+}
+
+@code {
+    [Parameter] public int RecipeId { get; set; }
+    [SupplyParameterFromQuery] private string? Region { get; set; }
+    [SupplyParameterFromQuery] private int? HouseId { get; set; }
+
+    private RecipePageData? _details;
+    private CancellationTokenSource? _pending;
+    private TimeZoneInfo? _zone;
+    private bool _detected;
+    private bool _disposed;
+    private bool _failed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        _zone = await BrowserTimeZone.ResolveAsync(JS);
+        _detected = true;
+        if (!_disposed)
+            StateHasChanged();
+    }
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _pending?.Cancel();
+        _details = null;
+        _failed = false;
+        using var request = new CancellationTokenSource();
+        _pending = request;
+        try
+        {
+            var details = await Catalog.GetRecipeAsync(RecipeId, Region, HouseId, request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            _details = details;
+        }
+        catch (Exception exception)
+        {
+            if (!request.IsCancellationRequested)
+            {
+                _failed = true;
+                Logger.LogWarning(exception, "Could not load recipe {RecipeId} for {Region} house {HouseId}.",
+                    RecipeId, Region, HouseId);
+            }
+        }
+        finally
+        {
+            if (_pending == request)
+                _pending = null;
+        }
+        if (!request.IsCancellationRequested && !_failed && _details is null)
+            Navigation.NotFound();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _pending?.Cancel();
+    }
+}

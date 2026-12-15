@@ -1,0 +1,24 @@
+<div class="market-controls">
+    <label>Lookback
+        <select disabled="@(!Ready)" @bind:get="Lookback" @bind:set="LookbackChanged.InvokeAsync">
+            <option value="ThirtyDays">30d</option>
+            <option value="SevenDays">7d</option>
+        </select>
+    </label>
+    <label>Day group
+        <select disabled="@(!Ready)" @bind:get="Mode" @bind:set="ModeChanged.InvokeAsync">
+            <option value="All">All Days</option>
+            <option value="Compare">Compare Weekday vs. Weekend</option>
+            <option value="Weekdays">Weekdays Only</option>
+            <option value="Weekends">Weekends Only</option>
+        </select>
+    </label>
+</div>
+
+@code {
+    [Parameter] public bool Ready { get; set; }
+    [Parameter] public Lookback Lookback { get; set; }
+    [Parameter] public DayMode Mode { get; set; }
+    [Parameter] public EventCallback<Lookback> LookbackChanged { get; set; }
+    [Parameter] public EventCallback<DayMode> ModeChanged { get; set; }
+}

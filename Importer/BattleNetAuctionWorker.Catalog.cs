@@ -52,17 +52,7 @@ public sealed partial class BattleNetAuctionWorker
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         foreach (var item in items)
-        {
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO BattleNetItems (Namespace, Locale, ItemId, MediaId, Name, ClassId, SubclassId, Quality, BaseItemLevel, DownloadedUtc)
-                VALUES ({item.Namespace}, {item.Locale}, {item.ItemId}, {item.MediaId}, {item.Name}, {item.ClassId}, {item.SubclassId},
-                        {item.Quality}, {item.BaseItemLevel}, {item.DownloadedUtc})
-                ON CONFLICT (Namespace, Locale, ItemId) DO UPDATE SET
-                    MediaId = excluded.MediaId, Name = excluded.Name, ClassId = excluded.ClassId, SubclassId = excluded.SubclassId,
-                    Quality = excluded.Quality, BaseItemLevel = excluded.BaseItemLevel, DownloadedUtc = excluded.DownloadedUtc
-                WHERE excluded.DownloadedUtc >= BattleNetItems.DownloadedUtc
-                """, cancellationToken);
-        }
+            await SaveCatalogItemAsync(db, item, cancellationToken);
 
         foreach (var icon in icons)
         {
@@ -98,7 +88,14 @@ public sealed partial class BattleNetAuctionWorker
                     break;
                 }
 
-                var items = hits.Select(hit => ReadItem(hit, itemNamespace)).ToArray();
+                var items = hits.Select(hit =>
+                {
+                    var item = ReadItem(hit, itemNamespace);
+                    // Search can return a projection without pricing. Detail is authoritative even when prices are absent.
+                    if (PricingFields.All(field => hit.Data.TryGetProperty(field, out _)))
+                        ReadPricing(item, hit.Data, hit.DownloadedUtc);
+                    return item;
+                }).ToArray();
                 downloaded.AddRange(items);
                 foreach (var missingId in ids.Except(items.Select(item => (long)item.ItemId)))
                 {

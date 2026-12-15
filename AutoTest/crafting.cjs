@@ -8,7 +8,7 @@ async function run() {
     const browser = await chromium.launch({ channel: process.env.WOWAHSTATS_BROWSER_CHANNEL });
     let page;
     try {
-        const context = await browser.newContext();
+        const context = await browser.newContext({ timezoneId: 'Asia/Kathmandu', viewport: { width: 390, height: 844 } });
         await context.addCookies([{ url, name: cookie.slice(0, separator), value: cookie.slice(separator + 1) }]);
         page = await context.newPage();
         page.on('pageerror', error => console.error(error));
@@ -55,7 +55,7 @@ async function run() {
         const ingredient = details.getByRole('row').filter({ hasText: 'Earth Root' });
         const output = details.getByRole('row').filter({ hasText: 'Tonic' });
         assert.deepEqual((await ingredient.getByRole('cell').allTextContents()).map(text => text.trim()),
-            ['1–3', '80c', '1s', '1s 20c', '3']);
+            ['1–3', '80c', '1s (vendor est. 5c)', '1s 20c', '3']);
         assert.equal(await output.getByRole('cell').last().textContent(), '4');
         await recipes.filter({ hasText: /^Additional$/ }).click();
         const otherInput = page.getByRole('row').filter({ hasText: 'Other Input' });
@@ -82,6 +82,38 @@ async function run() {
         await potion.waitFor({ state: 'detached' });
         await profession.click();
         await page.getByText('+42.5%', { exact: true }).waitFor();
+
+        const recipe = page.getByRole('link', { name: 'View recipe statistics for Potion' });
+        assert.equal(await recipe.getAttribute('href'), '/recipe/100?region=eu&houseId=123');
+        await recipe.click();
+        const lookback = page.getByLabel('Lookback');
+        const days = page.getByLabel('Day group');
+        await page.getByText(/Asia\/Kathmandu|Asia\/Katmandu/).waitFor();
+        await page.getByRole('status').filter({ hasText: 'Loading recipe estimates' }).waitFor();
+        await lookback.selectOption('SevenDays');
+        await page.getByRole('table', { name: 'All days Output hourly estimates' }).waitFor();
+        await days.selectOption('Compare');
+        await page.getByRole('table', { name: 'Weekdays Output hourly estimates' }).getByText('05:00').waitFor();
+        await page.getByRole('region', { name: 'Weekends', exact: true }).getByText('Vendor price estimate').waitFor();
+        await page.getByRole('region', { name: 'Weekdays', exact: true }).getByText(/vendor est\. 5c/).waitFor();
+        assert.equal(await page.locator('output').textContent(), '2026-05-02 – 2026-05-08');
+        await page.getByRole('navigation', { name: 'Recipe markets' }).getByRole('link', { name: /113/ }).click();
+        await page.getByRole('table', { name: 'Weekdays Output hourly estimates' }).waitFor();
+        assert.equal(await lookback.inputValue(), 'SevenDays');
+        assert.equal(await days.inputValue(), 'Compare');
+        const marketItem = page.getByRole('table', { name: 'Ingredients and outputs' }).getByRole('link', { name: 'Earth Root' });
+        assert.equal(await marketItem.getAttribute('href'), '/item/1?region=eu&houseId=113');
+        await marketItem.click();
+        await page.getByRole('heading', { name: 'Hourly trends' }).waitFor();
+        assert.equal(await lookback.inputValue(), 'SevenDays');
+        assert.equal(await days.inputValue(), 'Compare');
+
+        await page.goto(new URL('/crafting?region=kr', url).href);
+        await page.getByRole('button', { name: 'Vendor Alchemy' }).click();
+        await page.getByRole('link', { name: 'View recipe statistics for Linen tailoring' }).click();
+        await page.getByText('Vendor sell-back estimate', { exact: true }).waitFor();
+        await page.getByText('Hourly auction statistics and scan capacity are unavailable in this market.').waitFor();
+        assert.equal(await page.locator('a[href^="/item/"]').count(), 0);
     } catch (error) {
         console.error(await page?.locator('main').ariaSnapshot());
         throw error;

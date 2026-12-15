@@ -1,0 +1,21 @@
+@if (AuctionCopper is long auction)
+{
+    <WowMoney Copper="auction" />
+    @if (VendorCopper is long vendor)
+    {
+        <span> (vendor est. <WowMoney Copper="vendor" />)</span>
+    }
+}
+else if (VendorCopper is long vendor)
+{
+    <span>Vendor price estimate <WowMoney Copper="vendor" /></span>
+}
+else
+{
+    <OptionalMoney />
+}
+
+@code {
+    [Parameter] public long? AuctionCopper { get; set; }
+    [Parameter] public long? VendorCopper { get; set; }
+}

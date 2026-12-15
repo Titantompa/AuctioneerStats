@@ -30,7 +30,7 @@ public sealed class StartupHttpTests : IDisposable
     public async Task DashboardStartsWithCurrentSchemaInWalMode(string? startingMigration)
     {
         var savedUtc = DateTime.UtcNow;
-        var hasSavedAuction = startingMigration is AuctionImportHistoryMigration or SharedMediaMigration;
+        var hasSavedAuction = startingMigration is AuctionImportHistoryMigration or SharedMediaMigration or CraftingCatalogMigration;
         var hasSavedRecipes = startingMigration == CraftingCatalogMigration;
         if (startingMigration is not null)
         {
@@ -56,6 +56,8 @@ public sealed class StartupHttpTests : IDisposable
 
             if (hasSavedAuction)
             {
+                if (startingMigration == CraftingCatalogMigration)
+                    await baselineContext.Database.ExecuteSqlRawAsync("INSERT INTO AuctionHouses (Region, HouseId) VALUES ('eu', 123);");
                 await baselineContext.Database.ExecuteSqlInterpolatedAsync($"""
                     INSERT INTO CommoditySnapshots (Id, Region, Ruleset, HouseId, HouseName, DownloadedUtc)
                     VALUES (42, 'eu', 15, 123, 'Alliance RP PVP', {savedUtc});
@@ -157,7 +159,8 @@ public sealed class StartupHttpTests : IDisposable
             migration => Assert.Equal(CraftingCatalogMigration, migration),
             migration => Assert.EndsWith("_RemoveInvalidCraftingRecipes", migration),
             migration => Assert.EndsWith("_AddMedianHourlyP5", migration),
-            migration => Assert.EndsWith("_RemoveRecipesWithUnknownItems", migration));
+            migration => Assert.EndsWith("_RemoveRecipesWithUnknownItems", migration),
+            migration => Assert.EndsWith("_AddRecipeProfitAndVendorPrices", migration));
         if (hasSavedRecipes)
         {
             var recipe = await context.BattleNetRecipes.Include(row => row.Items).SingleAsync();
@@ -169,6 +172,7 @@ public sealed class StartupHttpTests : IDisposable
                 .OrderBy(row => row.RecipeId)
                 .Select(row => row.RecipeId).ToArrayAsync();
             Assert.Equal([100, 101, 102, 103], memberships);
+            Assert.All(await context.BattleNetItems.ToListAsync(), item => Assert.Null(item.PricingCheckedUtc));
         }
         if (startingMigration == MediaReferencesMigration)
         {
@@ -189,6 +193,7 @@ public sealed class StartupHttpTests : IDisposable
 
         Assert.False(await context.ItemTimeSlotStatCache.AnyAsync());
         Assert.False(await context.ScreenerSlotStatCache.AnyAsync());
+        Assert.False(await context.RecipeProfitCache.AnyAsync());
         if (startingMigration == SharedMediaMigration)
         {
             var cycle = await context.AuctionImportCycles.Include(entry => entry.Houses).SingleAsync();
@@ -227,7 +232,8 @@ public sealed class StartupHttpTests : IDisposable
                 "BattleNetItems", "BattleNetMedia", "BattleNetProfessionIndexes", "BattleNetProfessions", "BattleNetRecipeItems",
                 "BattleNetRecipes", "BattleNetSkillTierRecipes", "BattleNetSkillTiers", "BattleNetUser",
                 "BattleNetUserDomains", "CommodityObservations", "CommoditySnapshots",
-                "ItemTimeSlotStatCache", "ScreenerSlotStatCache"], names);
+                "ItemTimeSlotStatCache", "RecipeProfitCache", "RecipeProfitInterval", "RecipeProfitItem",
+                "ScreenerSlotStatCache"], names);
         }
 
         await using var restartedApp = new TestWebApp(_storage.FullName, keysInMemory);

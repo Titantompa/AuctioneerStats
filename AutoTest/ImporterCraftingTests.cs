@@ -106,6 +106,93 @@ public sealed partial class ImporterAuctionTests
     }
 
     [Fact]
+    public async Task EnrichesRecipeItemsFromSearchAndDetailsAndRetriesWithoutLosingPrices()
+    {
+        await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
+        await using var db = database.CreateDbContext();
+        await SeedCraftingItemsAsync(db, 7);
+        await AddUserAsync(db, "user", ("eu", 15));
+        var details = new ConcurrentQueue<int>();
+        var phase = 0;
+        using var provider = new SimulatedBattleNet(
+            request => request.RequestUri!.AbsolutePath.EndsWith('/') ? Json(Index((123, "Alliance")))
+                : phase == 1 ? Commodities(7) : Commodities(),
+            catalog: (request, _) =>
+            {
+                var ids = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query)["id"].ToString();
+                return Task.FromResult(ids switch
+                {
+                    "9||10" => Json($$"""{"pageCount":1,"results":[{"data":{{Item(9, ""","purchase_price":22,"purchase_quantity":2,"sell_price":20""")}}}]}"""),
+                    "7" => Json($$"""{"pageCount":1,"results":[{"data":{{Item(7, "")}}}]}"""),
+                    _ => Json("""{"pageCount":0,"results":[]}""")
+                });
+            },
+            crafting: (request, _) => Task.FromResult(request.RequestUri!.AbsolutePath switch
+            {
+                CraftingIndex => ProfessionIndex(1),
+                "/data/wow/profession/1" => Profession(1, (11, "Forever Smithing")),
+                "/data/wow/profession/1/skill-tier/11" => Tier(11, [100, 101]),
+                "/data/wow/recipe/100" => Recipe(100),
+                "/data/wow/recipe/101" => Json("""{"id":101,"name":"Other recipe","reagents":[{"reagent":{"id":7},"quantity":1}],"crafted_item":{"id":10},"crafted_quantity":1}"""),
+                _ => throw new InvalidOperationException()
+            }),
+            itemDetails: request =>
+            {
+                var id = int.Parse(request.RequestUri!.Segments[^1]);
+                details.Enqueue(id);
+                return (phase, id) switch
+                {
+                    (0, 7) => Json(Item(7, ""","purchase_price":25,"purchase_quantity":5,"sell_price":1""")),
+                    (0, 10) => Json(Item(10, ""","purchase_price":20,"sell_price":-1""")),
+                    (1, 7) => new HttpResponseMessage(HttpStatusCode.BadGateway),
+                    (2, 7) => Json(Item(7, ""","purchase_price":32,"purchase_quantity":4,"sell_price":1.5""")),
+                    _ => Json(Item(id, ""))
+                };
+            });
+        await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider);
+        _ = app.Services;
+        await WaitForAuditAsync(db, Finished, 1);
+        Assert.Equal([7, 10], details.Order());
+        Assert.Equal(2, await db.BattleNetRecipes.CountAsync());
+        Assert.Empty(await db.CommodityObservations.ToListAsync());
+        Assert.Equal((25L, 5L, 1L), await Prices(7));
+        Assert.Equal((22L, 2L, 20L), await Prices(9));
+        Assert.Equal((20L, null, null), await Prices(10));
+        Assert.NotNull((await GetItem(10)).PricingCheckedUtc);
+
+        var old = app.Clock.GetUtcNow().UtcDateTime.AddDays(-22);
+        await db.BattleNetItems.Where(row => row.ItemId != 10)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.PricingCheckedUtc, old));
+        phase = 1;
+        app.Clock.Advance(TimeSpan.FromDays(7));
+        await WaitForAuditAsync(db, Finished, 2);
+        Assert.Equal((25L, 5L, 1L), await Prices(7));
+        Assert.Equal(old, (await GetItem(7)).PricingCheckedUtc);
+        Assert.Equal((null, null, null), await Prices(9));
+        Assert.Equal(app.Clock.GetUtcNow().UtcDateTime, (await GetItem(9)).PricingCheckedUtc);
+        Assert.True(await db.BattleNetCraftingRetries.AnyAsync(row => row.Resource == "item/7"));
+        Assert.True(await db.CommodityObservations.AnyAsync(row => row.ItemId == 7));
+
+        phase = 2;
+        app.Clock.Advance(TimeSpan.FromMinutes(30));
+        await WaitForAuditAsync(db, Finished, 3);
+        Assert.Equal((32L, 4L, null), await Prices(7));
+        Assert.False(await db.BattleNetCraftingRetries.AnyAsync(row => row.Resource == "item/7"));
+
+        Task<BattleNetItem> GetItem(int id) => db.BattleNetItems.AsNoTracking().SingleAsync(row => row.ItemId == id);
+        async Task<(long?, long?, long?)> Prices(int id)
+        {
+            var item = await GetItem(id);
+            return (item.PurchasePriceCopper, item.PurchaseQuantity, item.SellPriceCopper);
+        }
+
+        static string Item(int id, string prices) => $$"""
+            {"id":{{id}},"name":"Catalog item {{id}}","item_class":{"id":7},"item_subclass":{"id":9},
+            "quality":{"type":"COMMON"},"level":1{{prices}}}
+            """;
+    }
+
+    [Fact]
     public async Task RechecksDiscoveryOnStartupAndRenewsDueBodiesAfterConditionalResponses()
     {
         await using var database = await new TestDbContextFactory().CreateDatabaseAsync();

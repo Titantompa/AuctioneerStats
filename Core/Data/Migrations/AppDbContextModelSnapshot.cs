@@ -238,9 +238,21 @@ namespace Core.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("PricingCheckedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("PurchasePriceCopper")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("PurchaseQuantity")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Quality")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<long?>("SellPriceCopper")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int>("SubclassId")
                         .HasColumnType("INTEGER");
@@ -635,6 +647,82 @@ namespace Core.Data.Migrations
                     b.ToTable("ItemTimeSlotStatCache");
                 });
 
+            modelBuilder.Entity("Core.Data.Entities.RecipeProfitCache", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CalculatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("HouseId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Locale")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Namespace")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RecipeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Region")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResultJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ViewKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CalculatedUtc");
+
+                    b.HasIndex("Region", "HouseId");
+
+                    b.HasIndex("Namespace", "Locale", "RecipeId", "Region", "HouseId", "ViewKey")
+                        .IsUnique();
+
+                    b.ToTable("RecipeProfitCache");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.RecipeProfitInterval", b =>
+                {
+                    b.Property<long>("CacheId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("StartUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("EndUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("CacheId", "StartUtc");
+
+                    b.ToTable("RecipeProfitInterval");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.RecipeProfitItem", b =>
+                {
+                    b.Property<long>("CacheId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("CacheId", "ItemId");
+
+                    b.ToTable("RecipeProfitItem");
+                });
+
             modelBuilder.Entity("Core.Data.Entities.ScreenerSlotStatCache", b =>
                 {
                     b.Property<long>("Id")
@@ -767,6 +855,39 @@ namespace Core.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Core.Data.Entities.RecipeProfitCache", b =>
+                {
+                    b.HasOne("Core.Data.Entities.AuctionHouse", null)
+                        .WithMany()
+                        .HasForeignKey("Region", "HouseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Core.Data.Entities.BattleNetRecipe", null)
+                        .WithMany()
+                        .HasForeignKey("Namespace", "Locale", "RecipeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.RecipeProfitInterval", b =>
+                {
+                    b.HasOne("Core.Data.Entities.RecipeProfitCache", null)
+                        .WithMany("Intervals")
+                        .HasForeignKey("CacheId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.RecipeProfitItem", b =>
+                {
+                    b.HasOne("Core.Data.Entities.RecipeProfitCache", null)
+                        .WithMany("Items")
+                        .HasForeignKey("CacheId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Core.Data.Entities.ScreenerSlotStatCache", b =>
                 {
                     b.HasOne("Core.Data.Entities.AuctionHouse", null)
@@ -809,6 +930,13 @@ namespace Core.Data.Migrations
             modelBuilder.Entity("Core.Data.Entities.CommoditySnapshot", b =>
                 {
                     b.Navigation("Observations");
+                });
+
+            modelBuilder.Entity("Core.Data.Entities.RecipeProfitCache", b =>
+                {
+                    b.Navigation("Intervals");
+
+                    b.Navigation("Items");
                 });
 #pragma warning restore 612, 618
         }

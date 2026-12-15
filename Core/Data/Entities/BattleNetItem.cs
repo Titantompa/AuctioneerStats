@@ -32,6 +32,10 @@ public sealed class BattleNetItem
     public required string Quality { get; set; }
     public int BaseItemLevel { get; set; }
     public DateTime DownloadedUtc { get; set; }
+    public long? PurchasePriceCopper { get; set; }
+    public long? PurchaseQuantity { get; set; }
+    public long? SellPriceCopper { get; set; }
+    public DateTime? PricingCheckedUtc { get; set; }
 }
 
 public sealed class BattleNetMedia

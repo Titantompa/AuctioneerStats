@@ -189,7 +189,13 @@ public sealed partial class ImporterAuctionTests
         {
             var itemStats = stats[itemId];
             stats.Remove(itemId);
-            Assert.Empty(CraftingExplorer.Estimate(recipe, stats));
+            var remaining = CraftingExplorer.Estimate(recipe, stats);
+            if (itemId == 5)
+                Assert.Equal(AllianceOutput, Assert.Single(remaining).OutputKind);
+            else if (itemId == 3)
+                Assert.Equal(estimates, remaining);
+            else
+                Assert.Empty(remaining);
             stats.Add(itemId, itemStats);
         }
     }
@@ -202,16 +208,23 @@ public sealed partial class ImporterAuctionTests
         using var provider = new SimulatedBattleNet(_ => throw new InvalidOperationException("Unexpected API request"),
             tokenStatus: HttpStatusCode.ServiceUnavailable);
         var gate = new CraftingPriceGate();
+        var recipeGate = new RecipePriceGate();
         await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider)
         {
-            DbInterceptors = [gate]
+            DbInterceptors = [gate, recipeGate]
         };
         await SeedCraftingMarketAsync(db);
+        AddVendorRecipe(db);
+        await db.BattleNetItems.Where(row => row.ItemId == 1 && row.Namespace == "static-forever-eu")
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.PurchasePriceCopper, 25L)
+                .SetProperty(row => row.PurchaseQuantity, 5L));
+        await db.SaveChangesAsync();
         app.UseKestrel(0);
         using var client = app.CreateClient();
         await app.SeedSessionAsync(client);
         await RunBrowserCheckAsync(client, "crafting.cjs");
         Assert.True(gate.Canceled);
+        Assert.True(recipeGate.Canceled);
         var prices = await db.ScreenerSlotStatCache.AsNoTracking().OrderBy(row => row.HouseId).ThenBy(row => row.ItemId)
             .Select(row => new { row.HouseId, row.ItemId, row.MedianHourlyP5Copper }).ToListAsync();
         Assert.Equal([(113, 1, 100L), (113, 2, 180L), (123, 1, 100L), (123, 2, 300L), (123, 7, 400L)],
@@ -307,6 +320,31 @@ public sealed partial class ImporterAuctionTests
             if (read == 2)
                 throw new InvalidOperationException("Synthetic profession load failure");
 
+            return result;
+        }
+    }
+
+    private sealed class RecipePriceGate : DbCommandInterceptor
+    {
+        private int _reads;
+        public bool Canceled { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!command.CommandText.Contains("FROM \"RecipeProfitCache\"", StringComparison.Ordinal)
+                || Interlocked.Increment(ref _reads) != 1)
+                return result;
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15), cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                Canceled = true;
+                throw;
+            }
             return result;
         }
     }

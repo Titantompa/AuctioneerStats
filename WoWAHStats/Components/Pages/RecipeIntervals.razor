@@ -1,0 +1,232 @@
+@using Microsoft.AspNetCore.Components.Authorization
+@using WoWAHStats.Authentication
+@implements IDisposable
+@inject AuthenticationStateProvider Auth
+@inject BattleNetSessions Sessions
+@inject RecipeProfit Pricing
+@inject ILogger<RecipeIntervals> Logger
+
+<section class="card market" aria-labelledby="recipe-prices">
+    <h2 id="recipe-prices">Per-craft estimates</h2>
+    <p>Auction sales include the 5% auction house cut. Vendor estimates use Battle.net prices.</p>
+    <dl class="recipe-summary">
+        <div>
+            <dt>Crafts from current auction listings</dt>
+            <dd>@(_capacity?.Crafts.ToString("N0") ?? "Unavailable")</dd>
+        </div>
+        @if (_capacity is { } scan)
+        {
+            <div>
+                <dt>Latest scan</dt>
+                <dd><time datetime="@scan.ScanUtc.ToString("O")">@TimeZoneInfo.ConvertTimeFromUtc(scan.ScanUtc, Zone).ToString("yyyy-MM-dd HH:mm")</time></dd>
+            </div>
+        }
+    </dl>
+    @if (Details.Selected?.House is not null)
+    {
+        <LocalIntervalControls Ready="Ready" @bind-Lookback="_lookback" @bind-Lookback:after="ChangeAsync"
+                               @bind-Mode="_mode" @bind-Mode:after="ChangeAsync" />
+        @if (_window is { } window)
+        {
+            <output>@window.First.ToString("yyyy-MM-dd") – @window.Last.ToString("yyyy-MM-dd")</output>
+        }
+    }
+    else
+    {
+        <p>Hourly auction statistics and scan capacity are unavailable in this market.</p>
+    }
+
+    @if (_failed)
+    {
+        <p role="status">Recipe estimates could not be loaded.</p>
+        <button class="primary-button" type="button" @onclick="LoadAsync">Retry prices</button>
+    }
+    else if (_groups is null && (_pending is not null || !Ready))
+    {
+        <p role="status">Loading recipe estimates…</p>
+    }
+    else if (_groups is not { Length: > 0 })
+    {
+        <p>No saved scans are available for this market.</p>
+    }
+    else
+    {
+        @if (_groups.All(group => group.Prices.Buys.All(buy => buy.Price is null)
+            && group.Prices.Alternatives.All(sell => sell.Revenue is null)))
+        {
+            <p>No price estimates are available for the selected period.</p>
+        }
+        @foreach (var group in _groups)
+        {
+            <section class="recipe-day-group" aria-label="@group.Label">
+                <h3>@group.Label</h3>
+                <h4>Cheapest ingredient unit prices</h4>
+                <ul class="recipe-buys">
+                    @foreach (var buy in group.Prices.Buys)
+                    {
+                        <li>
+                            <span>@Details.Items[buy.ItemId].Name</span>
+                            @if (buy.Hour is int hour)
+                            {
+                                <span>@HourLabel(hour)</span>
+                                <IngredientPrice AuctionCopper="buy.Price" VendorCopper="buy.VendorPrice" />
+                            }
+                            else
+                            {
+                                <IngredientPrice VendorCopper="buy.Price" />
+                            }
+                        </li>
+                    }
+                </ul>
+                @foreach (var sell in group.Prices.Alternatives)
+                {
+                    var label = RecipePricing.ItemRole(sell.Kind);
+                    <section class="recipe-alternative" aria-label="@label">
+                        @if (sell.Kind != Core.Data.Entities.BattleNetRecipeItemKind.Output)
+                        {
+                            <h4>@label</h4>
+                        }
+                        <dl class="recipe-summary">
+                            <div>
+                                <dt>Best net revenue</dt>
+                                <dd>
+                                    <OptionalMoney Copper="sell.Revenue" />
+                                    @if (sell.Hour is int bestHour)
+                                    {
+                                        <span>at @HourLabel(bestHour)</span>
+                                    }
+                                    else if (sell.Revenue.HasValue)
+                                    {
+                                        <span>Vendor sell-back estimate</span>
+                                    }
+                                </dd>
+                            </div>
+                            <div><dt>@(Details.Selected?.House is null ? "Profit" : "Cross-hour profit")</dt><dd><OptionalMoney Copper="sell.CrossHourProfit" /></dd></div>
+                            @if (Details.Selected?.House is null)
+                            {
+                                <div><dt>Cost</dt><dd><OptionalMoney Copper="sell.Hours[0].Cost" /></dd></div>
+                            }
+                        </dl>
+                        @if (sell.UsesMidpoint)
+                        {
+                            <p>Uses quantity range midpoints.</p>
+                        }
+                        @if (Details.Selected?.House is not null)
+                        {
+                            <table class="market-table recipe-hours" aria-label="@($"{group.Label} {label} hourly estimates")">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Local hour</th>
+                                        <th scope="col">Cost</th>
+                                        <th scope="col">Net revenue</th>
+                                        <th scope="col">Profit</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (var hour = 0; hour < sell.Hours.Length; hour++)
+                                    {
+                                        var values = sell.Hours[hour];
+                                        <tr>
+                                            <th scope="row">@HourLabel(hour)</th>
+                                            <td><OptionalMoney Copper="values.Cost" /></td>
+                                            <td><OptionalMoney Copper="values.Revenue" /></td>
+                                            <td><OptionalMoney Copper="values.Profit" /></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </section>
+                }
+            </section>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public RecipePageData Details { get; set; } = null!;
+    [Parameter, EditorRequired] public TimeZoneInfo Zone { get; set; } = null!;
+    [Parameter] public bool Ready { get; set; }
+
+    private CancellationTokenSource? _pending;
+    private RecipeScanCapacity? _capacity;
+    private LocalWindow? _window;
+    private (string Label, RecipeProfitGroup Prices)[]? _groups;
+    private bool _failed;
+    private string? _session;
+    private Lookback _lookback;
+    private DayMode _mode;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _session = BattleNetSessions.GetId((await Auth.GetAuthenticationStateAsync()).User);
+        (_lookback, _mode) = Sessions.GetIntervals(_session);
+    }
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private Task ChangeAsync()
+    {
+        Sessions.SetIntervals(_session, new(_lookback, _mode));
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _pending?.Cancel();
+        _groups = null;
+        _failed = false;
+        var recipe = Details.Recipe!;
+        if (Details.Selected?.House is not { } house)
+        {
+            _groups = [("Vendor estimates", RecipeProfit.VendorOnly(recipe, Details.Items))];
+            return;
+        }
+
+        using var request = new CancellationTokenSource();
+        _pending = request;
+        try
+        {
+            var zone = Zone;
+            var mode = _mode;
+            var lookback = _lookback;
+            var capacity = await Pricing.GetCapacityAsync(house, recipe, request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            _capacity = capacity;
+            _window = capacity is null ? null : LocalWindow.Resolve(capacity.ScanUtc, lookback, zone);
+            if (!Ready || _window is not { } window)
+                return;
+            var days = LocalWindow.DayGroups(mode);
+            var slots = window.Slots(zone, mode).ToLookup(slot => slot.Group, slot => slot.Bounds);
+            var groups = days.Select(day => Enumerable.Range(0, 24)
+                .Select(hour => slots[new HourGroup(hour, day)].ToArray()).ToArray()).ToArray();
+            var prices = await Pricing.GetAsync(house, recipe.RecipeId, groups, request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            _groups = prices?.Select((group, index) => (DayLabel(days[index]), group)).ToArray();
+        }
+        catch (Exception exception)
+        {
+            if (!request.IsCancellationRequested)
+            {
+                _failed = true;
+                Logger.LogWarning(exception, "Could not load recipe {RecipeId} for {Region} house {HouseId}.",
+                    recipe.RecipeId, house.Region, house.HouseId);
+            }
+        }
+        finally
+        {
+            if (_pending == request)
+                _pending = null;
+        }
+    }
+
+    private static string HourLabel(int hour) => $"{hour:D2}:00";
+    private static string DayLabel(DayGroup day) => day switch
+    {
+        DayGroup.Weekday => "Weekdays",
+        DayGroup.Weekend => "Weekends",
+        _ => "All days"
+    };
+
+    public void Dispose() => _pending?.Cancel();
+}

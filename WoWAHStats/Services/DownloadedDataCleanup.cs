@@ -54,6 +54,12 @@ public sealed class DownloadedDataCleanup(
         await AuctionStatisticsInvalidation.ForExpiryAsync(db, expiringSnapshots, cancellationToken);
         await expiringSnapshots.ExecuteDeleteAsync(cancellationToken);
         await db.BattleNetItems.Where(item => item.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
+        await db.BattleNetItems.Where(item => item.PricingCheckedUtc <= cutoffUtc)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.PurchasePriceCopper, (long?)null)
+                .SetProperty(item => item.PurchaseQuantity, (long?)null)
+                .SetProperty(item => item.SellPriceCopper, (long?)null)
+                .SetProperty(item => item.PricingCheckedUtc, (DateTime?)null), cancellationToken);
+        await db.RecipeProfitCache.Where(view => view.CalculatedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
         await db.BattleNetItemClasses.Where(c => c.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
         await db.BattleNetMedia.Where(media => media.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);
         await db.BattleNetProfessionIndexes.Where(index => index.DownloadedUtc <= cutoffUtc).ExecuteDeleteAsync(cancellationToken);

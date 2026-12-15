@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using Core.Data;
@@ -73,6 +74,7 @@ public sealed partial class BattleNetAuctionWorker
             retries.TryGetValue(RecipeResource(id), out var retry)
                 ? retry.RetryAfterUtc is null || retry.RetryAfterUtc <= now
                 : !savedRecipeIds.Contains(id));
+        var pendingDefinitions = new ConcurrentBag<(BattleNetRecipe Recipe, Func<CancellationToken, Task> Save)>();
         await Parallel.ForEachAsync(dueIds, new ParallelOptions
         {
             CancellationToken = token,
@@ -81,8 +83,17 @@ public sealed partial class BattleNetAuctionWorker
         {
             await RefreshCraftingResourceAsync(client, RecipeResource(recipeId),
                 (BattleNetRecipe row) => row.RecipeId == recipeId,
-                body => ReadRecipe(body, recipeId), ct, recipeId: recipeId);
+                body => ReadRecipe(body, recipeId), ct, recipeId: recipeId,
+                deferRecipe: (recipe, save) => pendingDefinitions.Add((recipe, save)));
         });
+
+        var recipeItemIds = await CraftingScope<BattleNetRecipe>(db).SelectMany(recipe => recipe.Items)
+            .Select(item => item.ItemId).Distinct().ToListAsync(token);
+        var candidateIds = recipeItemIds.Concat(pendingDefinitions.SelectMany(entry => entry.Recipe.Items)
+            .Select(item => item.ItemId)).ToHashSet();
+        await ImportRecipeItemPricingAsync(client, candidateIds, token);
+        foreach (var entry in pendingDefinitions)
+            await entry.Save(token);
 
         _craftingDiscoveryPending = !CanRequest;
         _craftingRetriesPending = await CraftingRetryScope(db).AnyAsync(row => row.RetryAfterUtc == null, token);
@@ -93,7 +104,8 @@ public sealed partial class BattleNetAuctionWorker
     private async Task RefreshCraftingResourceAsync<T>(
         HttpClient client, string resource, Expression<Func<T, bool>> identity,
         Func<JsonElement, T?> read, CancellationToken token, bool check = false,
-        Func<AppDbContext, T, CancellationToken, Task>? reconcile = null, int? recipeId = null)
+        Func<AppDbContext, T, CancellationToken, Task>? reconcile = null, int? recipeId = null,
+        Action<BattleNetRecipe, Func<CancellationToken, Task>>? deferRecipe = null)
         where T : class, IBattleNetCraftingDownload
     {
         if (!CanRequest)
@@ -164,30 +176,40 @@ public sealed partial class BattleNetAuctionWorker
             replace = false;
         }
 
-        await WithCraftingDatabaseAsync(async db =>
+        if (downloaded is BattleNetRecipe pending && deferRecipe is not null)
+            deferRecipe(pending, SaveAsync);
+        else
+            await SaveAsync(token);
+        if (check)
+            _checkedCraftingDiscovery.Add(resource);
+
+        Task SaveAsync(CancellationToken saveToken) => WithCraftingDatabaseAsync(async db =>
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await using var transaction = await db.Database.BeginTransactionAsync(saveToken);
             if (recipeId is { } id && !await db.BattleNetSkillTierRecipes.AnyAsync(row =>
-                row.Namespace == CraftingNamespace && row.Locale == ItemLocale && row.RecipeId == id, token))
+                row.Namespace == CraftingNamespace && row.Locale == ItemLocale && row.RecipeId == id, saveToken))
                 return false; // Cleanup may have removed the last membership during the request.
 
             if (downloaded is BattleNetRecipe recipe)
             {
                 var itemIds = recipe.Items.Select(item => item.ItemId).Distinct().ToArray();
                 var knownCount = await db.BattleNetItems.CountAsync(item => item.Namespace == recipe.Namespace
-                    && item.Locale == recipe.Locale && itemIds.Contains(item.ItemId), token);
+                    && item.Locale == recipe.Locale && itemIds.Contains(item.ItemId), saveToken);
                 if (knownCount != itemIds.Length)
                 {
                     downloaded = null;
-                    retryAfter = _nextCraftingCheckUtc;
+                    var itemResources = itemIds.Select(ItemResource).ToArray();
+                    var transientItemFailure = await CraftingRetryScope(db).AnyAsync(row => row.RetryAfterUtc == null
+                        && itemResources.Contains(row.Resource), saveToken);
+                    retryAfter = CanRequest && !transientItemFailure ? _nextCraftingCheckUtc : null;
                 }
             }
 
             if (replace)
-                await CraftingScope<T>(db).Where(identity).ExecuteDeleteAsync(token);
+                await CraftingScope<T>(db).Where(identity).ExecuteDeleteAsync(saveToken);
 
             var pending = CraftingRetryScope(db).Where(row => row.Resource == resource);
-            await pending.ExecuteDeleteAsync(token);
+            await pending.ExecuteDeleteAsync(saveToken);
             if (downloaded is null)
             {
                 db.BattleNetCraftingRetries.Add(new BattleNetCraftingRetry
@@ -201,15 +223,13 @@ public sealed partial class BattleNetAuctionWorker
                 db.Add(downloaded);
             }
 
-            await db.SaveChangesAsync(token);
+            await db.SaveChangesAsync(saveToken);
             if (downloaded is not null && reconcile is not null)
-                await reconcile(db, downloaded, token);
+                await reconcile(db, downloaded, saveToken);
 
-            await transaction.CommitAsync(token);
+            await transaction.CommitAsync(saveToken);
             return true;
-        }, token);
-        if (check)
-            _checkedCraftingDiscovery.Add(resource);
+        }, saveToken);
 
         Task<bool> KeepRevalidatedAsync() => WithCraftingDatabaseAsync(async db =>
         {

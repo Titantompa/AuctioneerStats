@@ -80,6 +80,8 @@ builder.Services.AddScoped<IntradayChartData>();
 builder.Services.AddScoped<IItemLookupService, ItemLookupService>();
 builder.Services.AddScoped<AuctionBrowser>();
 builder.Services.AddScoped<CraftingExplorer>();
+builder.Services.AddScoped<RecipeCatalog>();
+builder.Services.AddScoped<RecipeProfit>();
 
 var app = builder.Build();
 

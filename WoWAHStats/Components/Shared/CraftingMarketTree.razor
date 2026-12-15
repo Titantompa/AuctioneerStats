@@ -1,18 +1,18 @@
 @implements IDisposable
-@inject AuctionBrowser Browser
+@inject RecipeCatalog Catalog
 @inject CraftingExplorer Explorer
 
 <section class="card market" aria-label="Crafting conversion explorer">
     <div class="market-controls">
         <label>Auction house
-            <select @bind="_key" @bind:after="LoadMarketAsync" disabled="@(!RendererInfo.IsInteractive || _houses.Length == 0)">
+            <select @bind="_key" @bind:after="LoadMarketAsync" disabled="@(!RendererInfo.IsInteractive || _markets.Length == 0)">
                 @if (Selected is null)
                 {
                     <option value="@_key" disabled>@(_key ?? "No auction houses")</option>
                 }
-                @foreach (var house in _houses)
+                @foreach (var market in _markets)
                 {
-                    <option value="@house.Key">@house.Label</option>
+                    <option value="@market.Key">@market.Label</option>
                 }
             </select>
         </label>
@@ -24,8 +24,8 @@
         </label>
     </div>
     <p>
-        Prices use the 7-day median of hourly P5. Revenue is after the 5% auction house cut.
-        Item details show the 7-day hourly P5 unit prices and average units listed per scan.
+        Auction estimates use the 7-day median of hourly P5 and a 5% cut on auction sales.
+        Vendor estimates use Battle.net prices.
     </p>
     @if (_pending is not null)
     {
@@ -33,11 +33,11 @@
     }
     else if (Selected is not { } current)
     {
-        <p>No snapshots for this auction house.</p>
+        <p>No crafting market is available.</p>
     }
     else if (_market is not { Professions.Length: > 0 } market)
     {
-        <p>No matching recipes in this auction house.</p>
+        <p>No matching recipes in this market.</p>
     }
     else
     {
@@ -45,7 +45,7 @@
             @foreach (var profession in market.Professions)
             {
                 <li @key="(current.Key, profession.Id)">
-                    <CraftingProfessionPanel Profession="profession" House="current" Items="market.Items"
+                    <CraftingProfessionPanel Profession="profession" Market="current"
                                              SortByRoi="@(_sort == "roi")" />
                 </li>
             }
@@ -58,21 +58,23 @@
     [Parameter] public int? InitialHouseId { get; set; }
 
     private readonly CancellationTokenSource _lifetime = new();
-    private HouseOption[] _houses = [];
+    private RecipeMarket[] _markets = [];
     private string? _key;
     private string _sort = "name";
     private CraftingMarket? _market;
     private CancellationTokenSource? _pending;
-    private HouseOption? Selected => _houses.FirstOrDefault(house => house.Key == _key);
+    private RecipeMarket? Selected => _markets.FirstOrDefault(market => market.Key == _key);
 
     protected override async Task OnInitializedAsync()
     {
         try
         {
             var token = _lifetime.Token;
-            _houses = await Browser.GetHousesAsync(token);
+            _markets = await Catalog.GetMarketsAsync(token);
             token.ThrowIfCancellationRequested();
-            _key = HouseOption.SelectKey(_houses, InitialRegion, InitialHouseId);
+            var region = InitialRegion?.ToLowerInvariant();
+            _key = _markets.FirstOrDefault(market => (region is null || market.Region == region)
+                && (!InitialHouseId.HasValue || market.House?.HouseId == InitialHouseId))?.Key;
             await LoadMarketAsync();
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }

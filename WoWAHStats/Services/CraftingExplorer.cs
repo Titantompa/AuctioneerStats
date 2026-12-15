@@ -6,12 +6,13 @@ namespace WoWAHStats.Services;
 
 public sealed record CraftingMarket(CraftingProfession[] Professions, IReadOnlyDictionary<int, CraftingItem> Items);
 public sealed record CraftingProfession(int Id, string Name, BattleNetRecipe[] Recipes);
-public sealed record CraftingItem(string Name, string Quality, string? IconUrl);
+public sealed record CraftingItem(string Name, string Quality, string? IconUrl, VendorPrices Vendor,
+    bool HasItemPage, bool HasAuctionPrice);
 public sealed record CraftingProfessionPrices(IReadOnlyDictionary<int, CraftingEstimate[]> Estimates,
-    IReadOnlyDictionary<int, CraftingItemStats> ItemStats);
+    IReadOnlyDictionary<int, CraftingItemStats> ItemStats, IReadOnlyDictionary<int, CraftingItem> Items);
 
 public sealed record CraftingEstimate(BattleNetRecipeItemKind OutputKind, CraftingAmounts Amounts,
-    decimal AverageAvailableVolume, bool UsesMidpoint);
+    decimal? AverageAvailableVolume, bool UsesMidpoint);
 
 public sealed record CraftingAmounts(decimal Cost, decimal Revenue)
 {
@@ -21,26 +22,23 @@ public sealed record CraftingAmounts(decimal Cost, decimal Revenue)
 
 public sealed class CraftingExplorer(IDbContextFactory<AppDbContext> contexts, IArbitrageAnalyticsService analytics)
 {
-    public async Task<CraftingMarket> GetMarketAsync(HouseOption house, CancellationToken token)
+    public Task<CraftingMarket> GetMarketAsync(HouseOption house, CancellationToken token) =>
+        GetMarketAsync(new RecipeMarket(house.Region, house), token);
+
+    public async Task<CraftingMarket> GetMarketAsync(RecipeMarket market, CancellationToken token)
     {
         await using var db = await contexts.CreateDbContextAsync(token);
-        var ns = ItemCatalog.NamespacePrefix + house.Region;
+        var ns = ItemCatalog.NamespacePrefix + market.Region;
         const string locale = ItemCatalog.Locale;
         var catalogItemIds = db.BattleNetRecipeItems.Where(item => item.Namespace == ns && item.Locale == locale)
             .Select(item => item.ItemId);
-        var observed = db.CommoditySnapshots.Where(s => s.Region == house.Region && s.HouseId == house.HouseId)
-            .SelectMany(s => s.Observations).Where(o => o.UnitPriceCopper > 0 && o.Quantity > 0)
-            .Select(o => o.ItemId);
-        var items = db.BattleNetItems.AsNoTracking().Where(i => i.Namespace == ns && i.Locale == locale
-            && catalogItemIds.Contains(i.ItemId) && observed.Contains(i.ItemId));
-        var display = await ItemCatalog.WithDisplayData(db, items).ToDictionaryAsync(d => d.Item.ItemId,
-            d => new CraftingItem(d.Item.Name, d.Item.Quality, d.IconUrl), token);
-        var availableIds = display.Keys.ToArray();
+        var display = await RecipeCatalog.ReadItemsAsync(db, market,
+            db.BattleNetItems.Where(item => catalogItemIds.Contains(item.ItemId)), token);
 
-        var recipes = (await db.BattleNetRecipes.AsNoTracking()
-            .Where(r => r.Namespace == ns && r.Locale == locale && r.Items.All(item => availableIds.Contains(item.ItemId)))
+        var recipes = (await RecipeCatalog.CompleteRecipes(db).Where(r => r.Namespace == ns)
             .Include(r => r.Items.OrderBy(item => item.Position))
-            .ToListAsync(token)).Where(Complete).ToDictionary(recipe => recipe.RecipeId);
+            .ToListAsync(token)).Where(recipe => RecipePricing.Complete(recipe) && recipe.Items.All(item =>
+                display.ContainsKey(item.ItemId)) && HasPrices(recipe, display)).ToDictionary(recipe => recipe.RecipeId);
 
         var recipeIds = recipes.Keys.ToArray();
         var branches = await (
@@ -65,58 +63,55 @@ public sealed class CraftingExplorer(IDbContextFactory<AppDbContext> contexts, I
         return new CraftingMarket(professions, display);
     }
 
-    public async Task<CraftingProfessionPrices> GetEstimatesAsync(HouseOption house,
+    public Task<CraftingProfessionPrices> GetEstimatesAsync(HouseOption house,
+        CraftingProfession profession, CancellationToken token) =>
+        GetEstimatesAsync(new RecipeMarket(house.Region, house), profession, token);
+
+    public async Task<CraftingProfessionPrices> GetEstimatesAsync(RecipeMarket market,
         CraftingProfession profession, CancellationToken token)
     {
         var itemIds = profession.Recipes.SelectMany(recipe => recipe.Items).Select(item => item.ItemId).Distinct().ToArray();
-        var stats = await analytics.GetCraftingItemStatsAsync(house.Region, house.HouseId, itemIds, token);
+        var stats = market.House is { } house
+            ? await analytics.GetCraftingItemStatsAsync(house.Region, house.HouseId, itemIds, token)
+            : new Dictionary<int, CraftingItemStats>();
         await using var db = await contexts.CreateDbContextAsync(token);
-        var ns = ItemCatalog.NamespacePrefix + house.Region;
-        var knownIds = await db.BattleNetItems.Where(i => i.Namespace == ns && i.Locale == ItemCatalog.Locale
-                && itemIds.Contains(i.ItemId)).Select(i => i.ItemId).ToHashSetAsync(token);
-        var estimates = profession.Recipes.Where(recipe => recipe.Items.All(item => knownIds.Contains(item.ItemId)))
-            .Select(recipe => (recipe.RecipeId, Estimates: Estimate(recipe, stats)))
+        var items = await RecipeCatalog.ReadItemsAsync(db, market,
+            db.BattleNetItems.Where(item => itemIds.Contains(item.ItemId)), token);
+        var vendors = items.ToDictionary(pair => pair.Key, pair => pair.Value.Vendor);
+        var estimates = profession.Recipes.Where(recipe => recipe.Items.All(item => items.ContainsKey(item.ItemId)))
+            .Select(recipe => (recipe.RecipeId, Estimates: Estimate(recipe, stats, vendors)))
             .Where(result => result.Estimates.Length > 0)
             .ToDictionary(result => result.RecipeId, result => result.Estimates);
-        return new CraftingProfessionPrices(estimates, stats);
+        return new CraftingProfessionPrices(estimates, stats, items);
     }
 
-    public static CraftingEstimate[] Estimate(BattleNetRecipe recipe, IReadOnlyDictionary<int, CraftingItemStats> stats)
+    public static CraftingEstimate[] Estimate(BattleNetRecipe recipe, IReadOnlyDictionary<int, CraftingItemStats> stats,
+        IReadOnlyDictionary<int, VendorPrices>? vendors = null)
     {
-        if (recipe.Items.Any(item => !stats.TryGetValue(item.ItemId, out var itemStats) || itemStats.UnitPriceCopper <= 0))
+        decimal? Auction(int id) => stats.TryGetValue(id, out var item) && item.UnitPriceCopper > 0
+            ? item.UnitPriceCopper : null;
+        VendorPrices Vendor(int id) => vendors?.GetValueOrDefault(id) ?? default;
+        var ingredients = RecipePricing.Ingredients(recipe).ToArray();
+        if (RecipePricing.Total(ingredients, id => Auction(id) ?? Vendor(id).Purchase) is not { } cost)
             return [];
 
-        var ingredients = recipe.Items.Where(item => item.Kind == BattleNetRecipeItemKind.Ingredient).ToArray();
-        var cost = Total(ingredients, stats);
-        var rangedIngredients = ingredients.Any(item => item.Quantity is null);
-        var outputs = recipe.Items.Where(item => item.Kind != BattleNetRecipeItemKind.Ingredient);
-        if (outputs.Any(item => item.Kind != BattleNetRecipeItemKind.Output))
-            outputs = outputs.Where(item => item.Kind != BattleNetRecipeItemKind.Output);
-
-        return outputs.GroupBy(item => item.Kind).Select(group =>
+        var estimates = new List<CraftingEstimate>();
+        foreach (var group in RecipePricing.Outputs(recipe))
         {
-            var amounts = new CraftingAmounts(cost, Total(group, stats) * 0.95m);
-            var volume = group.Select(item => item.ItemId).Distinct().Sum(itemId => stats[itemId].AverageListedUnits);
-            return new CraftingEstimate(group.Key, amounts, volume,
-                rangedIngredients || group.Any(item => item.Quantity is null));
-        }).ToArray();
-    }
-
-    private static decimal Total(IEnumerable<BattleNetRecipeItem> items, IReadOnlyDictionary<int, CraftingItemStats> stats)
-    {
-        decimal total = 0;
-        foreach (var item in items)
-        {
-            var quantity = item.Quantity ?? (item.MinimumQuantity!.Value + item.MaximumQuantity!.Value) / 2;
-            total += quantity * stats[item.ItemId].UnitPriceCopper;
+            if (RecipePricing.Total(group, id => RecipePricing.NetOutput(Auction(id), Vendor(id).Sell)) is not { } revenue)
+                continue;
+            var soldAtAuction = group.Select(item => item.ItemId).Distinct().Where(id =>
+                RecipePricing.UseAuction(Auction(id) * RecipePricing.AuctionProceeds, Vendor(id).Sell)).ToArray();
+            estimates.Add(new(group.Key, new(cost, revenue),
+                soldAtAuction.Length == 0 ? null : soldAtAuction.Sum(id => stats[id].AverageListedUnits),
+                ingredients.Concat(group).Any(item => item.Quantity is null)));
         }
-        return total;
+        return estimates.ToArray();
     }
 
-    private static bool Complete(BattleNetRecipe recipe) =>
-        recipe.Items.Any(i => i.Kind == BattleNetRecipeItemKind.Ingredient)
-        && recipe.Items.Any(i => i.Kind != BattleNetRecipeItemKind.Ingredient)
-        && recipe.Items.All(i => i.ItemId > 0 && i.Quantity is not <= 0 && i.MinimumQuantity is not <= 0
-            && i.MaximumQuantity is not <= 0 && (i.Quantity.HasValue
-                || (i.MinimumQuantity.HasValue && i.MaximumQuantity.HasValue && i.MinimumQuantity <= i.MaximumQuantity)));
+    private static bool HasPrices(BattleNetRecipe recipe, Dictionary<int, CraftingItem> items) =>
+        RecipePricing.Ingredients(recipe).All(row => items[row.ItemId].HasAuctionPrice
+            || items[row.ItemId].Vendor.Purchase.HasValue)
+        && RecipePricing.Outputs(recipe).Any(group => group.All(row => items[row.ItemId].HasAuctionPrice
+            || items[row.ItemId].Vendor.Sell.HasValue));
 }

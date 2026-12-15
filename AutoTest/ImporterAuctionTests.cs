@@ -371,7 +371,8 @@ public sealed partial class ImporterAuctionTests : IDisposable
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? catalog = null,
         Func<HttpRequestMessage, CancellationToken, Task>? beforeAuctionResponse = null,
         Func<HttpRequestMessage, HttpResponseMessage>? classes = null,
-        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? crafting = null) : HttpMessageHandler
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? crafting = null,
+        Func<HttpRequestMessage, HttpResponseMessage>? itemDetails = null) : HttpMessageHandler
     {
         private readonly ConcurrentQueue<string> _paths = new();
         public string[] Paths => _paths.ToArray();
@@ -411,6 +412,11 @@ public sealed partial class ImporterAuctionTests : IDisposable
                 return classes?.Invoke(request) ?? (uri.AbsolutePath.EndsWith("/index", StringComparison.Ordinal)
                     ? Json("""{"item_classes":[{"id":7,"name":"Trade Goods"}]}""")
                     : Json("""{"id":7,"item_subclasses":[]}"""));
+            }
+            if (uri.AbsolutePath.StartsWith("/data/wow/item/", StringComparison.Ordinal))
+            {
+                Assert.Equal("?namespace=static-forever-eu&locale=en_GB", uri.Query);
+                return itemDetails?.Invoke(request) ?? new HttpResponseMessage(HttpStatusCode.NotFound);
             }
             if (uri.AbsolutePath.StartsWith("/data/wow/search/", StringComparison.Ordinal))
             {

@@ -28,6 +28,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<BattleNetRecipe> BattleNetRecipes => Set<BattleNetRecipe>();
     public DbSet<BattleNetRecipeItem> BattleNetRecipeItems => Set<BattleNetRecipeItem>();
     public DbSet<BattleNetCraftingRetry> BattleNetCraftingRetries => Set<BattleNetCraftingRetry>();
+    public DbSet<RecipeProfitCache> RecipeProfitCache => Set<RecipeProfitCache>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -90,6 +91,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         var items = modelBuilder.Entity<BattleNetItem>();
         items.HasKey(item => new { item.Namespace, item.Locale, item.ItemId });
         items.Property(item => item.DownloadedUtc).HasConversion(utc);
+        items.Property(item => item.PricingCheckedUtc).HasConversion(utc);
         items.HasIndex(item => item.DownloadedUtc);
 
         var classes = modelBuilder.Entity<BattleNetItemClass>();
@@ -148,6 +150,23 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         retries.Property(row => row.AttemptedUtc).HasConversion(utc);
         retries.Property(row => row.RetryAfterUtc).HasConversion(utc);
         retries.HasIndex(row => row.AttemptedUtc);
+
+        var profit = modelBuilder.Entity<RecipeProfitCache>();
+        profit.Property(row => row.CalculatedUtc).HasConversion(utc);
+        profit.HasIndex(row => row.CalculatedUtc);
+        profit.HasIndex(row => new { row.Namespace, row.Locale, row.RecipeId, row.Region, row.HouseId, row.ViewKey })
+            .IsUnique();
+        profit.HasOne<BattleNetRecipe>().WithMany()
+            .HasForeignKey(row => new { row.Namespace, row.Locale, row.RecipeId }).OnDelete(DeleteBehavior.Cascade);
+        profit.HasOne<AuctionHouse>().WithMany()
+            .HasForeignKey(row => new { row.Region, row.HouseId }).OnDelete(DeleteBehavior.Cascade);
+        profit.HasMany(row => row.Intervals).WithOne().HasForeignKey(row => row.CacheId).OnDelete(DeleteBehavior.Cascade);
+        profit.HasMany(row => row.Items).WithOne().HasForeignKey(row => row.CacheId).OnDelete(DeleteBehavior.Cascade);
+        var intervals = modelBuilder.Entity<RecipeProfitInterval>();
+        intervals.HasKey(row => new { row.CacheId, row.StartUtc });
+        intervals.Property(row => row.StartUtc).HasConversion(utc);
+        intervals.Property(row => row.EndUtc).HasConversion(utc);
+        modelBuilder.Entity<RecipeProfitItem>().HasKey(row => new { row.CacheId, row.ItemId });
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> ConfigureDownload<T>()
             where T : class, IBattleNetCraftingDownload

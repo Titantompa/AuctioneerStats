@@ -10,12 +10,22 @@ internal sealed record LocalSlot(DateOnly Date, HourGroup Group, UtcSlot Bounds,
 
 internal readonly record struct LocalWindow(DateOnly First, DateOnly Last)
 {
-    public static LocalWindow Resolve(ScanHistory history, Lookback lookback, TimeZoneInfo zone)
+    public static LocalWindow Resolve(ScanHistory history, Lookback lookback, TimeZoneInfo zone) =>
+        Resolve(history.LastEligibleUtc ?? history.LastUtc, lookback, zone);
+
+    public static LocalWindow Resolve(DateTime anchorUtc, Lookback lookback, TimeZoneInfo zone)
     {
-        DateOnly LocalDate(DateTime utc) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, zone));
-        var anchor = LocalDate(history.LastEligibleUtc ?? history.LastUtc);
+        var anchor = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(anchorUtc, zone));
         return new(anchor.AddDays(lookback == Lookback.SevenDays ? -6 : -29), anchor);
     }
+
+    public static DayGroup[] DayGroups(DayMode mode) => mode switch
+    {
+        DayMode.Compare => [DayGroup.Weekday, DayGroup.Weekend],
+        DayMode.Weekdays => [DayGroup.Weekday],
+        DayMode.Weekends => [DayGroup.Weekend],
+        _ => [DayGroup.All]
+    };
 
     public async Task<ILookup<HourGroup, LocalSlot>> GetGroupsAsync(TimeZoneInfo zone, DayMode mode,
         IArbitrageAnalyticsService analytics, HouseOption house, int itemId, CancellationToken token)

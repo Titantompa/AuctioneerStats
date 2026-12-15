@@ -11,13 +11,7 @@ internal sealed class IntradayChartData(IDbContextFactory<AppDbContext> contexts
     public async Task<IntradayView> LoadAsync(HouseOption house, int itemId, LocalWindow window, TimeZoneInfo zone,
         DayMode mode, CancellationToken token)
     {
-        DayGroup[] groups = mode switch
-        {
-            DayMode.Compare => [DayGroup.Weekday, DayGroup.Weekend],
-            DayMode.Weekdays => [DayGroup.Weekday],
-            DayMode.Weekends => [DayGroup.Weekend],
-            _ => [DayGroup.All]
-        };
+        var groups = LocalWindow.DayGroups(mode);
         var hours = groups.ToDictionary(group => group,
             _ => Enumerable.Range(0, 24).Select(_ => new HourDistribution()).ToArray());
         var slots = window.Slots(zone, mode).ToArray();

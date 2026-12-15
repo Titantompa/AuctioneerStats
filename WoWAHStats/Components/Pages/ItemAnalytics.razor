@@ -122,18 +122,7 @@
         if (!firstRender)
             return;
 
-        try
-        {
-            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/timeZone.js");
-            var id = await module.InvokeAsync<string?>("getBrowserTimeZone");
-            if (!string.IsNullOrWhiteSpace(id))
-                _zone = TimeZoneInfo.FindSystemTimeZoneById(id);
-        }
-        catch (Exception ex) when (ex is JSException or OperationCanceledException
-            or TimeZoneNotFoundException or InvalidTimeZoneException)
-        {
-            _zone = null;
-        }
+        _zone = await BrowserTimeZone.ResolveAsync(JS);
         _detected = true;
         StateHasChanged();
     }
