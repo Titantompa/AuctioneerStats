@@ -1,0 +1,181 @@
+@using System.Globalization
+@using Core.Data.Entities
+@implements IDisposable
+@inject CraftingExplorer Explorer
+@inject ILogger<CraftingProfessionPanel> Logger
+
+<button class="profession-toggle" type="button" aria-expanded="@(_open ? "true" : "false")"
+        disabled="@(!RendererInfo.IsInteractive)" @onclick="ToggleAsync">@Profession.Name</button>
+@if (_open)
+{
+    <div class="profession-content">
+        @if (_pending is not null)
+        {
+            <p role="status">Loading craft estimates…</p>
+        }
+        else if (_prices is null)
+        {
+            <p role="status">Craft estimates could not be loaded.</p>
+            <button class="primary-button" type="button" @onclick="LoadAsync">Retry prices</button>
+        }
+        else if (_prices.Estimates.Count == 0)
+        {
+            <p role="status">No matching recipes for this profession.</p>
+        }
+        else
+        {
+            <ul class="recipe-list">
+                @foreach (var recipe in SortedRecipes(_prices.Estimates))
+                {
+                    <li @key="recipe.RecipeId">
+                        <details>
+                            <summary>@recipe.Name</summary>
+                            <div class="market-scroll recipe-items">
+                                <table class="market-table" aria-label="@($"{recipe.Name} ingredients and outputs")">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Item</th>
+                                            <th scope="col">Quantity</th>
+                                            <th scope="col">P5 low</th>
+                                            <th scope="col">P5 median</th>
+                                            <th scope="col">P5 high</th>
+                                            <th scope="col">Avg volume</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var item in recipe.Items)
+                                        {
+                                            var display = Items[item.ItemId];
+                                            var stats = _prices.ItemStats[item.ItemId];
+                                            <tr>
+                                                <th scope="row">
+                                                    <WowItemBadge ItemId="item.ItemId" Name="@display.Name"
+                                                                  Quality="@display.Quality" IconUrl="@display.IconUrl" Size="sm"
+                                                                  Href="@House.ItemUrl(item.ItemId)" />
+                                                    <small>@ItemRole(item.Kind)</small>
+                                                </th>
+                                                <td>@QuantityText(item)</td>
+                                                <td><WowMoney Copper="stats.LowestHourlyP5Copper" /></td>
+                                                <td><WowMoney Copper="stats.UnitPriceCopper" /></td>
+                                                <td><WowMoney Copper="stats.HighestHourlyP5Copper" /></td>
+                                                <td>@FormatVolume(stats.AverageListedUnits)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </details>
+                        @foreach (var estimate in _prices.Estimates[recipe.RecipeId])
+                        {
+                            var amounts = estimate.Amounts;
+                            <div class="estimate">
+                                @if (estimate.OutputKind != BattleNetRecipeItemKind.Output)
+                                {
+                                    <strong>@ItemRole(estimate.OutputKind)</strong>
+                                }
+                                <dl>
+                                    <div><dt>Cost</dt><dd><WowMoney Copper="@WholeCopper(amounts.Cost)" /></dd></div>
+                                    <div><dt>Revenue</dt><dd><WowMoney Copper="@WholeCopper(amounts.Revenue)" /></dd></div>
+                                    <div><dt>Profit</dt><dd><WowMoney Copper="@WholeCopper(amounts.Profit)" /></dd></div>
+                                    <div><dt>Avg volume</dt><dd>@FormatVolume(estimate.AverageAvailableVolume)</dd></div>
+                                    <div><dt>ROI</dt><dd>@FormatRoi(amounts.RoiPercentage)</dd></div>
+                                </dl>
+                                @if (estimate.UsesMidpoint)
+                                {
+                                    <small>Uses quantity range midpoints.</small>
+                                }
+                            </div>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public CraftingProfession Profession { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseOption House { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyDictionary<int, CraftingItem> Items { get; set; } = null!;
+    [Parameter] public bool SortByRoi { get; set; }
+
+    private bool _open;
+    private CancellationTokenSource? _pending;
+    private CraftingProfessionPrices? _prices;
+
+    private IEnumerable<BattleNetRecipe> SortedRecipes(IReadOnlyDictionary<int, CraftingEstimate[]> estimates)
+    {
+        var recipes = Profession.Recipes.Where(recipe => estimates.ContainsKey(recipe.RecipeId));
+        // LINQ preserves the catalog's name and ID order for recipes with equal ROI.
+        return SortByRoi ? recipes.OrderByDescending(recipe => estimates[recipe.RecipeId]
+            .Max(estimate => estimate.Amounts.RoiPercentage)) : recipes;
+    }
+
+    private Task ToggleAsync()
+    {
+        _open = !_open;
+        if (_open)
+            return LoadAsync();
+
+        _pending?.Cancel();
+        _prices = null;
+        return Task.CompletedTask;
+    }
+
+    private async Task LoadAsync()
+    {
+        _pending?.Cancel();
+        using var request = new CancellationTokenSource();
+        _pending = request;
+        try
+        {
+            var prices = await Explorer.GetEstimatesAsync(House, Profession, request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            _prices = prices;
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "Could not load craft estimates for profession {ProfessionId} in {Region} house {HouseId}.",
+                Profession.Id, House.Region, House.HouseId);
+        }
+        finally
+        {
+            if (_pending == request)
+                _pending = null;
+        }
+    }
+
+    private static string ItemRole(BattleNetRecipeItemKind kind) => kind switch
+    {
+        BattleNetRecipeItemKind.Ingredient => "Ingredient",
+        BattleNetRecipeItemKind.AllianceOutput => "Alliance output",
+        BattleNetRecipeItemKind.HordeOutput => "Horde output",
+        _ => "Output"
+    };
+
+    private static string QuantityText(BattleNetRecipeItem item)
+    {
+        var range = item.MinimumQuantity is decimal low && item.MaximumQuantity is decimal high
+            ? $"{FormatQuantity(low)}–{FormatQuantity(high)}" : null;
+        return item.Quantity is decimal fixedQuantity
+            ? FormatQuantity(fixedQuantity) + (range is null ? "" : $" (range {range})") : range!;
+    }
+
+    private static string FormatQuantity(decimal quantity) => quantity.ToString("G29", CultureInfo.InvariantCulture);
+
+    private static string FormatVolume(decimal volume) =>
+        decimal.Round(volume, 0, MidpointRounding.ToEven).ToString("N0", CultureInfo.InvariantCulture);
+
+    private static string FormatRoi(decimal percentage)
+    {
+        var sign = percentage > 0 ? "+" : percentage < 0 ? "−" : "";
+        var rounded = decimal.Round(decimal.Abs(percentage), 1, MidpointRounding.AwayFromZero);
+        return sign + rounded.ToString("0.0", CultureInfo.InvariantCulture) + "%";
+    }
+
+    private static long WholeCopper(decimal copper) =>
+        (long)(copper < 0 ? decimal.Floor(copper) : decimal.Ceiling(copper));
+
+    public void Dispose() => _pending?.Cancel();
+}

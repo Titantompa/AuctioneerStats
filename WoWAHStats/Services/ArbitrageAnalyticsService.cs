@@ -10,7 +10,8 @@ namespace WoWAHStats.Services;
 public sealed record ItemStats(int ItemId, decimal MinimumUnitPriceCopper, decimal TotalUnitsAvailable,
     ScreenerSlotStatCache Screener);
 
-public sealed record CraftingItemStats(long UnitPriceCopper, decimal AverageListedUnits);
+public sealed record CraftingItemStats(long UnitPriceCopper, long LowestHourlyP5Copper, long HighestHourlyP5Copper,
+    decimal AverageListedUnits);
 
 public sealed class LiquidityDepthOptions
 {
@@ -257,7 +258,7 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
 
         await using var db = await contexts.CreateDbContextAsync(cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var pricedItems = new List<(int ItemId, long Price, UtcSlot Bounds)>();
+        var pricedItems = new List<(ScreenerSlotStatCache Summary, long Price, UtcSlot Bounds)>();
         foreach (var itemId in itemIds.Distinct())
         {
             var latest = await EligibleSnapshots(db, region, houseId, itemId)
@@ -269,7 +270,7 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
             var summary = await ReadOrAddScreenerAsync(db, region, houseId, itemId, bounds, cancellationToken,
                 requireMedian: true);
             if (summary?.MedianHourlyP5Copper is long price)
-                pricedItems.Add((itemId, price, bounds));
+                pricedItems.Add((summary, price, bounds));
         }
 
         foreach (var window in pricedItems.GroupBy(item => item.Bounds))
@@ -277,14 +278,15 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
             var scans = InScreenerWindow(db.CommoditySnapshots.Where(scan =>
                 scan.Region == region && scan.HouseId == houseId), window.Key);
             var scanCount = await scans.CountAsync(cancellationToken);
-            var windowItemIds = window.Select(item => item.ItemId).ToArray();
+            var windowItemIds = window.Select(item => item.Summary.ItemId).ToArray();
             var listedUnits = await scans.SelectMany(scan => scan.Observations)
                 .Where(o => windowItemIds.Contains(o.ItemId) && o.UnitPriceCopper > 0 && o.Quantity > 0)
                 .GroupBy(o => o.ItemId)
                 .Select(group => new { ItemId = group.Key, Units = group.Sum(o => (decimal)o.Quantity) })
                 .ToDictionaryAsync(row => row.ItemId, row => row.Units, cancellationToken);
-            foreach (var item in window)
-                stats.Add(item.ItemId, new CraftingItemStats(item.Price, listedUnits[item.ItemId] / scanCount));
+            foreach (var (summary, price, _) in window)
+                stats.Add(summary.ItemId, new CraftingItemStats(price, summary.LowestHourlyP5Copper,
+                    summary.HighestHourlyP5Copper, listedUnits[summary.ItemId] / scanCount));
         }
 
         await db.SaveChangesAsync(cancellationToken);

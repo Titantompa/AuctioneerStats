@@ -14,7 +14,7 @@ namespace AutoTest;
 public sealed partial class ImporterAuctionTests
 {
     [Fact]
-    public async Task CraftingCatalogUsesTheSelectedMarketAndPricesOnlyRequestedTiers()
+    public async Task CraftingCatalogUsesTheSelectedMarketAndMergesRecipesByProfession()
     {
         await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
         await using var db = database.CreateDbContext();
@@ -30,7 +30,7 @@ public sealed partial class ImporterAuctionTests
         Assert.Contains("href=\"/crafting\">Crafting</a>", await client.GetStringAsync("/"));
         var initial = await client.GetStringAsync("/crafting");
         Assert.Contains("Alchemy", initial);
-        Assert.DoesNotContain("Basics", initial);
+        Assert.DoesNotContain("Potion", initial);
         var americanPage = await client.GetStringAsync("/crafting?region=US&houseId=123");
         Assert.Contains("US Alchemy", americanPage);
         Assert.DoesNotContain(">Alchemy</button>", americanPage);
@@ -43,23 +43,23 @@ public sealed partial class ImporterAuctionTests
         Assert.Equal("Earth Root", market.Items[1].Name);
         Assert.Equal(EuropeanDustIcon, market.Items[1].IconUrl);
         Assert.False(market.Items.ContainsKey(8));
-        var tiers = Assert.Single(market.Professions).Tiers;
-        Assert.Equal(["Basics", "More", "Shared"], tiers.Select(t => t.Name));
-        Assert.Equal("Potion", Assert.Single(tiers[0].Recipes).Name);
+        var profession = Assert.Single(market.Professions);
+        Assert.Equal(["Additional", "Potion"], profession.Recipes.Select(recipe => recipe.Name));
         Assert.Empty(await db.ScreenerSlotStatCache.ToListAsync());
         Assert.Empty(await db.ItemTimeSlotStatCache.ToListAsync());
 
-        var estimates = await explorer.GetEstimatesAsync(house, tiers[0], default);
-        var estimate = Assert.Single(estimates[100]);
+        var prices = await explorer.GetEstimatesAsync(house, profession, default);
+        var estimate = Assert.Single(prices.Estimates[100]);
         Assert.Equal(new CraftingAmounts(200, 285), estimate.Amounts);
         Assert.Equal(3.5m, estimate.AverageAvailableVolume);
         var cache = await db.ScreenerSlotStatCache.AsNoTracking().OrderBy(row => row.ItemId).ToArrayAsync();
-        Assert.Equal([1, 2], cache.Select(row => row.ItemId));
-        await explorer.GetEstimatesAsync(house, tiers[2], default);
+        Assert.Equal([1, 2, 7], cache.Select(row => row.ItemId));
+        Assert.Equal(new CraftingItemStats(100, 80, 120, 3m), prices.ItemStats[1]);
+        await explorer.GetEstimatesAsync(house, profession, default);
         Assert.Equal(cache.Select(row => row.Id), await db.ScreenerSlotStatCache.OrderBy(row => row.ItemId)
             .Select(row => row.Id).ToArrayAsync());
         await db.CommodityObservations.Where(row => row.SnapshotId == 1 && row.ItemId == 2).ExecuteDeleteAsync();
-        Assert.Empty(await explorer.GetEstimatesAsync(house, tiers[0], default));
+        Assert.Empty((await explorer.GetEstimatesAsync(house, profession, default)).Estimates);
     }
 
     [Fact]
@@ -98,8 +98,8 @@ public sealed partial class ImporterAuctionTests
 
         var stats = await analytics.GetCraftingItemStatsAsync("eu", 123, [1, 1, 2, 3], default);
         Assert.Equal(2, stats.Count);
-        Assert.Equal(new CraftingItemStats(15, 16m / 9), stats[1]);
-        Assert.Equal(new CraftingItemStats(2, 8m / 9), stats[2]);
+        Assert.Equal(new CraftingItemStats(15, 11, 20, 16m / 9), stats[1]);
+        Assert.Equal(new CraftingItemStats(2, 2, 3, 8m / 9), stats[2]);
         var rows = await db.ScreenerSlotStatCache.AsNoTracking().OrderBy(row => row.ItemId).ToArrayAsync();
         Assert.Equal(original.Id, rows[0].Id);
         Assert.Equal(Summary(original), Summary(rows[0]));
@@ -131,7 +131,8 @@ public sealed partial class ImporterAuctionTests
         app.Clock.Advance(TimeSpan.FromMinutes(30));
         await WaitForAuditAsync(db, Finished, 2);
         Assert.Empty(await db.ScreenerSlotStatCache.ToListAsync());
-        Assert.Equal(125, (await analytics.GetCraftingItemStatsAsync("eu", 123, [1], default))[1].UnitPriceCopper);
+        Assert.Equal(new CraftingItemStats(125, 100, 149, 4),
+            (await analytics.GetCraftingItemStatsAsync("eu", 123, [1], default))[1]);
         var updated = await db.ScreenerSlotStatCache.AsNoTracking().SingleAsync();
         Assert.Equal((May(2), May(9), 100L, 149L, 49m), Summary(updated));
     }
@@ -145,7 +146,10 @@ public sealed partial class ImporterAuctionTests
         var recipe = new BattleNetRecipe { Items = [CraftItem(1, Ingredient, 1), CraftItem(1, Ingredient, 1),
             CraftItem(2, Output, 1)] };
         var estimate = Assert.Single(CraftingExplorer.Estimate(recipe,
-            new Dictionary<int, CraftingItemStats> { [1] = new(inputPrice, 8), [2] = new(outputPrice, 4) }));
+            new Dictionary<int, CraftingItemStats>
+            {
+                [1] = new(inputPrice, inputPrice, inputPrice, 8), [2] = new(outputPrice, outputPrice, outputPrice, 4)
+            }));
         var amounts = Assert.IsType<CraftingAmounts>(estimate.Amounts);
         Assert.Equal((2m * inputPrice, (decimal)revenue, (decimal)profit),
             (amounts.Cost, amounts.Revenue, amounts.Profit));
@@ -162,8 +166,8 @@ public sealed partial class ImporterAuctionTests
             CraftItem(4, AllianceOutput, 1), CraftItem(6, AllianceOutput, 1), CraftItem(5, HordeOutput, 1)] };
         var stats = new Dictionary<int, CraftingItemStats>
         {
-            [1] = new(100, 8), [2] = new(11, 6), [3] = new(1000, 40),
-            [4] = new(300, 9.5m), [5] = new(200, 12), [6] = new(50, 20)
+            [1] = new(100, 100, 100, 8), [2] = new(11, 11, 11, 6), [3] = new(1000, 1000, 1000, 40),
+            [4] = new(300, 300, 300, 9.5m), [5] = new(200, 200, 200, 12), [6] = new(50, 50, 50, 20)
         };
         var estimates = CraftingExplorer.Estimate(recipe, stats);
         Assert.Collection(estimates,
@@ -191,7 +195,7 @@ public sealed partial class ImporterAuctionTests
     }
 
     [BrowserFact]
-    public async Task BrowserLoadsCraftingTiersAndDiscardsSupersededPrices()
+    public async Task BrowserSortsCraftingRecipesAndDiscardsSupersededPrices()
     {
         await using var database = await new TestDbContextFactory().CreateDatabaseAsync();
         await using var db = database.CreateDbContext();
@@ -210,7 +214,7 @@ public sealed partial class ImporterAuctionTests
         Assert.True(gate.Canceled);
         var prices = await db.ScreenerSlotStatCache.AsNoTracking().OrderBy(row => row.HouseId).ThenBy(row => row.ItemId)
             .Select(row => new { row.HouseId, row.ItemId, row.MedianHourlyP5Copper }).ToListAsync();
-        Assert.Equal([(113, 1, 100L), (113, 2, 180L), (123, 1, 100L), (123, 2, 300L)],
+        Assert.Equal([(113, 1, 100L), (113, 2, 180L), (123, 1, 100L), (123, 2, 300L), (123, 7, 400L)],
             prices.Select(row => (row.HouseId, row.ItemId, row.MedianHourlyP5Copper!.Value)));
     }
 
@@ -218,13 +222,13 @@ public sealed partial class ImporterAuctionTests
     {
         db.AuctionHouses.AddRange(new[] { 113, 123, 125 }.Select(id => new AuctionHouse { Region = "eu", HouseId = id }));
         db.AuctionHouses.Add(new AuctionHouse { Region = "us", HouseId = 123 });
-        AddScreenerSnapshot(db, 1, May(8), [Listing(1, 100, 4), Listing(2, 300, 6), Listing(2, 350, 1), Listing(7, 100, 1),
+        AddScreenerSnapshot(db, 1, May(8), [Listing(1, 80, 4), Listing(2, 300, 6), Listing(2, 350, 1), Listing(7, 400, 1),
             Listing(8, 200, 1), Listing(11, 0, 1)],
             houseName: "Alliance");
         AddScreenerSnapshot(db, 2, May(8), [Listing(1, 100, 4), Listing(2, 180, 6), Listing(9, 100, 1)], houseId: 113);
         AddScreenerSnapshot(db, 3, May(8), [Listing(1, 400, 4), Listing(8, 200, 6)], region: "us");
         AddScreenerSnapshot(db, 4, May(8), [], houseId: 125);
-        AddScreenerSnapshot(db, 5, May(8, 1), [Listing(2, 0, 100)], houseName: "Alliance");
+        AddScreenerSnapshot(db, 5, May(8, 1), [Listing(1, 120, 2), Listing(2, 0, 100)], houseName: "Alliance");
         var root = CatalogItem(1, "Earth Root", 7, 9);
         root.MediaId = 101;
         db.BattleNetItems.AddRange(root, CatalogItem(2, "Tonic", 7, 9),
@@ -301,7 +305,7 @@ public sealed partial class ImporterAuctionTests
                 }
             }
             if (read == 2)
-                throw new InvalidOperationException("Synthetic tier load failure");
+                throw new InvalidOperationException("Synthetic profession load failure");
 
             return result;
         }

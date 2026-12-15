@@ -5,9 +5,10 @@ using Microsoft.EntityFrameworkCore;
 namespace WoWAHStats.Services;
 
 public sealed record CraftingMarket(CraftingProfession[] Professions, IReadOnlyDictionary<int, CraftingItem> Items);
-public sealed record CraftingProfession(int Id, string Name, CraftingSkillTier[] Tiers);
-public sealed record CraftingSkillTier(int Id, string Name, BattleNetRecipe[] Recipes);
+public sealed record CraftingProfession(int Id, string Name, BattleNetRecipe[] Recipes);
 public sealed record CraftingItem(string Name, string Quality, string? IconUrl);
+public sealed record CraftingProfessionPrices(IReadOnlyDictionary<int, CraftingEstimate[]> Estimates,
+    IReadOnlyDictionary<int, CraftingItemStats> ItemStats);
 
 public sealed record CraftingEstimate(BattleNetRecipeItemKind OutputKind, CraftingAmounts Amounts,
     decimal AverageAvailableVolume, bool UsesMidpoint);
@@ -51,35 +52,33 @@ public sealed class CraftingExplorer(IDbContextFactory<AppDbContext> contexts, I
                 on new { tier.Namespace, tier.Locale, tier.ProfessionId }
                 equals new { profession.Namespace, profession.Locale, profession.ProfessionId }
             where member.Namespace == ns && member.Locale == locale && recipeIds.Contains(member.RecipeId)
-            select new { profession.ProfessionId, ProfessionName = profession.Name, tier.SkillTierId,
-                TierName = tier.Name, member.RecipeId }).ToListAsync(token);
+            select new { profession.ProfessionId, ProfessionName = profession.Name, member.RecipeId })
+            .Distinct().ToListAsync(token);
 
         var byName = StringComparer.OrdinalIgnoreCase;
         var professions = branches.GroupBy(row => (Id: row.ProfessionId, Name: row.ProfessionName))
             .OrderBy(group => group.Key.Name, byName).ThenBy(group => group.Key.Id)
             .Select(group => new CraftingProfession(group.Key.Id, group.Key.Name, group
-                .GroupBy(row => (Id: row.SkillTierId, Name: row.TierName))
-                .OrderBy(tier => tier.Key.Name, byName).ThenBy(tier => tier.Key.Id)
-                .Select(tier => new CraftingSkillTier(tier.Key.Id, tier.Key.Name, tier
-                    .Select(row => recipes[row.RecipeId]).OrderBy(r => r.Name, byName)
-                    .ThenBy(r => r.RecipeId).ToArray())).ToArray())).ToArray();
+                .Select(row => recipes[row.RecipeId]).OrderBy(r => r.Name, byName)
+                .ThenBy(r => r.RecipeId).ToArray())).ToArray();
 
         return new CraftingMarket(professions, display);
     }
 
-    public async Task<IReadOnlyDictionary<int, CraftingEstimate[]>> GetEstimatesAsync(HouseOption house,
-        CraftingSkillTier tier, CancellationToken token)
+    public async Task<CraftingProfessionPrices> GetEstimatesAsync(HouseOption house,
+        CraftingProfession profession, CancellationToken token)
     {
-        var itemIds = tier.Recipes.SelectMany(recipe => recipe.Items).Select(item => item.ItemId).Distinct().ToArray();
+        var itemIds = profession.Recipes.SelectMany(recipe => recipe.Items).Select(item => item.ItemId).Distinct().ToArray();
         var stats = await analytics.GetCraftingItemStatsAsync(house.Region, house.HouseId, itemIds, token);
         await using var db = await contexts.CreateDbContextAsync(token);
         var ns = ItemCatalog.NamespacePrefix + house.Region;
         var knownIds = await db.BattleNetItems.Where(i => i.Namespace == ns && i.Locale == ItemCatalog.Locale
                 && itemIds.Contains(i.ItemId)).Select(i => i.ItemId).ToHashSetAsync(token);
-        return tier.Recipes.Where(recipe => recipe.Items.All(item => knownIds.Contains(item.ItemId)))
+        var estimates = profession.Recipes.Where(recipe => recipe.Items.All(item => knownIds.Contains(item.ItemId)))
             .Select(recipe => (recipe.RecipeId, Estimates: Estimate(recipe, stats)))
             .Where(result => result.Estimates.Length > 0)
             .ToDictionary(result => result.RecipeId, result => result.Estimates);
+        return new CraftingProfessionPrices(estimates, stats);
     }
 
     public static CraftingEstimate[] Estimate(BattleNetRecipe recipe, IReadOnlyDictionary<int, CraftingItemStats> stats)

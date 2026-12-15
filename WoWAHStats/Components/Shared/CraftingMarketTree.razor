@@ -16,10 +16,16 @@
                 }
             </select>
         </label>
+        <label>Sort by
+            <select @bind="_sort" disabled="@(!RendererInfo.IsInteractive)">
+                <option value="name">Name, A–Z</option>
+                <option value="roi">ROI, highest first</option>
+            </select>
+        </label>
     </div>
     <p>
         Prices use the 7-day median of hourly P5. Revenue is after the 5% auction house cut.
-        Average available volume is the number of output units listed per scan over the same period.
+        Item details show the 7-day hourly P5 unit prices and average units listed per scan.
     </p>
     @if (_pending is not null)
     {
@@ -38,22 +44,9 @@
         <ul class="crafting-tree">
             @foreach (var profession in market.Professions)
             {
-                var open = _openProfessions.Contains(profession.Id);
-                <li @key="profession.Id">
-                    <button class="profession-toggle" type="button" aria-expanded="@(open ? "true" : "false")"
-                            disabled="@(!RendererInfo.IsInteractive)"
-                            @onclick="() => ToggleProfession(profession.Id)">@profession.Name</button>
-                    @if (open)
-                    {
-                        <ul>
-                            @foreach (var tier in profession.Tiers)
-                            {
-                                <li @key="tier.Id">
-                                    <CraftingTier Tier="tier" House="current" Items="market.Items" />
-                                </li>
-                            }
-                        </ul>
-                    }
+                <li @key="(current.Key, profession.Id)">
+                    <CraftingProfessionPanel Profession="profession" House="current" Items="market.Items"
+                                             SortByRoi="@(_sort == "roi")" />
                 </li>
             }
         </ul>
@@ -65,9 +58,9 @@
     [Parameter] public int? InitialHouseId { get; set; }
 
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly HashSet<int> _openProfessions = [];
     private HouseOption[] _houses = [];
     private string? _key;
+    private string _sort = "name";
     private CraftingMarket? _market;
     private CancellationTokenSource? _pending;
     private HouseOption? Selected => _houses.FirstOrDefault(house => house.Key == _key);
@@ -85,16 +78,9 @@
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
     }
 
-    private void ToggleProfession(int id)
-    {
-        if (!_openProfessions.Add(id))
-            _openProfessions.Remove(id);
-    }
-
     private async Task LoadMarketAsync()
     {
         _pending?.Cancel();
-        _openProfessions.Clear();
         _market = null;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _pending = request;
