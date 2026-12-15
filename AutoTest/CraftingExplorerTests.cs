@@ -50,7 +50,9 @@ public sealed partial class ImporterAuctionTests
         Assert.Empty(await db.ItemTimeSlotStatCache.ToListAsync());
 
         var estimates = await explorer.GetEstimatesAsync(house, tiers[0], default);
-        Assert.Equal(new CraftingAmounts(200, 285), Assert.Single(estimates[100]).Amounts);
+        var estimate = Assert.Single(estimates[100]);
+        Assert.Equal(new CraftingAmounts(200, 285), estimate.Amounts);
+        Assert.Equal(3.5m, estimate.AverageAvailableVolume);
         var cache = await db.ScreenerSlotStatCache.AsNoTracking().OrderBy(row => row.ItemId).ToArrayAsync();
         Assert.Equal([1, 2], cache.Select(row => row.ItemId));
         await explorer.GetEstimatesAsync(house, tiers[2], default);
@@ -94,16 +96,16 @@ public sealed partial class ImporterAuctionTests
         Assert.Null(original.MedianHourlyP5Copper);
         Assert.Null((await analytics.GetItemStatsAsync("eu", 123, 1, default))!.Screener.MedianHourlyP5Copper);
 
-        var prices = await analytics.GetRepresentativePricesAsync("eu", 123, [1, 1, 2, 3], default);
-        Assert.Equal(2, prices.Count);
-        Assert.Equal(15, prices[1]);
-        Assert.Equal(2, prices[2]);
+        var stats = await analytics.GetCraftingItemStatsAsync("eu", 123, [1, 1, 2, 3], default);
+        Assert.Equal(2, stats.Count);
+        Assert.Equal(new CraftingItemStats(15, 16m / 9), stats[1]);
+        Assert.Equal(new CraftingItemStats(2, 8m / 9), stats[2]);
         var rows = await db.ScreenerSlotStatCache.AsNoTracking().OrderBy(row => row.ItemId).ToArrayAsync();
         Assert.Equal(original.Id, rows[0].Id);
         Assert.Equal(Summary(original), Summary(rows[0]));
         Assert.Equal((May(1), May(8), 2L, 3L, 80m), Summary(rows[1]));
-        var hit = await analytics.GetRepresentativePricesAsync("eu", 123, [1, 2], default);
-        Assert.Equal(prices, hit);
+        var hit = await analytics.GetCraftingItemStatsAsync("eu", 123, [1, 2], default);
+        Assert.Equal(stats, hit);
         Assert.Equal(rows.Select(row => row.Id), await db.ScreenerSlotStatCache
             .OrderBy(row => row.ItemId).Select(row => row.Id).ToArrayAsync());
     }
@@ -123,13 +125,13 @@ public sealed partial class ImporterAuctionTests
         using var scope = app.Services.CreateScope();
         await WaitForAuditAsync(db, Finished, 1);
         var analytics = scope.ServiceProvider.GetRequiredService<IArbitrageAnalyticsService>();
-        Assert.Equal(100, (await analytics.GetRepresentativePricesAsync("eu", 123, [1], default))[1]);
+        Assert.Equal(100, (await analytics.GetCraftingItemStatsAsync("eu", 123, [1], default))[1].UnitPriceCopper);
 
         (time, price) = (May(8, 12), 149L);
         app.Clock.Advance(TimeSpan.FromMinutes(30));
         await WaitForAuditAsync(db, Finished, 2);
         Assert.Empty(await db.ScreenerSlotStatCache.ToListAsync());
-        Assert.Equal(125, (await analytics.GetRepresentativePricesAsync("eu", 123, [1], default))[1]);
+        Assert.Equal(125, (await analytics.GetCraftingItemStatsAsync("eu", 123, [1], default))[1].UnitPriceCopper);
         var updated = await db.ScreenerSlotStatCache.AsNoTracking().SingleAsync();
         Assert.Equal((May(2), May(9), 100L, 149L, 49m), Summary(updated));
     }
@@ -138,16 +140,17 @@ public sealed partial class ImporterAuctionTests
     [InlineData(100, 300, 285, 85, "42.5")]
     [InlineData(100, 180, 171, -29, "-14.5")]
     [InlineData(95, 200, 190, 0, "0")]
-    public void EstimatesKeepGainsLossesAndBreakEven(int inputPrice, int outputPrice, int reward, int profit, string change)
+    public void EstimatesKeepGainsLossesAndBreakEven(int inputPrice, int outputPrice, int revenue, int profit, string roi)
     {
         var recipe = new BattleNetRecipe { Items = [CraftItem(1, Ingredient, 1), CraftItem(1, Ingredient, 1),
             CraftItem(2, Output, 1)] };
         var estimate = Assert.Single(CraftingExplorer.Estimate(recipe,
-            new Dictionary<int, long> { [1] = inputPrice, [2] = outputPrice }));
+            new Dictionary<int, CraftingItemStats> { [1] = new(inputPrice, 8), [2] = new(outputPrice, 4) }));
         var amounts = Assert.IsType<CraftingAmounts>(estimate.Amounts);
-        Assert.Equal((2m * inputPrice, (decimal)reward, (decimal)profit),
-            (amounts.Cost, amounts.Reward, amounts.Profit));
-        Assert.Equal(decimal.Parse(change, System.Globalization.CultureInfo.InvariantCulture), amounts.ChangeFromCost);
+        Assert.Equal((2m * inputPrice, (decimal)revenue, (decimal)profit),
+            (amounts.Cost, amounts.Revenue, amounts.Profit));
+        Assert.Equal(decimal.Parse(roi, System.Globalization.CultureInfo.InvariantCulture), amounts.RoiPercentage);
+        Assert.Equal(4m, estimate.AverageAvailableVolume);
     }
 
     [Fact]
@@ -155,28 +158,35 @@ public sealed partial class ImporterAuctionTests
     {
         var recipe = new BattleNetRecipe { Items = [
             CraftItem(1, Ingredient, 2), CraftItem(2, Ingredient, 0.5m),
-            CraftItem(3, Output, 10), CraftItem(4, AllianceOutput, null, 1, 2), CraftItem(5, HordeOutput, 1)] };
-        var prices = new Dictionary<int, long> { [1] = 100, [2] = 11, [3] = 1000, [4] = 300, [5] = 200 };
-        var estimates = CraftingExplorer.Estimate(recipe, prices);
+            CraftItem(3, Output, 10), CraftItem(4, AllianceOutput, null, 1, 2),
+            CraftItem(4, AllianceOutput, 1), CraftItem(6, AllianceOutput, 1), CraftItem(5, HordeOutput, 1)] };
+        var stats = new Dictionary<int, CraftingItemStats>
+        {
+            [1] = new(100, 8), [2] = new(11, 6), [3] = new(1000, 40),
+            [4] = new(300, 9.5m), [5] = new(200, 12), [6] = new(50, 20)
+        };
+        var estimates = CraftingExplorer.Estimate(recipe, stats);
         Assert.Collection(estimates,
             alliance =>
             {
                 Assert.Equal(AllianceOutput, alliance.OutputKind);
                 Assert.True(alliance.UsesMidpoint);
-                Assert.Equal(new CraftingAmounts(205.5m, 427.5m), alliance.Amounts);
+                Assert.Equal(new CraftingAmounts(205.5m, 760m), alliance.Amounts);
+                Assert.Equal(29.5m, alliance.AverageAvailableVolume);
             },
             horde =>
             {
                 Assert.Equal(HordeOutput, horde.OutputKind);
                 Assert.False(horde.UsesMidpoint);
                 Assert.Equal(new CraftingAmounts(205.5m, 190m), horde.Amounts);
+                Assert.Equal(12m, horde.AverageAvailableVolume);
             });
         foreach (var itemId in new[] { 2, 3, 5 })
         {
-            var price = prices[itemId];
-            prices.Remove(itemId);
-            Assert.Empty(CraftingExplorer.Estimate(recipe, prices));
-            prices.Add(itemId, price);
+            var itemStats = stats[itemId];
+            stats.Remove(itemId);
+            Assert.Empty(CraftingExplorer.Estimate(recipe, stats));
+            stats.Add(itemId, itemStats);
         }
     }
 
@@ -208,12 +218,13 @@ public sealed partial class ImporterAuctionTests
     {
         db.AuctionHouses.AddRange(new[] { 113, 123, 125 }.Select(id => new AuctionHouse { Region = "eu", HouseId = id }));
         db.AuctionHouses.Add(new AuctionHouse { Region = "us", HouseId = 123 });
-        AddScreenerSnapshot(db, 1, May(8), [Listing(1, 100, 4), Listing(2, 300, 6), Listing(7, 100, 1),
+        AddScreenerSnapshot(db, 1, May(8), [Listing(1, 100, 4), Listing(2, 300, 6), Listing(2, 350, 1), Listing(7, 100, 1),
             Listing(8, 200, 1), Listing(11, 0, 1)],
             houseName: "Alliance");
         AddScreenerSnapshot(db, 2, May(8), [Listing(1, 100, 4), Listing(2, 180, 6), Listing(9, 100, 1)], houseId: 113);
         AddScreenerSnapshot(db, 3, May(8), [Listing(1, 400, 4), Listing(8, 200, 6)], region: "us");
         AddScreenerSnapshot(db, 4, May(8), [], houseId: 125);
+        AddScreenerSnapshot(db, 5, May(8, 1), [Listing(2, 0, 100)], houseName: "Alliance");
         var root = CatalogItem(1, "Earth Root", 7, 9);
         root.MediaId = 101;
         db.BattleNetItems.AddRange(root, CatalogItem(2, "Tonic", 7, 9),

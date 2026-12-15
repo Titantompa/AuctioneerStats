@@ -10,6 +10,8 @@ namespace WoWAHStats.Services;
 public sealed record ItemStats(int ItemId, decimal MinimumUnitPriceCopper, decimal TotalUnitsAvailable,
     ScreenerSlotStatCache Screener);
 
+public sealed record CraftingItemStats(long UnitPriceCopper, decimal AverageListedUnits);
+
 public sealed class LiquidityDepthOptions
 {
     public int MaxLevels { get; set; } = 25;
@@ -44,7 +46,7 @@ public interface IArbitrageAnalyticsService
     Task<IReadOnlyList<ItemStats>> GetItemStatsAsync(string region, int houseId, IReadOnlyList<int> itemIds,
         CancellationToken cancellationToken);
 
-    Task<IReadOnlyDictionary<int, long>> GetRepresentativePricesAsync(string region, int houseId,
+    Task<IReadOnlyDictionary<int, CraftingItemStats>> GetCraftingItemStatsAsync(string region, int houseId,
         IReadOnlyCollection<int> itemIds, CancellationToken cancellationToken);
 }
 
@@ -245,16 +247,17 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         return results;
     }
 
-    public async Task<IReadOnlyDictionary<int, long>> GetRepresentativePricesAsync(string region, int houseId,
+    public async Task<IReadOnlyDictionary<int, CraftingItemStats>> GetCraftingItemStatsAsync(string region, int houseId,
         IReadOnlyCollection<int> itemIds, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var prices = new Dictionary<int, long>();
+        var stats = new Dictionary<int, CraftingItemStats>();
         if (itemIds.Count == 0)
-            return prices;
+            return stats;
 
         await using var db = await contexts.CreateDbContextAsync(cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var pricedItems = new List<(int ItemId, long Price, UtcSlot Bounds)>();
         foreach (var itemId in itemIds.Distinct())
         {
             var latest = await EligibleSnapshots(db, region, houseId, itemId)
@@ -266,12 +269,27 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
             var summary = await ReadOrAddScreenerAsync(db, region, houseId, itemId, bounds, cancellationToken,
                 requireMedian: true);
             if (summary?.MedianHourlyP5Copper is long price)
-                prices.Add(itemId, price);
+                pricedItems.Add((itemId, price, bounds));
+        }
+
+        foreach (var window in pricedItems.GroupBy(item => item.Bounds))
+        {
+            var scans = InScreenerWindow(db.CommoditySnapshots.Where(scan =>
+                scan.Region == region && scan.HouseId == houseId), window.Key);
+            var scanCount = await scans.CountAsync(cancellationToken);
+            var windowItemIds = window.Select(item => item.ItemId).ToArray();
+            var listedUnits = await scans.SelectMany(scan => scan.Observations)
+                .Where(o => windowItemIds.Contains(o.ItemId) && o.UnitPriceCopper > 0 && o.Quantity > 0)
+                .GroupBy(o => o.ItemId)
+                .Select(group => new { ItemId = group.Key, Units = group.Sum(o => (decimal)o.Quantity) })
+                .ToDictionaryAsync(row => row.ItemId, row => row.Units, cancellationToken);
+            foreach (var item in window)
+                stats.Add(item.ItemId, new CraftingItemStats(item.Price, listedUnits[item.ItemId] / scanCount));
         }
 
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return prices;
+        return stats;
     }
 
     private static UtcSlot SevenDayWindow(DateTime anchorUtc) => ResolveLookback(anchorUtc, TimeSpan.FromDays(7));
@@ -296,9 +314,7 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         if (cached is not null && (!requireMedian || cached.MedianHourlyP5Copper.HasValue))
             return cached;
 
-        var snapshots = EligibleSnapshots(db, region, houseId, itemId).Where(snapshot =>
-            (snapshot.UpstreamSnapshotUtc ?? snapshot.DownloadedUtc) >= bounds.StartUtc
-            && (snapshot.UpstreamSnapshotUtc ?? snapshot.DownloadedUtc) <= bounds.EndUtc);
+        var snapshots = InScreenerWindow(EligibleSnapshots(db, region, houseId, itemId), bounds);
         var history = await ReadStatisticsAsync(snapshots, region, houseId, itemId, cancellationToken);
         if (history.Count == 0)
             return null;
@@ -349,6 +365,11 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         return CommodityStatistics.CalculateSnapshots(history, history.SelectMany(snapshot => snapshot.Observations),
             region, houseId, itemId);
     }
+
+    private static IQueryable<CommoditySnapshot> InScreenerWindow(IQueryable<CommoditySnapshot> snapshots,
+        UtcSlot bounds) =>
+        snapshots.Where(snapshot => (snapshot.UpstreamSnapshotUtc ?? snapshot.DownloadedUtc) >= bounds.StartUtc
+            && (snapshot.UpstreamSnapshotUtc ?? snapshot.DownloadedUtc) <= bounds.EndUtc);
 
     private static void ValidateBounds(UtcSlot bounds)
     {

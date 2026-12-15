@@ -9,12 +9,13 @@ public sealed record CraftingProfession(int Id, string Name, CraftingSkillTier[]
 public sealed record CraftingSkillTier(int Id, string Name, BattleNetRecipe[] Recipes);
 public sealed record CraftingItem(string Name, string Quality, string? IconUrl);
 
-public sealed record CraftingEstimate(BattleNetRecipeItemKind OutputKind, CraftingAmounts Amounts, bool UsesMidpoint);
+public sealed record CraftingEstimate(BattleNetRecipeItemKind OutputKind, CraftingAmounts Amounts,
+    decimal AverageAvailableVolume, bool UsesMidpoint);
 
-public sealed record CraftingAmounts(decimal Cost, decimal Reward)
+public sealed record CraftingAmounts(decimal Cost, decimal Revenue)
 {
-    public decimal Profit => Reward - Cost;
-    public decimal ChangeFromCost => Profit / Cost * 100;
+    public decimal Profit => Revenue - Cost;
+    public decimal RoiPercentage => Profit / Cost * 100;
 }
 
 public sealed class CraftingExplorer(IDbContextFactory<AppDbContext> contexts, IArbitrageAnalyticsService analytics)
@@ -70,24 +71,24 @@ public sealed class CraftingExplorer(IDbContextFactory<AppDbContext> contexts, I
         CraftingSkillTier tier, CancellationToken token)
     {
         var itemIds = tier.Recipes.SelectMany(recipe => recipe.Items).Select(item => item.ItemId).Distinct().ToArray();
-        var prices = await analytics.GetRepresentativePricesAsync(house.Region, house.HouseId, itemIds, token);
+        var stats = await analytics.GetCraftingItemStatsAsync(house.Region, house.HouseId, itemIds, token);
         await using var db = await contexts.CreateDbContextAsync(token);
         var ns = ItemCatalog.NamespacePrefix + house.Region;
         var knownIds = await db.BattleNetItems.Where(i => i.Namespace == ns && i.Locale == ItemCatalog.Locale
                 && itemIds.Contains(i.ItemId)).Select(i => i.ItemId).ToHashSetAsync(token);
         return tier.Recipes.Where(recipe => recipe.Items.All(item => knownIds.Contains(item.ItemId)))
-            .Select(recipe => (recipe.RecipeId, Estimates: Estimate(recipe, prices)))
+            .Select(recipe => (recipe.RecipeId, Estimates: Estimate(recipe, stats)))
             .Where(result => result.Estimates.Length > 0)
             .ToDictionary(result => result.RecipeId, result => result.Estimates);
     }
 
-    public static CraftingEstimate[] Estimate(BattleNetRecipe recipe, IReadOnlyDictionary<int, long> prices)
+    public static CraftingEstimate[] Estimate(BattleNetRecipe recipe, IReadOnlyDictionary<int, CraftingItemStats> stats)
     {
-        if (recipe.Items.Any(item => prices.GetValueOrDefault(item.ItemId) <= 0))
+        if (recipe.Items.Any(item => !stats.TryGetValue(item.ItemId, out var itemStats) || itemStats.UnitPriceCopper <= 0))
             return [];
 
         var ingredients = recipe.Items.Where(item => item.Kind == BattleNetRecipeItemKind.Ingredient).ToArray();
-        var cost = Total(ingredients, prices);
+        var cost = Total(ingredients, stats);
         var rangedIngredients = ingredients.Any(item => item.Quantity is null);
         var outputs = recipe.Items.Where(item => item.Kind != BattleNetRecipeItemKind.Ingredient);
         if (outputs.Any(item => item.Kind != BattleNetRecipeItemKind.Output))
@@ -95,18 +96,20 @@ public sealed class CraftingExplorer(IDbContextFactory<AppDbContext> contexts, I
 
         return outputs.GroupBy(item => item.Kind).Select(group =>
         {
-            var amounts = new CraftingAmounts(cost, Total(group, prices) * 0.95m);
-            return new CraftingEstimate(group.Key, amounts, rangedIngredients || group.Any(item => item.Quantity is null));
+            var amounts = new CraftingAmounts(cost, Total(group, stats) * 0.95m);
+            var volume = group.Select(item => item.ItemId).Distinct().Sum(itemId => stats[itemId].AverageListedUnits);
+            return new CraftingEstimate(group.Key, amounts, volume,
+                rangedIngredients || group.Any(item => item.Quantity is null));
         }).ToArray();
     }
 
-    private static decimal Total(IEnumerable<BattleNetRecipeItem> items, IReadOnlyDictionary<int, long> prices)
+    private static decimal Total(IEnumerable<BattleNetRecipeItem> items, IReadOnlyDictionary<int, CraftingItemStats> stats)
     {
         decimal total = 0;
         foreach (var item in items)
         {
             var quantity = item.Quantity ?? (item.MinimumQuantity!.Value + item.MaximumQuantity!.Value) / 2;
-            total += quantity * prices[item.ItemId];
+            total += quantity * stats[item.ItemId].UnitPriceCopper;
         }
         return total;
     }

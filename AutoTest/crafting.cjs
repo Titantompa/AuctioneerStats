@@ -33,6 +33,9 @@ async function run() {
         await tier.click();
         await retry.click();
         await page.getByText('−14.5%', { exact: true }).waitFor();
+        assert.deepEqual(await page.locator('.estimate dt').allTextContents(),
+            ['Cost', 'Revenue', 'Profit', 'Average available volume', 'ROI']);
+        assert.equal(await page.locator('.estimate dd').nth(3).textContent(), '6.0');
         assert.equal(await page.getByText('+42.5%', { exact: true }).count(), 0);
         await page.locator('summary').filter({ hasText: /^Potion$/ }).click();
         const root = page.getByRole('link', { name: 'Earth Root' });
@@ -43,6 +46,7 @@ async function run() {
         await profession.click();
         await tier.click();
         await page.getByText('+42.5%', { exact: true }).waitFor();
+        assert.equal(await page.locator('.estimate dd').nth(3).textContent(), '3.5');
         await page.locator('summary').filter({ hasText: /^Potion$/ }).click();
         assert.equal(await root.getAttribute('href'), '/item/1?region=eu&houseId=123');
         assert.equal(await root.locator('img').getAttribute('src'), 'https://example.test/dust-eu.png');

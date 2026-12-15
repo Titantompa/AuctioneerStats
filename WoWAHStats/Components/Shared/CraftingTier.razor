@@ -53,9 +53,10 @@
                             }
                             <dl>
                                 <div><dt>Cost</dt><dd><WowMoney Copper="@WholeCopper(amounts.Cost)" /></dd></div>
-                                <div><dt>Reward</dt><dd><WowMoney Copper="@WholeCopper(amounts.Reward)" /></dd></div>
+                                <div><dt>Revenue</dt><dd><WowMoney Copper="@WholeCopper(amounts.Revenue)" /></dd></div>
                                 <div><dt>Profit</dt><dd><WowMoney Copper="@WholeCopper(amounts.Profit)" /></dd></div>
-                                <div><dt>Change from cost</dt><dd>@FormatChange(amounts.ChangeFromCost)</dd></div>
+                                <div><dt>Average available volume</dt><dd>@estimate.AverageAvailableVolume.ToString("N1", CultureInfo.InvariantCulture)</dd></div>
+                                <div><dt>ROI</dt><dd>@FormatRoi(amounts.RoiPercentage)</dd></div>
                             </dl>
                             @if (estimate.UsesMidpoint)
                             {
@@ -131,10 +132,10 @@
 
     private static string FormatQuantity(decimal quantity) => quantity.ToString("G29", CultureInfo.InvariantCulture);
 
-    private static string FormatChange(decimal change)
+    private static string FormatRoi(decimal percentage)
     {
-        var sign = change > 0 ? "+" : change < 0 ? "−" : "";
-        var rounded = decimal.Round(decimal.Abs(change), 1, MidpointRounding.AwayFromZero);
+        var sign = percentage > 0 ? "+" : percentage < 0 ? "−" : "";
+        var rounded = decimal.Round(decimal.Abs(percentage), 1, MidpointRounding.AwayFromZero);
         return sign + rounded.ToString("0.0", CultureInfo.InvariantCulture) + "%";
     }
 
