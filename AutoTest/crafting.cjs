@@ -106,7 +106,12 @@ async function run() {
         await page.getByText(/Asia\/Kathmandu|Asia\/Katmandu/).waitFor();
         await page.getByRole('status').filter({ hasText: 'Loading recipe estimates' }).waitFor();
         await lookback.selectOption('SevenDays');
-        await page.getByRole('table', { name: 'All days Output hourly estimates' }).waitFor();
+        const summaries = page.locator('.recipe-day-group');
+        const allDays = summaries.and(page.getByRole('region', { name: 'All days', exact: true }));
+        await allDays.locator('.recipe-buys').getByText('05:00', { exact: true }).waitFor();
+        await allDays.getByText('at 05:00', { exact: true }).waitFor();
+        assert.equal(await page.getByRole('table').count(), 1);
+        await page.getByRole('table', { name: 'Ingredients and outputs' }).waitFor();
         const chart = page.locator('.recipe-chart');
         await chart.locator('.supply-cell').first().waitFor();
         assert.equal(await chart.locator('.price-curve.median').count(), 0);
@@ -131,16 +136,20 @@ async function run() {
         await tooltip.getByText(/78\.1[23]%/).waitFor();
         await inspect.press('Escape');
         await days.selectOption('Compare');
-        await page.getByRole('table', { name: 'Weekdays Output hourly estimates' }).getByText('05:00').waitFor();
-        await page.getByRole('region', { name: 'Weekends', exact: true }).getByText('Vendor price estimate').waitFor();
-        await page.getByRole('region', { name: 'Weekdays', exact: true }).getByText(/vendor est\. 5c/).waitFor();
+        const weekdays = summaries.and(page.getByRole('region', { name: 'Weekdays', exact: true }));
+        const weekends = summaries.and(page.getByRole('region', { name: 'Weekends', exact: true }));
+        await weekdays.locator('.recipe-buys').getByText('05:00', { exact: true }).waitFor();
+        await weekdays.getByText('at 05:00', { exact: true }).waitFor();
+        await weekends.getByText('Vendor price estimate').waitFor();
+        await weekdays.getByText(/vendor est\. 5c/).waitFor();
+        assert.equal(await page.getByRole('table').count(), 1);
         await chart.locator('.vendor-price[data-series="Earth Root (vendor purchase)"]').waitFor({ state: 'attached' });
         assert.equal(await page.locator('output').textContent(), '2026-05-02 – 2026-05-08');
         await page.getByRole('navigation', { name: 'Recipe markets' }).getByRole('link', { name: /113/ }).click();
         const marketItem = page.getByRole('table', { name: 'Ingredients and outputs' })
             .getByRole('link', { name: 'Earth Root' }).and(page.locator('[href="/item/1?region=eu&houseId=113"]'));
         await marketItem.waitFor();
-        await page.getByRole('table', { name: 'Weekdays Output hourly estimates' }).waitFor();
+        await weekdays.getByText('at 05:00', { exact: true }).waitFor();
         assert.equal(await lookback.inputValue(), 'SevenDays');
         assert.equal(await days.inputValue(), 'Compare');
         await marketItem.click();

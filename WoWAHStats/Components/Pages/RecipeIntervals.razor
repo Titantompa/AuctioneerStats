@@ -118,31 +118,6 @@
                         {
                             <p>Uses quantity range midpoints.</p>
                         }
-                        @if (Details.Selected?.House is not null)
-                        {
-                            <table class="market-table recipe-hours" aria-label="@($"{group.Label} {label} hourly estimates")">
-                                <thead>
-                                    <tr>
-                                        <th scope="col">Local hour</th>
-                                        <th scope="col">Cost</th>
-                                        <th scope="col">Net revenue</th>
-                                        <th scope="col">Profit</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @for (var hour = 0; hour < sell.Hours.Length; hour++)
-                                    {
-                                        var values = sell.Hours[hour];
-                                        <tr>
-                                            <th scope="row">@HourLabel(hour)</th>
-                                            <td><OptionalMoney Copper="values.Cost" /></td>
-                                            <td><OptionalMoney Copper="values.Revenue" /></td>
-                                            <td><OptionalMoney Copper="values.Profit" /></td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        }
                     </section>
                 }
             </section>

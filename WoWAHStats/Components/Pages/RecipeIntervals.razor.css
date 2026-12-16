@@ -32,16 +32,3 @@
 .recipe-alternative + .recipe-alternative {
     margin-block-start: 1.5rem;
 }
-
-.recipe-hours {
-    min-width: 0;
-    table-layout: fixed;
-    font-variant-numeric: tabular-nums;
-}
-
-@media (max-width: 40rem) {
-    .recipe-hours :is(th, td) {
-        padding-inline: .35rem;
-        overflow-wrap: anywhere;
-    }
-}
