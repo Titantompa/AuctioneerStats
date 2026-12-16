@@ -1,0 +1,116 @@
+@using Core.Data.Entities
+@implements IDisposable
+@inject CraftingExplorer Explorer
+@inject ILogger<CraftingRecipeDisclosure> Logger
+
+<button class="recipe-toggle" type="button" aria-expanded="@(_open ? "true" : "false")"
+        aria-busy="@(_pending is not null ? "true" : "false")"
+        disabled="@(_pending is not null)" @onclick="ToggleAsync">@Recipe.Name</button>
+@if (_open)
+{
+    if (_pending is not null)
+    {
+        <p class="crafting-loading" role="status">Loading ingredients and outputs…</p>
+    }
+    else if (_details is null)
+    {
+        <p role="status">Ingredients and outputs could not be loaded.</p>
+        <button class="primary-button" type="button" @onclick="LoadAsync">Retry details</button>
+    }
+    else
+    {
+        <div class="market-scroll recipe-items">
+            <table class="market-table" aria-label="@($"{Recipe.Name} ingredients and outputs")">
+                <thead>
+                    <tr>
+                        <th scope="col">Item</th>
+                        <th scope="col">Quantity</th>
+                        <th scope="col">P5 low</th>
+                        <th scope="col">P5 median</th>
+                        <th scope="col">P5 high</th>
+                        <th scope="col">Avg volume</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Recipe.Items)
+                    {
+                        var display = _details.Items[item.ItemId];
+                        var stats = _details.ItemStats.GetValueOrDefault(item.ItemId);
+                        <tr>
+                            <th scope="row">
+                                <WowItemBadge ItemId="item.ItemId" Name="@display.Name"
+                                              Quality="@display.Quality" IconUrl="@display.IconUrl" Size="sm"
+                                              Href="@(display.HasItemPage ? Market.House?.ItemUrl(item.ItemId) : null)" />
+                                <small>@RecipePricing.ItemRole(item.Kind)</small>
+                            </th>
+                            <td>@RecipePricing.QuantityText(item)</td>
+                            <td><OptionalMoney Copper="stats?.LowestHourlyP5Copper" /></td>
+                            <td>
+                                @if (item.Kind == BattleNetRecipeItemKind.Ingredient)
+                                {
+                                    <IngredientPrice AuctionCopper="stats?.UnitPriceCopper"
+                                                     VendorCopper="@RecipePricing.WholeCopper(display.Vendor.Purchase)" />
+                                }
+                                else
+                                {
+                                    <OptionalMoney Copper="stats?.UnitPriceCopper" />
+                                    @if (RecipePricing.WholeCopper(display.Vendor.Sell) is long sell)
+                                    {
+                                        <small>Vendor sell-back estimate <WowMoney Copper="sell" /></small>
+                                    }
+                                }
+                            </td>
+                            <td><OptionalMoney Copper="stats?.HighestHourlyP5Copper" /></td>
+                            <td>@RecipePricing.VolumeText(stats?.AverageListedUnits)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public BattleNetRecipe Recipe { get; set; } = null!;
+    [Parameter, EditorRequired] public RecipeMarket Market { get; set; } = null!;
+
+    private bool _open;
+    private CancellationTokenSource? _pending;
+    private CraftingRecipeDetails? _details;
+
+    private Task ToggleAsync()
+    {
+        if (_pending is not null)
+            return Task.CompletedTask;
+
+        _open = !_open;
+        return _open && _details is null ? LoadAsync() : Task.CompletedTask;
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_pending is not null)
+            return;
+
+        using var request = new CancellationTokenSource();
+        _pending = request;
+        try
+        {
+            var details = await Task.Run(() => Explorer.GetDetailsAsync(Market, Recipe, request.Token), request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            _details = details;
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "Could not load details for recipe {RecipeId} in {Region} house {HouseId}.",
+                Recipe.RecipeId, Market.Region, Market.House?.HouseId);
+        }
+        finally
+        {
+            _pending = null;
+        }
+    }
+
+    public void Dispose() => _pending?.Cancel();
+}

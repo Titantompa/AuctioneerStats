@@ -58,11 +58,13 @@ public sealed partial class ImporterAuctionTests
         var explorer = scope.ServiceProvider.GetRequiredService<CraftingExplorer>();
         var market = new RecipeMarket("kr", null);
         var profession = Assert.Single((await explorer.GetMarketAsync(market, default)).Professions);
-        var prices = await explorer.GetEstimatesAsync(market, profession, default);
-        var estimate = Assert.Single(prices.Estimates[200]);
+        var estimates = await explorer.GetEstimatesAsync(market, profession, default);
+        var estimate = Assert.Single(estimates[200]);
         Assert.Equal(new CraftingAmounts(5m, 20m), estimate.Amounts);
         Assert.Null(estimate.AverageAvailableVolume);
-        Assert.Empty(prices.ItemStats);
+        var recipe = Assert.Single(profession.Recipes);
+        var details = await explorer.GetDetailsAsync(market, recipe, default);
+        Assert.Empty(details.ItemStats);
     }
 
     [Fact]

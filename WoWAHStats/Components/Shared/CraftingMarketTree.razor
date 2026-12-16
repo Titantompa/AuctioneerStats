@@ -90,7 +90,7 @@
         {
             if (Selected is { } house)
             {
-                var market = await Explorer.GetMarketAsync(house, request.Token);
+                var market = await Task.Run(() => Explorer.GetMarketAsync(house, request.Token), request.Token);
                 request.Token.ThrowIfCancellationRequested();
                 _market = market;
             }

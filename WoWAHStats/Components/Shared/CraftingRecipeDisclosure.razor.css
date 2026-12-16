@@ -1,0 +1,46 @@
+.recipe-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: .55rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+}
+
+.recipe-toggle:enabled {
+    cursor: pointer;
+}
+
+.recipe-toggle:enabled:hover,
+.recipe-toggle[aria-expanded="true"] {
+    color: var(--accent-hover);
+}
+
+.recipe-toggle::before {
+    content: "";
+    width: .4rem;
+    height: .4rem;
+    flex: none;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(-45deg);
+}
+
+.recipe-toggle[aria-expanded="true"]::before {
+    transform: rotate(45deg);
+}
+
+.recipe-items {
+    margin: .5rem 0 0 1rem;
+    border: 1px solid var(--border);
+    border-radius: .4rem;
+    background: var(--bg-canvas);
+}
+
+.recipe-items tbody tr:last-child > * {
+    border-bottom: 0;
+}

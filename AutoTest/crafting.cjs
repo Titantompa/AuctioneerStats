@@ -16,7 +16,7 @@ async function run() {
         const house = page.getByLabel('Auction house');
         const profession = page.getByRole('button', { name: 'Alchemy', exact: true });
         const sort = page.getByLabel('Sort by');
-        const recipes = page.locator('.recipe-list summary');
+        const recipes = page.locator('.recipe-toggle');
         const potion = recipes.filter({ hasText: /^Potion$/ });
         const retry = page.getByRole('button', { name: 'Retry prices' });
 
@@ -26,6 +26,8 @@ async function run() {
         assert.equal(await page.locator('.estimate').count(), 0);
         await profession.click();
         await page.getByText('Loading craft estimates…').waitFor();
+        assert.equal(await profession.isDisabled(), true);
+        assert.equal(await profession.getAttribute('aria-busy'), 'true');
 
         await house.selectOption('eu-113');
         await profession.and(page.locator('[aria-expanded="false"]')).waitFor();
@@ -36,7 +38,13 @@ async function run() {
             ['Cost', 'Revenue', 'Profit', 'Avg volume', 'ROI']);
         assert.equal(await page.locator('.estimate dd').nth(3).textContent(), '6');
         assert.equal(await page.getByText('+42.5%', { exact: true }).count(), 0);
+        assert.equal(await page.locator('.recipe-items').count(), 0);
         await potion.click();
+        await page.getByText('Loading ingredients and outputs…').waitFor();
+        assert.equal(await potion.isDisabled(), true);
+        assert.equal(await potion.getAttribute('aria-busy'), 'true');
+        assert.equal(await page.locator('.recipe-items').count(), 0);
+        await page.getByRole('button', { name: 'Retry details' }).click();
         const details = page.getByRole('table', { name: 'Potion ingredients and outputs' });
         const root = details.getByRole('link', { name: 'Earth Root' });
         assert.equal(await root.getAttribute('href'), '/item/1?region=eu&houseId=113');
@@ -46,8 +54,11 @@ async function run() {
         await profession.click();
         await page.getByText('+42.5%', { exact: true }).waitFor();
         assert.deepEqual(await recipes.allTextContents(), ['Additional', 'Potion']);
+        assert.equal(await page.locator('.recipe-items').count(), 0);
         await potion.click();
-        assert.equal(await potion.locator('xpath=../..').locator('.estimate dd').nth(3).textContent(), '4');
+        await root.waitFor();
+        assert.equal(await page.locator('.recipe-items').count(), 1);
+        assert.equal(await potion.locator('..').locator('.estimate dd').nth(3).textContent(), '4');
         assert.equal(await root.getAttribute('href'), '/item/1?region=eu&houseId=123');
         assert.equal(await root.locator('img').getAttribute('src'), 'https://example.test/dust-eu.png');
         assert.deepEqual(await details.getByRole('columnheader').allTextContents(),
@@ -60,6 +71,10 @@ async function run() {
         await recipes.filter({ hasText: /^Additional$/ }).click();
         const otherInput = page.getByRole('row').filter({ hasText: 'Other Input' });
         assert.equal(await otherInput.getByRole('cell').last().textContent(), '0');
+        await potion.click();
+        await details.waitFor({ state: 'detached' });
+        await potion.click();
+        await root.waitFor();
 
         await page.getByText('1–3', { exact: true }).waitFor();
         await page.getByText('Uses quantity range midpoints.', { exact: true }).waitFor();
@@ -98,11 +113,12 @@ async function run() {
         await page.getByRole('region', { name: 'Weekdays', exact: true }).getByText(/vendor est\. 5c/).waitFor();
         assert.equal(await page.locator('output').textContent(), '2026-05-02 – 2026-05-08');
         await page.getByRole('navigation', { name: 'Recipe markets' }).getByRole('link', { name: /113/ }).click();
+        const marketItem = page.getByRole('table', { name: 'Ingredients and outputs' })
+            .getByRole('link', { name: 'Earth Root' }).and(page.locator('[href="/item/1?region=eu&houseId=113"]'));
+        await marketItem.waitFor();
         await page.getByRole('table', { name: 'Weekdays Output hourly estimates' }).waitFor();
         assert.equal(await lookback.inputValue(), 'SevenDays');
         assert.equal(await days.inputValue(), 'Compare');
-        const marketItem = page.getByRole('table', { name: 'Ingredients and outputs' }).getByRole('link', { name: 'Earth Root' });
-        assert.equal(await marketItem.getAttribute('href'), '/item/1?region=eu&houseId=113');
         await marketItem.click();
         await page.getByRole('heading', { name: 'Hourly trends' }).waitFor();
         assert.equal(await lookback.inputValue(), 'SevenDays');

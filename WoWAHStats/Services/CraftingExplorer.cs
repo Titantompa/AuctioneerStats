@@ -4,12 +4,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace WoWAHStats.Services;
 
-public sealed record CraftingMarket(CraftingProfession[] Professions, IReadOnlyDictionary<int, CraftingItem> Items);
+public sealed record CraftingMarket(CraftingProfession[] Professions);
 public sealed record CraftingProfession(int Id, string Name, BattleNetRecipe[] Recipes);
 public sealed record CraftingItem(string Name, string Quality, string? IconUrl, VendorPrices Vendor,
     bool HasItemPage, bool HasAuctionPrice);
-public sealed record CraftingProfessionPrices(IReadOnlyDictionary<int, CraftingEstimate[]> Estimates,
-    IReadOnlyDictionary<int, CraftingItemStats> ItemStats, IReadOnlyDictionary<int, CraftingItem> Items);
+public sealed record CraftingRecipeDetails(IReadOnlyDictionary<int, CraftingItem> Items,
+    IReadOnlyDictionary<int, CraftingItemStats> ItemStats);
 
 public sealed record CraftingEstimate(BattleNetRecipeItemKind OutputKind, CraftingAmounts Amounts,
     decimal? AverageAvailableVolume, bool UsesMidpoint);
@@ -32,13 +32,24 @@ public sealed class CraftingExplorer(IDbContextFactory<AppDbContext> contexts, I
         const string locale = ItemCatalog.Locale;
         var catalogItemIds = db.BattleNetRecipeItems.Where(item => item.Namespace == ns && item.Locale == locale)
             .Select(item => item.ItemId);
-        var display = await RecipeCatalog.ReadItemsAsync(db, market,
-            db.BattleNetItems.Where(item => catalogItemIds.Contains(item.ItemId)), token);
+        var houseId = market.House?.HouseId;
+        var eligible = db.CommoditySnapshots.Where(scan => scan.Region == market.Region && scan.HouseId == houseId)
+            .SelectMany(scan => scan.Observations).Where(row => row.Quantity > 0 && row.UnitPriceCopper > 0)
+            .Select(row => row.ItemId);
+        var availability = await db.BattleNetItems.AsNoTracking()
+            .Where(item => item.Namespace == ns && item.Locale == locale && catalogItemIds.Contains(item.ItemId))
+            .Select(item => new
+            {
+                item.ItemId,
+                Vendor = VendorPrices.From(item.PurchasePriceCopper, item.PurchaseQuantity, item.SellPriceCopper),
+                HasAuctionPrice = houseId.HasValue && eligible.Contains(item.ItemId)
+            }).ToDictionaryAsync(item => item.ItemId, item => (item.Vendor, item.HasAuctionPrice), token);
 
         var recipes = (await RecipeCatalog.CompleteRecipes(db).Where(r => r.Namespace == ns)
             .Include(r => r.Items.OrderBy(item => item.Position))
             .ToListAsync(token)).Where(recipe => RecipePricing.Complete(recipe) && recipe.Items.All(item =>
-                display.ContainsKey(item.ItemId)) && HasPrices(recipe, display)).ToDictionary(recipe => recipe.RecipeId);
+                availability.ContainsKey(item.ItemId)) && HasPrices(recipe, availability))
+            .ToDictionary(recipe => recipe.RecipeId);
 
         var recipeIds = recipes.Keys.ToArray();
         var branches = await (
@@ -60,29 +71,51 @@ public sealed class CraftingExplorer(IDbContextFactory<AppDbContext> contexts, I
                 .Select(row => recipes[row.RecipeId]).OrderBy(r => r.Name, byName)
                 .ThenBy(r => r.RecipeId).ToArray())).ToArray();
 
-        return new CraftingMarket(professions, display);
+        return new CraftingMarket(professions);
     }
 
-    public Task<CraftingProfessionPrices> GetEstimatesAsync(HouseOption house,
+    public Task<Dictionary<int, CraftingEstimate[]>> GetEstimatesAsync(HouseOption house,
         CraftingProfession profession, CancellationToken token) =>
         GetEstimatesAsync(new RecipeMarket(house.Region, house), profession, token);
 
-    public async Task<CraftingProfessionPrices> GetEstimatesAsync(RecipeMarket market,
+    public async Task<Dictionary<int, CraftingEstimate[]>> GetEstimatesAsync(RecipeMarket market,
         CraftingProfession profession, CancellationToken token)
     {
         var itemIds = profession.Recipes.SelectMany(recipe => recipe.Items).Select(item => item.ItemId).Distinct().ToArray();
+        var outputIds = profession.Recipes.SelectMany(RecipePricing.Outputs).SelectMany(group => group)
+            .Select(item => item.ItemId).ToHashSet();
         var stats = market.House is { } house
-            ? await analytics.GetCraftingItemStatsAsync(house.Region, house.HouseId, itemIds, token)
+            ? await analytics.GetCraftingItemStatsAsync(house.Region, house.HouseId, itemIds, token, outputIds)
             : new Dictionary<int, CraftingItemStats>();
         await using var db = await contexts.CreateDbContextAsync(token);
-        var items = await RecipeCatalog.ReadItemsAsync(db, market,
-            db.BattleNetItems.Where(item => itemIds.Contains(item.ItemId)), token);
-        var vendors = items.ToDictionary(pair => pair.Key, pair => pair.Value.Vendor);
-        var estimates = profession.Recipes.Where(recipe => recipe.Items.All(item => items.ContainsKey(item.ItemId)))
+        var ns = ItemCatalog.NamespacePrefix + market.Region;
+        var vendors = await db.BattleNetItems.AsNoTracking()
+            .Where(item => item.Namespace == ns && item.Locale == ItemCatalog.Locale && itemIds.Contains(item.ItemId))
+            .Select(item => new
+            {
+                item.ItemId,
+                Vendor = VendorPrices.From(item.PurchasePriceCopper, item.PurchaseQuantity, item.SellPriceCopper)
+            }).ToDictionaryAsync(item => item.ItemId, item => item.Vendor, token);
+        return profession.Recipes.Where(recipe => recipe.Items.All(item => vendors.ContainsKey(item.ItemId)))
             .Select(recipe => (recipe.RecipeId, Estimates: Estimate(recipe, stats, vendors)))
             .Where(result => result.Estimates.Length > 0)
             .ToDictionary(result => result.RecipeId, result => result.Estimates);
-        return new CraftingProfessionPrices(estimates, stats, items);
+    }
+
+    public async Task<CraftingRecipeDetails> GetDetailsAsync(RecipeMarket market, BattleNetRecipe recipe,
+        CancellationToken token)
+    {
+        var itemIds = recipe.Items.Select(item => item.ItemId).Distinct().ToArray();
+        await using var db = await contexts.CreateDbContextAsync(token);
+        var items = await RecipeCatalog.ReadItemsAsync(db, market,
+            db.BattleNetItems.Where(item => itemIds.Contains(item.ItemId)), token);
+        if (items.Count != itemIds.Length)
+            throw new InvalidOperationException($"Item metadata is missing for recipe {recipe.RecipeId}.");
+
+        var stats = market.House is { } house
+            ? await analytics.GetCraftingItemStatsAsync(house.Region, house.HouseId, itemIds, token)
+            : new Dictionary<int, CraftingItemStats>();
+        return new CraftingRecipeDetails(items, stats);
     }
 
     public static CraftingEstimate[] Estimate(BattleNetRecipe recipe, IReadOnlyDictionary<int, CraftingItemStats> stats,
@@ -103,13 +136,14 @@ public sealed class CraftingExplorer(IDbContextFactory<AppDbContext> contexts, I
             var soldAtAuction = group.Select(item => item.ItemId).Distinct().Where(id =>
                 RecipePricing.UseAuction(Auction(id) * RecipePricing.AuctionProceeds, Vendor(id).Sell)).ToArray();
             estimates.Add(new(group.Key, new(cost, revenue),
-                soldAtAuction.Length == 0 ? null : soldAtAuction.Sum(id => stats[id].AverageListedUnits),
+                soldAtAuction.Length == 0 ? null : soldAtAuction.Sum(id => stats[id].AverageListedUnits!.Value),
                 ingredients.Concat(group).Any(item => item.Quantity is null)));
         }
         return estimates.ToArray();
     }
 
-    private static bool HasPrices(BattleNetRecipe recipe, Dictionary<int, CraftingItem> items) =>
+    private static bool HasPrices(BattleNetRecipe recipe,
+        Dictionary<int, (VendorPrices Vendor, bool HasAuctionPrice)> items) =>
         RecipePricing.Ingredients(recipe).All(row => items[row.ItemId].HasAuctionPrice
             || items[row.ItemId].Vendor.Purchase.HasValue)
         && RecipePricing.Outputs(recipe).Any(group => group.All(row => items[row.ItemId].HasAuctionPrice

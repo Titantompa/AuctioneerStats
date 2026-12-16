@@ -2,7 +2,7 @@
 
 ## Goal
 
-Browse fully priced recipes by auction house and show per-craft cost, net revenue, profit, and ROI alongside average listed output volume per scan. Calculate estimates when the user expands a profession. [Step 5 shared conventions](STEP5.md#shared-conventions)
+Browse fully priced recipes by auction house and show per-craft cost, net revenue, profit, and ROI alongside average listed output volume per scan. Calculate estimates when the user expands a profession and load the ingredient and output table when they expand a recipe. [Step 5 shared conventions](STEP5.md#shared-conventions)
 
 ## Deliverables
 
@@ -16,11 +16,13 @@ Browse fully priced recipes by auction house and show per-craft cost, net revenu
 
 ### On-Demand Pricing
 
-- Initial rendering may read catalog and observation availability data. Start item analytics when a profession is expanded. Batch the distinct ingredient and output item IDs across that profession's recipes and reuse the returned statistics for every occurrence of an item. Opening a recipe uses the loaded statistics.
+- Initial rendering may read catalog and observation availability data. When a profession is expanded, batch the distinct ingredient and output item IDs across its recipes. Resolve the latest eligible scan times in a batch and reuse item prices across recipes. Calculate average volume for the output items used in the estimates.
+- On the first expansion of a recipe, load display metadata and calculate any additional item statistics for that recipe's ingredients and outputs. Reuse existing screener cache entries for the selected market and item windows. Generate and render the table only while its recipe is expanded. Keep the loaded details available for reopening the recipe while its profession stays open.
 - Use each item's existing screener lookback for the selected house. Anchor its seven-day UTC window to its latest eligible snapshot, align the end to the next UTC midnight, and include both endpoints. Use the same eligible observations and hourly P5 series as the item screener. [Item analytics](STEP3-4.md#item-analytics) · [Lookback windows](STEP3-3.md#lookback-windows)
 - Sort the available hourly P5 values by price and take the median. Each hour with data contributes one value. For an even count, use the arithmetic mean of the two middle hours. An item without eligible observations has no price. The item screener's low, high, and spread continue to use their existing calculations.
 - Store the representative unit price in whole copper alongside the existing screener statistics under the same cache key. Add the field through an in-place migration. Populate it on cache misses and fill missing medians in existing rows when requested by an expanded profession. Reuse the existing import and expiry invalidation rules, and coordinate updates through the existing cache transaction path. Recipe totals are calculated from the returned item prices.
-- Show a loading state inside the expanded profession and allow a failed load to be retried there. Discard results from superseded requests. Reset the tree on market change and request prices for the new market only as its professions are opened. Reopening a profession resolves the current item windows through the analytics service so imports and expiry can affect the result.
+- Show a visible loading indicator and status text inside the expanded profession or recipe while its request runs. Disable that branch's expand control until the request finishes so repeated clicks cannot start duplicate work. Keep the auction house selector available and offer a retry inside the affected branch if its load fails.
+- Cancel pending profession and recipe loads when the market changes and discard superseded results. Reset the tree so the new market's professions and recipe details load as they are opened. Reopening a profession resolves the current item windows through the analytics service so imports and expiry can affect the result.
 
 ### Per-Craft Estimate
 
@@ -33,10 +35,11 @@ Browse fully priced recipes by auction house and show per-craft cost, net revenu
 ## Acceptance Checks
 
 - With the authenticated integration test host and migrated SQLite, verify the navigation link, regional catalog and house isolation, recipe membership, quantity display, and market-preserving links. Verify that recipes with missing metadata, partial price coverage, or observations only in another house are omitted.
-- Verify that visiting `/crafting` leaves the item analytics caches untouched. Open a profession and verify that it requests statistics for its distinct recipe item IDs and shows recipes shared by multiple tiers once. Verify that switching houses discards an outstanding result for the former house.
+- Verify that visiting `/crafting` leaves the item analytics caches untouched. Open a profession and verify that it prices its distinct recipe item IDs, calculates volume for the estimate outputs, and shows recipes shared by multiple tiers once. Verify that opening a recipe loads detail data for its item IDs only.
 - Verify the representative price with odd and even numbers of observed hours, including gaps and fractional hourly P5 values. Cover item-specific UTC bounds, first calculation and cache hits, an existing cache row without a median, and recalculation after an import or expiry invalidates the row. Verify that the screener still returns the same low, high, and spread.
 - With two units of an ingredient priced at 100 copper per unit and one output unit priced at 300 copper, verify cost 200, revenue 285, profit 85, and a displayed ROI of `+42.5%`. With the same cost and an output unit priced at 180 copper, verify revenue 171, profit −29, and an ROI of `−14.5%`. Cover break-even, multiple ingredient rows, ranged quantities, faction alternatives replacing a generic output, and missing input or output prices.
-- In a browser test, verify that opening a profession triggers its estimates, sorting by name or ROI reorders its recipes, opening a recipe reveals linked items and their seven-day statistics, and opening a profession after switching auction houses uses the newly selected market. Verify the **Avg volume** labels and midpoint rounding, including `0.5` displaying as `0` and `3.5` displaying as `4`. [Integration test conventions](CONTEXT.md#integration-tests)
+- In a browser test, hold each type of request pending and verify that its loading indicator is visible and its expand control is disabled. Verify that a failed profession or recipe load can be retried and that switching auction houses discards any outstanding result for the former house.
+- In the browser, verify that opening a profession triggers its estimates and that sorting by name or ROI reorders its recipes. Verify that collapsed recipes have no details table, that opening a recipe reveals its linked items and seven-day statistics, and that reopening it within the same profession restores its table. Verify that opening a profession after switching auction houses uses the newly selected market. Check the **Avg volume** labels and midpoint rounding, including `0.5` displaying as `0` and `3.5` displaying as `4`. [Integration test conventions](CONTEXT.md#integration-tests)
 
 ## Implementation Handoff
 

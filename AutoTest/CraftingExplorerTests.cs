@@ -38,28 +38,31 @@ public sealed partial class ImporterAuctionTests
 
         using var scope = app.Services.CreateScope();
         var explorer = scope.ServiceProvider.GetRequiredService<CraftingExplorer>();
-        var house = new HouseOption("eu", 123, "Alliance");
+        var house = new RecipeMarket("eu", new HouseOption("eu", 123, "Alliance"));
         var market = await explorer.GetMarketAsync(house, default);
-        Assert.Equal("Earth Root", market.Items[1].Name);
-        Assert.Equal(EuropeanDustIcon, market.Items[1].IconUrl);
-        Assert.False(market.Items.ContainsKey(8));
         var profession = Assert.Single(market.Professions);
         Assert.Equal(["Additional", "Potion"], profession.Recipes.Select(recipe => recipe.Name));
         Assert.Empty(await db.ScreenerSlotStatCache.ToListAsync());
         Assert.Empty(await db.ItemTimeSlotStatCache.ToListAsync());
 
-        var prices = await explorer.GetEstimatesAsync(house, profession, default);
-        var estimate = Assert.Single(prices.Estimates[100]);
+        var estimates = await explorer.GetEstimatesAsync(house, profession, default);
+        var estimate = Assert.Single(estimates[100]);
         Assert.Equal(new CraftingAmounts(200, 285), estimate.Amounts);
         Assert.Equal(3.5m, estimate.AverageAvailableVolume);
         var cache = await db.ScreenerSlotStatCache.AsNoTracking().OrderBy(row => row.ItemId).ToArrayAsync();
         Assert.Equal([1, 2, 7], cache.Select(row => row.ItemId));
-        Assert.Equal(new CraftingItemStats(100, 80, 120, 3m), prices.ItemStats[1]);
+        var potion = Assert.Single(profession.Recipes, recipe => recipe.RecipeId == 100);
+        var details = await explorer.GetDetailsAsync(house, potion, default);
+        Assert.Equal([1, 2], details.Items.Keys.Order());
+        Assert.Equal([1, 2], details.ItemStats.Keys.Order());
+        Assert.Equal("Earth Root", details.Items[1].Name);
+        Assert.Equal(EuropeanDustIcon, details.Items[1].IconUrl);
+        Assert.Equal(new CraftingItemStats(100, 80, 120, 3m), details.ItemStats[1]);
         await explorer.GetEstimatesAsync(house, profession, default);
         Assert.Equal(cache.Select(row => row.Id), await db.ScreenerSlotStatCache.OrderBy(row => row.ItemId)
             .Select(row => row.Id).ToArrayAsync());
         await db.CommodityObservations.Where(row => row.SnapshotId == 1 && row.ItemId == 2).ExecuteDeleteAsync();
-        Assert.Empty((await explorer.GetEstimatesAsync(house, profession, default)).Estimates);
+        Assert.Empty(await explorer.GetEstimatesAsync(house, profession, default));
     }
 
     [Fact]
@@ -106,6 +109,10 @@ public sealed partial class ImporterAuctionTests
         Assert.Equal((May(1), May(8), 2L, 3L, 80m), Summary(rows[1]));
         var hit = await analytics.GetCraftingItemStatsAsync("eu", 123, [1, 2], default);
         Assert.Equal(stats, hit);
+        var outputVolumeOnly = await analytics.GetCraftingItemStatsAsync("eu", 123, [1, 2], default,
+            volumeItemIds: new HashSet<int> { 2 });
+        Assert.Equal(stats[1] with { AverageListedUnits = null }, outputVolumeOnly[1]);
+        Assert.Equal(stats[2], outputVolumeOnly[2]);
         Assert.Equal(rows.Select(row => row.Id), await db.ScreenerSlotStatCache
             .OrderBy(row => row.ItemId).Select(row => row.Id).ToArrayAsync());
     }
@@ -208,10 +215,11 @@ public sealed partial class ImporterAuctionTests
         using var provider = new SimulatedBattleNet(_ => throw new InvalidOperationException("Unexpected API request"),
             tokenStatus: HttpStatusCode.ServiceUnavailable);
         var gate = new CraftingPriceGate();
+        var detailsGate = new CraftingDetailsGate();
         var recipeGate = new RecipePriceGate();
         await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider)
         {
-            DbInterceptors = [gate, recipeGate]
+            DbInterceptors = [gate, detailsGate, recipeGate]
         };
         await SeedCraftingMarketAsync(db);
         AddVendorRecipe(db);
@@ -293,18 +301,19 @@ public sealed partial class ImporterAuctionTests
 
     private sealed class CraftingPriceGate : DbCommandInterceptor
     {
-        private int _reads;
+        private int _hordeReads;
         public bool Canceled { get; private set; }
 
         public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            if (!command.CommandText.Contains("FROM \"ScreenerSlotStatCache\"", StringComparison.Ordinal))
+            if (!command.CommandText.Contains("AS \"Latest\"", StringComparison.Ordinal)
+                || !command.Parameters.Contains("@houseId"))
                 return result;
 
-            var read = Interlocked.Increment(ref _reads);
-            if (read == 1)
+            var houseId = command.Parameters["@houseId"].Value;
+            if (houseId is 123 && !Canceled)
             {
                 try
                 {
@@ -317,10 +326,28 @@ public sealed partial class ImporterAuctionTests
                     throw;
                 }
             }
-            if (read == 2)
+            if (houseId is 113 && Interlocked.Increment(ref _hordeReads) == 1)
                 throw new InvalidOperationException("Synthetic profession load failure");
 
             return result;
+        }
+    }
+
+    private sealed class CraftingDetailsGate : DbCommandInterceptor
+    {
+        private int _reads;
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!command.CommandText.Contains("FROM \"BattleNetMedia\"", StringComparison.Ordinal)
+                || !command.CommandText.Contains("FROM \"BattleNetItems\"", StringComparison.Ordinal)
+                || Interlocked.Increment(ref _reads) != 1)
+                return result;
+
+            await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+            throw new InvalidOperationException("Synthetic recipe details load failure");
         }
     }
 

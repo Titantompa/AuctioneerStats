@@ -11,3 +11,32 @@
     border: 1px solid var(--border);
     border-radius: .4rem;
 }
+
+.crafting-tree ::deep .crafting-loading {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    margin-block: .65rem;
+}
+
+.crafting-tree ::deep .crafting-loading::before {
+    content: "";
+    width: .85em;
+    height: .85em;
+    flex: none;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: 50%;
+    color: var(--accent-hover);
+    animation: crafting-spin .8s linear infinite;
+}
+
+@keyframes crafting-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .crafting-tree ::deep .crafting-loading::before {
+        animation: none;
+    }
+}

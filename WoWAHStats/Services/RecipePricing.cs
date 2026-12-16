@@ -5,10 +5,12 @@ namespace WoWAHStats.Services;
 
 public readonly record struct VendorPrices(decimal? Purchase, decimal? Sell)
 {
-    public static VendorPrices From(BattleNetItem item) => new(
-        item.PurchasePriceCopper is > 0 && item.PurchaseQuantity is > 0
-            ? (decimal)item.PurchasePriceCopper.Value / item.PurchaseQuantity.Value : null,
-        item.SellPriceCopper is > 0 ? item.SellPriceCopper : null);
+    public static VendorPrices From(BattleNetItem item) =>
+        From(item.PurchasePriceCopper, item.PurchaseQuantity, item.SellPriceCopper);
+
+    public static VendorPrices From(long? purchase, long? quantity, long? sell) => new(
+        purchase is > 0 && quantity is > 0 ? (decimal)purchase.Value / quantity.Value : null,
+        sell is > 0 ? sell : null);
 }
 
 internal static class RecipePricing
@@ -57,6 +59,10 @@ internal static class RecipePricing
 
     public static long? WholeCopper(decimal? value) => value.HasValue
         ? (long)(value < 0 ? decimal.Floor(value.Value) : decimal.Ceiling(value.Value)) : null;
+
+    public static string VolumeText(decimal? volume) => volume.HasValue
+        ? decimal.Round(volume.Value, 0, MidpointRounding.ToEven).ToString("N0", CultureInfo.InvariantCulture)
+        : "Unavailable";
 
     public static string ItemRole(BattleNetRecipeItemKind kind) => kind switch
     {

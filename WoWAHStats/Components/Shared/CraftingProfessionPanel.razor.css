@@ -60,25 +60,9 @@
     padding-block: .65rem;
 }
 
-.recipe-list summary {
-    cursor: pointer;
-    font-weight: 600;
-}
-
 .recipe-link {
     float: inline-end;
     margin-inline-start: .5rem;
-}
-
-.recipe-items {
-    margin: .5rem 0 0 1rem;
-    border: 1px solid var(--border);
-    border-radius: .4rem;
-    background: var(--bg-canvas);
-}
-
-.recipe-items tbody tr:last-child > * {
-    border-bottom: 0;
 }
 
 .estimate {

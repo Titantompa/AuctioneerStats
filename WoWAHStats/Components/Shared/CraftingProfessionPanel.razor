@@ -5,82 +5,33 @@
 @inject ILogger<CraftingProfessionPanel> Logger
 
 <button class="profession-toggle" type="button" aria-expanded="@(_open ? "true" : "false")"
-        disabled="@(!RendererInfo.IsInteractive)" @onclick="ToggleAsync">@Profession.Name</button>
+        aria-busy="@(_pending is not null ? "true" : "false")"
+        disabled="@(!RendererInfo.IsInteractive || _pending is not null)" @onclick="ToggleAsync">@Profession.Name</button>
 @if (_open)
 {
     <div class="profession-content">
         @if (_pending is not null)
         {
-            <p role="status">Loading craft estimates…</p>
+            <p class="crafting-loading" role="status">Loading craft estimates…</p>
         }
-        else if (_prices is null)
+        else if (_estimates is null)
         {
             <p role="status">Craft estimates could not be loaded.</p>
             <button class="primary-button" type="button" @onclick="LoadAsync">Retry prices</button>
         }
-        else if (_prices.Estimates.Count == 0)
+        else if (_estimates.Count == 0)
         {
             <p role="status">No matching recipes for this profession.</p>
         }
         else
         {
             <ul class="recipe-list">
-                @foreach (var recipe in SortedRecipes(_prices.Estimates))
+                @foreach (var recipe in SortedRecipes(_estimates))
                 {
                     <li @key="recipe.RecipeId">
                         <a class="recipe-link" href="@Market.RecipeUrl(recipe.RecipeId)" aria-label="@($"View recipe statistics for {recipe.Name}")">Recipe statistics</a>
-                        <details>
-                            <summary>@recipe.Name</summary>
-                            <div class="market-scroll recipe-items">
-                                <table class="market-table" aria-label="@($"{recipe.Name} ingredients and outputs")">
-                                    <thead>
-                                        <tr>
-                                            <th scope="col">Item</th>
-                                            <th scope="col">Quantity</th>
-                                            <th scope="col">P5 low</th>
-                                            <th scope="col">P5 median</th>
-                                            <th scope="col">P5 high</th>
-                                            <th scope="col">Avg volume</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @foreach (var item in recipe.Items)
-                                        {
-                                            var display = _prices.Items[item.ItemId];
-                                            var stats = _prices.ItemStats.GetValueOrDefault(item.ItemId);
-                                            <tr>
-                                                <th scope="row">
-                                                    <WowItemBadge ItemId="item.ItemId" Name="@display.Name"
-                                                                  Quality="@display.Quality" IconUrl="@display.IconUrl" Size="sm"
-                                                                  Href="@(display.HasItemPage ? Market.House?.ItemUrl(item.ItemId) : null)" />
-                                                    <small>@RecipePricing.ItemRole(item.Kind)</small>
-                                                </th>
-                                                <td>@RecipePricing.QuantityText(item)</td>
-                                                <td><OptionalMoney Copper="stats?.LowestHourlyP5Copper" /></td>
-                                                <td>
-                                                    @if (item.Kind == BattleNetRecipeItemKind.Ingredient)
-                                                    {
-                                                        <IngredientPrice AuctionCopper="stats?.UnitPriceCopper"
-                                                                         VendorCopper="@RecipePricing.WholeCopper(display.Vendor.Purchase)" />
-                                                    }
-                                                    else
-                                                    {
-                                                        <OptionalMoney Copper="stats?.UnitPriceCopper" />
-                                                        @if (RecipePricing.WholeCopper(display.Vendor.Sell) is long sell)
-                                                        {
-                                                            <small>Vendor sell-back estimate <WowMoney Copper="sell" /></small>
-                                                        }
-                                                    }
-                                                </td>
-                                                <td><OptionalMoney Copper="stats?.HighestHourlyP5Copper" /></td>
-                                                <td>@FormatVolume(stats?.AverageListedUnits)</td>
-                                            </tr>
-                                        }
-                                    </tbody>
-                                </table>
-                            </div>
-                        </details>
-                        @foreach (var estimate in _prices.Estimates[recipe.RecipeId])
+                        <CraftingRecipeDisclosure Recipe="recipe" Market="Market" />
+                        @foreach (var estimate in _estimates[recipe.RecipeId])
                         {
                             var amounts = estimate.Amounts;
                             <div class="estimate">
@@ -92,7 +43,7 @@
                                     <div><dt>Cost</dt><dd><OptionalMoney Copper="@RecipePricing.WholeCopper(amounts.Cost)" /></dd></div>
                                     <div><dt>Revenue</dt><dd><OptionalMoney Copper="@RecipePricing.WholeCopper(amounts.Revenue)" /></dd></div>
                                     <div><dt>Profit</dt><dd><OptionalMoney Copper="@RecipePricing.WholeCopper(amounts.Profit)" /></dd></div>
-                                    <div><dt>Avg volume</dt><dd>@FormatVolume(estimate.AverageAvailableVolume)</dd></div>
+                                    <div><dt>Avg volume</dt><dd>@RecipePricing.VolumeText(estimate.AverageAvailableVolume)</dd></div>
                                     <div><dt>ROI</dt><dd>@FormatRoi(amounts.RoiPercentage)</dd></div>
                                 </dl>
                                 @if (estimate.UsesMidpoint)
@@ -115,7 +66,7 @@
 
     private bool _open;
     private CancellationTokenSource? _pending;
-    private CraftingProfessionPrices? _prices;
+    private Dictionary<int, CraftingEstimate[]>? _estimates;
 
     private IEnumerable<BattleNetRecipe> SortedRecipes(IReadOnlyDictionary<int, CraftingEstimate[]> estimates)
     {
@@ -127,25 +78,30 @@
 
     private Task ToggleAsync()
     {
+        if (_pending is not null)
+            return Task.CompletedTask;
+
         _open = !_open;
         if (_open)
             return LoadAsync();
 
-        _pending?.Cancel();
-        _prices = null;
+        _estimates = null;
         return Task.CompletedTask;
     }
 
     private async Task LoadAsync()
     {
-        _pending?.Cancel();
+        if (_pending is not null)
+            return;
+
         using var request = new CancellationTokenSource();
         _pending = request;
         try
         {
-            var prices = await Explorer.GetEstimatesAsync(Market, Profession, request.Token);
+            // SQLite performs synchronous work even through its async APIs.
+            var estimates = await Task.Run(() => Explorer.GetEstimatesAsync(Market, Profession, request.Token), request.Token);
             request.Token.ThrowIfCancellationRequested();
-            _prices = prices;
+            _estimates = estimates;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception exception)
@@ -155,14 +111,9 @@
         }
         finally
         {
-            if (_pending == request)
-                _pending = null;
+            _pending = null;
         }
     }
-
-    private static string FormatVolume(decimal? volume) => volume.HasValue
-        ? decimal.Round(volume.Value, 0, MidpointRounding.ToEven).ToString("N0", CultureInfo.InvariantCulture)
-        : "Unavailable";
 
     private static string FormatRoi(decimal percentage)
     {
