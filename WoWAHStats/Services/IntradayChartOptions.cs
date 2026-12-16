@@ -1,6 +1,7 @@
 namespace WoWAHStats.Services;
 
-internal sealed class IntradayChartOptions
+public sealed class IntradayChartOptions
 {
-    public int MaxPriceBands { get; set; } = 25;
+    internal const int DefaultMaxPriceBands = 25;
+    public int MaxPriceBands { get; set; } = DefaultMaxPriceBands;
 }

@@ -51,6 +51,13 @@
     }
     else
     {
+        @foreach (var chart in _charts)
+        {
+            <section class="recipe-chart" aria-label="@($"{chart.Label} price and ROI chart")">
+                <h3>@chart.Label</h3>
+                <IntradayChart @key="chart" View="chart.Output" Recipe="chart" Session="@_session" />
+            </section>
+        }
         @if (_groups.All(group => group.Prices.Buys.All(buy => buy.Price is null)
             && group.Prices.Alternatives.All(sell => sell.Revenue is null)))
         {
@@ -152,6 +159,7 @@
     private RecipeScanCapacity? _capacity;
     private LocalWindow? _window;
     private (string Label, RecipeProfitGroup Prices)[]? _groups;
+    private RecipeChart[] _charts = [];
     private bool _failed;
     private string? _session;
     private Lookback _lookback;
@@ -175,11 +183,14 @@
     {
         _pending?.Cancel();
         _groups = null;
+        _charts = [];
         _failed = false;
         var recipe = Details.Recipe!;
         if (Details.Selected?.House is not { } house)
         {
-            _groups = [("Vendor estimates", RecipeProfit.VendorOnly(recipe, Details.Items))];
+            var prices = RecipeProfit.VendorOnly(recipe, Details.Items);
+            _groups = [("Vendor estimates", prices)];
+            _charts = RecipeChart.Create(Details, new([prices], []));
             return;
         }
 
@@ -196,13 +207,14 @@
             _window = capacity is null ? null : LocalWindow.Resolve(capacity.ScanUtc, lookback, zone);
             if (!Ready || _window is not { } window)
                 return;
-            var days = LocalWindow.DayGroups(mode);
-            var slots = window.Slots(zone, mode).ToLookup(slot => slot.Group, slot => slot.Bounds);
-            var groups = days.Select(day => Enumerable.Range(0, 24)
-                .Select(hour => slots[new HourGroup(hour, day)].ToArray()).ToArray()).ToArray();
-            var prices = await Pricing.GetAsync(house, recipe.RecipeId, groups, request.Token);
+            var prices = await Pricing.GetViewAsync(house, recipe.RecipeId, window, zone, mode, request.Token);
             request.Token.ThrowIfCancellationRequested();
-            _groups = prices?.Select((group, index) => (DayLabel(days[index]), group)).ToArray();
+            if (prices is not null)
+            {
+                var days = LocalWindow.DayGroups(mode);
+                _charts = RecipeChart.Create(Details, prices);
+                _groups = prices.Groups.Select((group, index) => (DayLabel(days[index]), group)).ToArray();
+            }
         }
         catch (Exception exception)
         {

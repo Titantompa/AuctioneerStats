@@ -107,10 +107,34 @@ async function run() {
         await page.getByRole('status').filter({ hasText: 'Loading recipe estimates' }).waitFor();
         await lookback.selectOption('SevenDays');
         await page.getByRole('table', { name: 'All days Output hourly estimates' }).waitFor();
+        const chart = page.locator('.recipe-chart');
+        await chart.locator('.supply-cell').first().waitFor();
+        assert.equal(await chart.locator('.price-curve.median').count(), 0);
+        await chart.locator('.legend').getByText('Tonic', { exact: true }).waitFor();
+        assert.equal(await chart.locator('.price-curve.p5.dot[data-series="Tonic"]').evaluate(node => getComputedStyle(node).stroke),
+            'rgb(251, 191, 36)');
+        assert.equal(await chart.locator('.ingredient-p5[data-series="Earth Root"]').first()
+            .evaluate(node => getComputedStyle(node).stroke), 'rgb(165, 243, 252)');
+        await chart.locator('.roi-axis[aria-label="Same-hour ROI (%)"]').waitFor();
+        assert.deepEqual(await chart.locator('.roi-curve:not(.dot)').evaluate(node => {
+            const style = getComputedStyle(node);
+            return [style.stroke, style.strokeDasharray];
+        }), ['rgb(252, 211, 77)', '6px, 4px']);
+        assert.equal(await chart.locator('.vendor-sell-back').evaluate(node => getComputedStyle(node).stroke),
+            'rgb(100, 116, 139)');
+        assert.match((await chart.locator('.vendor-sell-key').textContent()).trim(), /^Vendor \(1s\s+10c\)$/);
+        const inspect = chart.locator('[data-intraday-plot]');
+        await inspect.focus();
+        for (let hour = 0; hour < 5; hour++) await inspect.press('ArrowRight');
+        const tooltip = chart.locator('[data-intraday-inspection]');
+        await tooltip.getByText('Local hour 05:00').waitFor();
+        await tooltip.getByText(/78\.1[23]%/).waitFor();
+        await inspect.press('Escape');
         await days.selectOption('Compare');
         await page.getByRole('table', { name: 'Weekdays Output hourly estimates' }).getByText('05:00').waitFor();
         await page.getByRole('region', { name: 'Weekends', exact: true }).getByText('Vendor price estimate').waitFor();
         await page.getByRole('region', { name: 'Weekdays', exact: true }).getByText(/vendor est\. 5c/).waitFor();
+        await chart.locator('.vendor-price[data-series="Earth Root (vendor purchase)"]').waitFor({ state: 'attached' });
         assert.equal(await page.locator('output').textContent(), '2026-05-02 – 2026-05-08');
         await page.getByRole('navigation', { name: 'Recipe markets' }).getByRole('link', { name: /113/ }).click();
         const marketItem = page.getByRole('table', { name: 'Ingredients and outputs' })
@@ -129,6 +153,10 @@ async function run() {
         await page.getByRole('link', { name: 'View recipe statistics for Linen tailoring' }).click();
         await page.getByText('Vendor sell-back estimate', { exact: true }).waitFor();
         await page.getByText('Hourly auction statistics and scan capacity are unavailable in this market.').waitFor();
+        assert.equal(await chart.locator('.vendor-price').count(), 1);
+        assert.equal((await chart.locator('.vendor-sell-key').textContent()).trim(), 'Vendor (20c)');
+        assert.equal(await chart.locator('.supply-cell').count(), 0);
+        assert.equal(await chart.locator('.roi-axis').getByText('300%').count(), 1);
         assert.equal(await page.locator('a[href^="/item/"]').count(), 0);
     } catch (error) {
         console.error(await page?.locator('main').ariaSnapshot());

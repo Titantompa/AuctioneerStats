@@ -4,29 +4,40 @@ using Core.Data;
 using Core.Data.Entities;
 using Core.Statistics;
 using Microsoft.EntityFrameworkCore;
+using WoWAHStats.Components.Pages;
 
 namespace WoWAHStats.Services;
 
 public sealed record RecipeHour(long? Cost, long? Revenue, long? Profit);
 public sealed record RecipeBuy(int ItemId, int? Hour, long? Price, long? VendorPrice);
 public sealed record RecipeSell(BattleNetRecipeItemKind Kind, int? Hour, long? Revenue, long? CrossHourProfit,
-    bool UsesMidpoint, RecipeHour[] Hours);
-public sealed record RecipeProfitGroup(RecipeBuy[] Buys, RecipeSell[] Alternatives);
+    bool UsesMidpoint, RecipeHour[] Hours, decimal?[] Roi, Dictionary<int, decimal> VendorSales);
+public sealed record RecipeProfitGroup(RecipeBuy[] Buys, RecipeSell[] Alternatives, Dictionary<int, decimal> VendorPurchases);
 public sealed record RecipeScanCapacity(DateTime ScanUtc, decimal Crafts);
+internal sealed record RecipeProfitView(RecipeProfitGroup[] Groups, Dictionary<int, IntradayView> Auction);
 
-public sealed class RecipeProfit(IDbContextFactory<AppDbContext> contexts, TimeProvider clock)
+public sealed class RecipeProfit(IDbContextFactory<AppDbContext> contexts, TimeProvider clock,
+    IntradayChartData? chartData = null)
 {
     private readonly SemaphoreSlim _calculations = new(1);
 
     // Each group contains 24 buckets in clock-hour order. Each bucket may contain multiple UTC intervals.
     public async Task<RecipeProfitGroup[]?> GetAsync(HouseOption house, int recipeId,
-        IReadOnlyList<UtcSlot[][]> groups, CancellationToken token)
+        IReadOnlyList<UtcSlot[][]> groups, CancellationToken token) =>
+        (await LoadAsync(house, recipeId, groups, null, token))?.Groups;
+
+    internal Task<RecipeProfitView?> GetViewAsync(HouseOption house, int recipeId, LocalWindow window,
+        TimeZoneInfo zone, DayMode mode, CancellationToken token) =>
+        LoadAsync(house, recipeId, IntradayChartData.Buckets(window, zone, mode), LocalWindow.DayGroups(mode), token);
+
+    private async Task<RecipeProfitView?> LoadAsync(HouseOption house, int recipeId,
+        IReadOnlyList<UtcSlot[][]> groups, DayGroup[]? days, CancellationToken token)
     {
         // A superseded circuit request must be able to unwind before its replacement opens a SQLite transaction.
         await _calculations.WaitAsync(token);
         try
         {
-            return await GetOrCalculateAsync(house, recipeId, groups, token);
+            return await GetOrCalculateAsync(house, recipeId, groups, days, token);
         }
         finally
         {
@@ -34,8 +45,8 @@ public sealed class RecipeProfit(IDbContextFactory<AppDbContext> contexts, TimeP
         }
     }
 
-    private async Task<RecipeProfitGroup[]?> GetOrCalculateAsync(HouseOption house, int recipeId,
-        IReadOnlyList<UtcSlot[][]> groups, CancellationToken token)
+    private async Task<RecipeProfitView?> GetOrCalculateAsync(HouseOption house, int recipeId,
+        IReadOnlyList<UtcSlot[][]> groups, DayGroup[]? days, CancellationToken token)
     {
         await using var db = await contexts.CreateDbContextAsync(token);
         // SQLite begins an immediate write transaction. Reads and inserts share the import and cleanup write lock.
@@ -63,6 +74,7 @@ public sealed class RecipeProfit(IDbContextFactory<AppDbContext> contexts, TimeP
         }).OrderBy(group => group.Key, StringComparer.Ordinal).ToArray();
         var identity = JsonSerializer.SerializeToUtf8Bytes(new
         {
+            Version = 2,
             Groups = canonical.Select(group => group.Key),
             Purchases = inputs.Select(id => vendor[id].Purchase),
             Sales = outputs.Select(id => vendor[id].Sell)
@@ -73,6 +85,14 @@ public sealed class RecipeProfit(IDbContextFactory<AppDbContext> contexts, TimeP
                 && view.HouseId == house.HouseId && view.ViewKey == key)
             .Select(view => view.ResultJson).SingleOrDefaultAsync(token);
 
+        Dictionary<int, IntradayChartData.HourPrices?[][]>? distributions = null;
+        if (saved is null || days is not null)
+        {
+            // Chart data uses all saved scans, including those with no listings for a recipe item.
+            distributions = chartData is null
+                ? await IntradayChartData.ReadAsync(db, house, ids, groups, token, cache: null)
+                : await chartData.ReadAsync(db, house, ids, groups, token);
+        }
         RecipeProfitGroup[] result;
         if (saved is not null)
         {
@@ -80,12 +100,15 @@ public sealed class RecipeProfit(IDbContextFactory<AppDbContext> contexts, TimeP
         }
         else
         {
-            var intervals = canonical.SelectMany((group, index) => group.Hours.SelectMany((hour, hourIndex) =>
-                hour.Select(slot => new BucketInterval(slot, index, hourIndex))))
-                .OrderBy(interval => interval.Bounds.StartUtc).ToArray();
-            var prices = await ReadPricesAsync(db, house, ids, intervals, canonical.Length, token);
-            result = prices.Select((group, index) => Calculate(recipe, vendor, group,
-                canonical[index].Hours.Select(hour => hour.Length > 0).ToArray())).ToArray();
+            var intervals = canonical.SelectMany(group => group.Hours.SelectMany(hour => hour))
+                .OrderBy(interval => interval.StartUtc).ToArray();
+            result = canonical.Select(group =>
+            {
+                var prices = Enumerable.Range(0, 24).Select(hour => distributions!
+                    .Where(item => item.Value[group.Index][hour] is not null)
+                    .ToDictionary(item => item.Key, item => item.Value[group.Index][hour]!.P5)).ToArray();
+                return Calculate(recipe, vendor, prices, group.Hours.Select(hour => hour.Length > 0).ToArray());
+            }).ToArray();
             var entry = new RecipeProfitCache
             {
                 Namespace = ns, Locale = recipe.Locale, RecipeId = recipeId, Region = house.Region, HouseId = house.HouseId,
@@ -103,7 +126,10 @@ public sealed class RecipeProfit(IDbContextFactory<AppDbContext> contexts, TimeP
         var ordered = new RecipeProfitGroup[canonical.Length];
         for (var index = 0; index < ordered.Length; index++)
             ordered[canonical[index].Index] = result[index];
-        return ordered;
+        var auction = days is null ? [] : distributions!.ToDictionary(item => item.Key, item =>
+            chartData?.BuildView(item.Value, days)
+                ?? IntradayChartData.BuildView(item.Value, days, IntradayChartOptions.DefaultMaxPriceBands));
+        return new(ordered, auction);
     }
 
     public async Task<RecipeScanCapacity?> GetCapacityAsync(HouseOption house, BattleNetRecipe recipe, CancellationToken token)
@@ -148,6 +174,11 @@ public sealed class RecipeProfit(IDbContextFactory<AppDbContext> contexts, TimeP
             id => best[id].Hour.HasValue ? Price(hour, id) : best[id].Vendor) : null).ToArray();
         var alternatives = RecipePricing.Outputs(recipe).Select(outputs =>
         {
+            var selectedVendor = outputs.Select(item => item.ItemId).Distinct()
+                .Where(id => vendors[id].Sell.HasValue && Enumerable.Range(0, 24).Any(hour =>
+                    includedHours[hour] && !RecipePricing.UseAuction(Price(hour, id) * RecipePricing.AuctionProceeds,
+                        vendors[id].Sell)))
+                .ToDictionary(id => id, id => vendors[id].Sell!.Value);
             var revenues = Enumerable.Range(0, 24).Select(hour => includedHours[hour] ? RecipePricing.Total(outputs,
                 id => RecipePricing.NetOutput(Price(hour, id), vendors[id].Sell)) : null).ToArray();
             var hour = Enumerable.Range(0, 24).Where(hour => revenues[hour].HasValue)
@@ -162,58 +193,22 @@ public sealed class RecipeProfit(IDbContextFactory<AppDbContext> contexts, TimeP
             return new RecipeSell(outputs.Key, hour, RecipePricing.WholeCopper(bestRevenue),
                 RecipePricing.WholeCopper(bestRevenue - bestCost), inputs.Concat(outputs).Any(item => item.Quantity is null),
                 costs.Zip(revenues, (cost, revenue) => new RecipeHour(RecipePricing.WholeCopper(cost),
-                    RecipePricing.WholeCopper(revenue), RecipePricing.WholeCopper(revenue - cost))).ToArray());
+                    RecipePricing.WholeCopper(revenue), RecipePricing.WholeCopper(revenue - cost))).ToArray(),
+                costs.Zip(revenues, (cost, revenue) => cost is > 0 && revenue.HasValue
+                    ? (revenue.Value - cost.Value) / cost.Value * 100 : (decimal?)null).ToArray(), selectedVendor);
         }).ToArray();
         return new(best.Select(entry => new RecipeBuy(entry.Key, entry.Value.Hour, RecipePricing.WholeCopper(entry.Value.Price),
-            RecipePricing.WholeCopper(entry.Value.Vendor))).ToArray(), alternatives);
+            RecipePricing.WholeCopper(entry.Value.Vendor))).ToArray(), alternatives, best
+            .Where(item => item.Value is { Hour: null, Vendor: not null })
+            .ToDictionary(item => item.Key, item => item.Value.Vendor!.Value));
     }
 
-    private static async Task<Dictionary<int, decimal>[][]> ReadPricesAsync(AppDbContext db, HouseOption house,
-        int[] ids, BucketInterval[] intervals, int groupCount, CancellationToken token)
-    {
-        var prices = Enumerable.Range(0, groupCount).Select(_ => EmptyHours()).ToArray();
-        if (intervals.Length == 0)
-            return prices;
-
-        var start = intervals[0].Bounds.StartUtc;
-        var end = intervals[^1].Bounds.EndUtc;
-        var rows = from scan in Scans(db, house)
-            let time = scan.UpstreamSnapshotUtc ?? scan.DownloadedUtc
-            where time >= start && time < end
-            from listing in scan.Observations
-            where listing.UnitPriceCopper > 0 && listing.Quantity > 0 && ids.Contains(listing.ItemId)
-            orderby time
-            select new { Time = time, listing.ItemId, listing.UnitPriceCopper, listing.Quantity };
-
-        var distributions = new Dictionary<(int Group, int Hour, int Item), SortedDictionary<long, decimal>>();
-        var index = 0;
-        await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(token))
-        {
-            while (row.Time >= intervals[index].Bounds.EndUtc)
-                index++;
-            var interval = intervals[index];
-            if (row.Time < interval.Bounds.StartUtc)
-                continue;
-            var key = (interval.Group, interval.Hour, row.ItemId);
-            if (!distributions.TryGetValue(key, out var levels))
-                distributions.Add(key, levels = new());
-            levels[row.UnitPriceCopper] = levels.GetValueOrDefault(row.UnitPriceCopper) + row.Quantity;
-        }
-
-        foreach (var (key, levels) in distributions)
-        {
-            var ordered = levels.Select(level => new ListedPrice(level.Key, level.Value)).ToArray();
-            prices[key.Group][key.Hour][key.Item] = ListedPrice.Percentile(ordered, ordered.Sum(level => level.Units) * 0.05m);
-        }
-        return prices;
-    }
-
-    private static IEnumerable<UtcSlot> MergeIntervals(BucketInterval[] intervals)
+    private static IEnumerable<UtcSlot> MergeIntervals(UtcSlot[] intervals)
     {
         if (intervals.Length == 0)
             yield break;
-        var current = intervals[0].Bounds;
-        foreach (var next in intervals.Skip(1).Select(interval => interval.Bounds))
+        var current = intervals[0];
+        foreach (var next in intervals.Skip(1))
         {
             if (current.EndUtc == next.StartUtc)
                 current = new(current.StartUtc, next.EndUtc);
@@ -231,6 +226,4 @@ public sealed class RecipeProfit(IDbContextFactory<AppDbContext> contexts, TimeP
 
     private static IQueryable<CommoditySnapshot> Scans(AppDbContext db, HouseOption house) =>
         db.CommoditySnapshots.AsNoTracking().Where(scan => scan.Region == house.Region && scan.HouseId == house.HouseId);
-
-    private sealed record BucketInterval(UtcSlot Bounds, int Group, int Hour);
 }

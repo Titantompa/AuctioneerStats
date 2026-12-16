@@ -2,25 +2,27 @@
 @using System.Text
 
 @{
-    var tickIntervals = Bands is { } bounds ? (int)Math.Min(4, bounds.AxisUpper - bounds.AxisLower) : 4;
+    var tickIntervals = PriceAxis is { } bounds ? (int)Math.Clamp(bounds.Upper - bounds.Lower, 1, 4) : 4;
+    var inspectable = PriceAxis is not null || Recipe?.RoiAxis is not null;
 }
 
-<section class="intraday-plot" aria-label="@Model.Label">
+<section class="intraday-plot" aria-label="@Model.Label"
+         style="@(Recipe is { } recipe ? $"--output-color: {recipe.OutputColor}; --roi-color: {RecipeChart.RoiColor}" : null)">
     <h3>@Model.Label</h3>
-    <div class="plot-body">
+    <div class="plot-body @(Recipe?.RoiAxis is null ? "" : "with-roi")">
         <div class="price-axis" aria-label="Unit buyout price">
-            @if (Bands is { } axis)
+            @if (PriceAxis is { } axis)
             {
                 @for (var tick = 0; tick <= tickIntervals; tick++)
                 {
-                    var price = axis.AxisUpper - (axis.AxisUpper - axis.AxisLower) * tick / tickIntervals;
+                    var price = axis.At(tick, tickIntervals);
                     <span class="price-tick" style="top:@Coordinate(tick * 100m / tickIntervals)%"><WowMoney Copper="IntradayBands.DisplayCopper(price)" /></span>
                 }
             }
         </div>
         <div class="plot-area">
             <svg viewBox="0 0 24 100" preserveAspectRatio="none" role="img"
-                 aria-label="@($"{Model.Label} hourly prices and listed supply")">
+                 aria-label="@($"{Model.Label} hourly prices and listed supply{(Recipe is null ? "" : " with same-hour ROI")}")">
                 @if (Bands is { } bands)
                 {
                     @for (var hour = 0; hour < 24; hour++)
@@ -30,9 +32,9 @@
                         {
                             if (averages[band] <= 0)
                                 continue;
-                            var top = bands.BandY(band + 1);
+                            var top = BandY(band + 1);
                             <rect class="supply-cell" x="@hour" y="@Coordinate(top)" width="1"
-                                  height="@Coordinate(bands.BandY(band) - top)" fill="@CellColor(averages[band])" />
+                                  height="@Coordinate(BandY(band) - top)" fill="@CellColor(averages[band])" />
                         }
                     }
                 }
@@ -45,38 +47,75 @@
                     var y = Coordinate(tick * 100m / tickIntervals);
                     <line class="grid-line" x1="0" y1="@y" x2="24" y2="@y" />
                 }
-                @if (Bands is { } priceBands)
+                @if (PriceAxis is { } priceAxis)
                 {
-                    <path class="price-curve p5" d="@CurvePath(Model.P5, priceBands)" />
-                    <path class="price-curve median" d="@CurvePath(Model.Median, priceBands)" />
-                    @foreach (var dot in Model.P5.Dots)
+                    @if (Overlay is not null)
                     {
-                        <path class="price-curve p5 dot" d="@DotPath(dot, Model.P5, priceBands)" />
+                        @if (Overlay.VendorSellPrice is { } sellPrice && sellPrice >= priceAxis.Lower && sellPrice <= priceAxis.Upper)
+                        {
+                            var y = Coordinate(priceAxis.Y(sellPrice));
+                            <line class="price-curve vendor-price vendor-sell-back" data-series="Vendor"
+                                  x1="0" x2="24" y1="@y" y2="@y" stroke="@RecipeChart.VendorSellColor" />
+                        }
+                        @foreach (var series in Overlay.Prices)
+                        {
+                            @if (series.Vendor is { } vendor)
+                            {
+                                var y = Coordinate(priceAxis.Y(vendor));
+                                <line class="price-curve vendor-price" data-series="@series.LegendLabel" x1="0" x2="24" y1="@y" y2="@y" stroke="@series.Color" />
+                            }
+                            else
+                            {
+                                @DrawCurve(series.Curve, priceAxis, "ingredient-p5", series.Color, series.Label)
+                            }
+                        }
                     }
-                    @foreach (var dot in Model.Median.Dots)
+                    @if (Bands is not null)
                     {
-                        <path class="price-curve median dot" d="@DotPath(dot, Model.Median, priceBands)" />
-                    }
-                    @if (Hour is { } inspected)
-                    {
-                        var top = priceBands.BandY(Band + 1);
-                        <rect class="inspected-cell" x="@inspected" y="@Coordinate(top)" width="1"
-                              height="@Coordinate(priceBands.BandY(Band) - top)" />
+                        @DrawCurve(Model.P5, priceAxis, "p5", label: Recipe?.OutputName)
+                        @if (Recipe is null)
+                        {
+                            @DrawCurve(Model.Median, priceAxis, "median")
+                        }
                     }
                 }
+                @if (Recipe?.RoiAxis is { } roiAxis && Overlay is not null)
+                {
+                    var zeroY = Coordinate(roiAxis.Y(0));
+                    <line class="grid-line roi-zero" x1="0" x2="24" y1="@zeroY" y2="@zeroY" />
+                    @DrawCurve(Overlay.RoiCurve, roiAxis, "roi-curve", RecipeChart.RoiColor, "Same-hour ROI")
+                }
+                @if (Hour is { } inspected)
+                {
+                    var top = BandY(Band + 1);
+                    <rect class="inspected-cell" x="@inspected" y="@Coordinate(top)" width="1"
+                          height="@Coordinate(BandY(Band) - top)" />
+                }
             </svg>
-            @if (!Model.HasListings)
+            @if (!Model.HasListings && !(Overlay?.Prices.Any(series => series.Vendor.HasValue || series.Curve.Smoothed.Any(value => value.HasValue)) ?? false)
+                && !(Overlay?.Roi.Any(value => value.HasValue) ?? false))
             {
-                <p class="empty-plot">No listings for this view.</p>
+                <p class="empty-plot">@(Recipe is null ? "No listings for this view." : "No prices for this view.")</p>
             }
-            @if (Bands is { } bandLayout)
+            @if (inspectable)
             {
+                var bandCount = Bands?.Brackets.Count ?? 1;
+                var inspection = Bands is null ? "by hour" : "by hour and price band";
                 <div class="inspect-target" data-intraday-plot tabindex="0" role="group"
-                     aria-label="@($"Inspect {Model.Label.ToLowerInvariant()} by hour and price band. Use the arrow keys to move.")"
-                     data-band-top="@Coordinate(bandLayout.BandY(bandLayout.Brackets.Count))"
-                     data-band-bottom="@Coordinate(bandLayout.BandY(0))" data-band-count="@bandLayout.Brackets.Count"></div>
+                     aria-label="@($"Inspect {Model.Label.ToLowerInvariant()} {inspection}. Use the arrow keys to move.")"
+                     data-band-top="@Coordinate(BandY(bandCount))"
+                     data-band-bottom="@Coordinate(BandY(0))" data-band-count="@bandCount"></div>
             }
         </div>
+        @if (Recipe?.RoiAxis is { } rightAxis)
+        {
+            <div class="price-axis roi-axis" aria-label="Same-hour ROI (%)">
+                @for (var tick = 0; tick <= tickIntervals; tick++)
+                {
+                    <span class="price-tick" style="top:@Coordinate(tick * 100m / tickIntervals)%">@RecipeChart.Percent(rightAxis.At(tick, tickIntervals))</span>
+                }
+            </div>
+        }
         <div class="hour-axis" aria-label="Local hour">
             @for (var hour = 0; hour <= 24; hour += 4)
             {
@@ -91,7 +130,20 @@
     [Parameter, EditorRequired] public IntradayView View { get; set; } = null!;
     [Parameter] public int? Hour { get; set; }
     [Parameter] public int Band { get; set; }
+    [Parameter] public RecipeChart? Recipe { get; set; }
+    [Parameter] public RecipeChartGroup? Overlay { get; set; }
     private IntradayBands? Bands => View.Bands;
+    private ChartAxis? PriceAxis => Recipe?.PriceAxis ?? (Bands is { } bands ? new(bands.AxisLower, bands.AxisUpper) : null);
+
+    private decimal BandY(int edge)
+    {
+        if (Bands is not { } bands)
+            return (1 - edge) * 100;
+        if (Recipe is null)
+            return bands.BandY(edge);
+        var price = bands.AxisUpper - bands.BandY(edge) / 100 * (bands.AxisUpper - bands.AxisLower);
+        return PriceAxis!.Y(price);
+    }
 
     private static string Coordinate(decimal value) => value.ToString("0.########", CultureInfo.InvariantCulture);
 
@@ -108,25 +160,32 @@
         ((int)Math.Round(a.R + (b.R - a.R) * fraction), (int)Math.Round(a.G + (b.G - a.G) * fraction),
             (int)Math.Round(a.B + (b.B - a.B) * fraction));
 
-    private static string DotPath(int hour, IntradayCurve curve, IntradayBands bands) =>
-        $"M {Coordinate(hour + 0.5m)} {Coordinate(bands.Y(curve.Smoothed[hour]!.Value))} h 0";
+    private static RenderFragment DrawCurve(IntradayCurve curve, ChartAxis axis, string css, string? color = null,
+        string? label = null) => @<text>
+        <path class="price-curve @css" d="@CurvePath(curve, axis)" stroke="@color" data-series="@label" />
+        @foreach (var dot in curve.Dots)
+        {
+            <path class="price-curve @css dot" d="@($"M {Coordinate(dot + 0.5m)} {Coordinate(axis.Y(curve.Smoothed[dot]!.Value))} h 0")"
+                  stroke="@color" data-series="@label" />
+        }
+    </text>;
 
-    private static string CurvePath(IntradayCurve curve, IntradayBands bands)
+    private static string CurvePath(IntradayCurve curve, ChartAxis axis)
     {
         var path = new StringBuilder();
         decimal? previousEnd = null;
         foreach (var segment in curve.Segments.OrderBy(segment => segment.Start))
         {
             if (previousEnd != segment.Start)
-                path.Append($"M {Coordinate(segment.Start)} {Coordinate(bands.Y(segment.From))} ");
+                path.Append($"M {Coordinate(segment.Start)} {Coordinate(axis.Y(segment.From))} ");
             if (segment.IsLine)
-                path.Append($"L {Coordinate(segment.End)} {Coordinate(bands.Y(segment.To))} ");
+                path.Append($"L {Coordinate(segment.End)} {Coordinate(axis.Y(segment.To))} ");
             else
             {
                 var third = (segment.End - segment.Start) / 3;
-                path.Append($"C {Coordinate(segment.Start + third)} {Coordinate(bands.Y(segment.FirstControl))} ");
-                path.Append($"{Coordinate(segment.End - third)} {Coordinate(bands.Y(segment.SecondControl))} ");
-                path.Append($"{Coordinate(segment.End)} {Coordinate(bands.Y(segment.To))} ");
+                path.Append($"C {Coordinate(segment.Start + third)} {Coordinate(axis.Y(segment.FirstControl))} ");
+                path.Append($"{Coordinate(segment.End - third)} {Coordinate(axis.Y(segment.SecondControl))} ");
+                path.Append($"{Coordinate(segment.End)} {Coordinate(axis.Y(segment.To))} ");
             }
             previousEnd = segment.End;
         }

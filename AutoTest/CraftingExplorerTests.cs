@@ -226,6 +226,8 @@ public sealed partial class ImporterAuctionTests
         await db.BattleNetItems.Where(row => row.ItemId == 1 && row.Namespace == "static-forever-eu")
             .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.PurchasePriceCopper, 25L)
                 .SetProperty(row => row.PurchaseQuantity, 5L));
+        await db.BattleNetItems.Where(row => row.ItemId == 2 && row.Namespace == "static-forever-eu")
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.SellPriceCopper, 110L));
         await db.SaveChangesAsync();
         app.UseKestrel(0);
         using var client = app.CreateClient();

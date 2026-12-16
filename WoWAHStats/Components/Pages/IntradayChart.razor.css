@@ -23,12 +23,24 @@
     display: inline-block;
     width: 1.4rem;
     margin-right: .4rem;
-    border-top: 2px solid #fbbf24;
+    border-top: 2px solid var(--curve-color, #fbbf24);
     vertical-align: middle;
 }
 
 .median-key::before {
     border-top: 2px dashed #fff;
+}
+
+.dashed-key::before {
+    border-top-style: dashed;
+}
+
+.vendor-sell-key {
+    color: #94a3b8;
+}
+
+.vendor-sell-key ::deep span {
+    color: inherit;
 }
 
 .supply-key {

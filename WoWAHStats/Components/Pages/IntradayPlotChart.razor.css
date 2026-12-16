@@ -13,6 +13,26 @@ h3 {
     padding-right: min(1.25rem, 3vw);
 }
 
+.plot-body.with-roi {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding-right: 0;
+}
+
+.price-axis.roi-axis {
+    justify-items: start;
+    padding: 0 0 0 .45rem;
+    color: var(--roi-color);
+}
+
+.vendor-price:not(.vendor-sell-back), .roi-curve:not(.dot), .roi-zero {
+    stroke-dasharray: 6 4;
+}
+
+.price-curve.vendor-sell-back {
+    stroke-width: 1;
+    stroke-opacity: .65;
+}
+
 .plot-area {
     position: relative;
     height: 60vh;
@@ -92,7 +112,7 @@ svg {
 }
 
 .p5 {
-    stroke: #fbbf24;
+    stroke: var(--output-color, #fbbf24);
     stroke-width: 2.5;
 }
 

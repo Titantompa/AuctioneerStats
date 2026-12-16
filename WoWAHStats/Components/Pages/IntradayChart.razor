@@ -9,12 +9,31 @@
         <div class="legend">
             @if (View.Bands is not null)
             {
-                <span class="curve-key">Smoothed P5</span>
-                <span class="curve-key median-key">Smoothed P50 (median)</span>
+                <span class="curve-key" style="@(Recipe is { } output ? $"--curve-color: {output.OutputColor}" : null)">@(Recipe?.OutputName ?? "Smoothed P5")</span>
+                @if (Recipe is null)
+                {
+                    <span class="curve-key median-key">Smoothed P50 (median)</span>
+                }
                 <span class="supply-key">
                     Average listed units per snapshot
                     <span class="scale"><span>0</span><span class="ramp"></span><span>@Units(View.MaximumAverage)</span></span>
                 </span>
+            }
+            @if (Recipe is { } recipe)
+            {
+                @foreach (var entry in recipe.Groups.SelectMany(group => group.Prices)
+                    .SelectMany(series => SeriesKeys(series)).Distinct())
+                {
+                    <span class="curve-key @(entry.Vendor ? "dashed-key" : "")" style="--curve-color: @entry.Color">@entry.Label</span>
+                }
+                @foreach (var price in recipe.Groups.Select(group => group.VendorSellPrice).OfType<decimal>().Distinct())
+                {
+                    <span class="curve-key vendor-sell-key" style="--curve-color: @RecipeChart.VendorSellColor">Vendor (<WowMoney Copper="IntradayBands.DisplayCopper(price)" />)</span>
+                }
+                @if (recipe.RoiAxis is not null)
+                {
+                    <span class="curve-key dashed-key" style="--curve-color: @RecipeChart.RoiColor">Same-hour ROI</span>
+                }
             }
         </div>
         @if (View.Plots.Count == 2)
@@ -28,46 +47,56 @@
         }
     </div>
     <div class="plots @(View.Plots.Count == 2 && _layout == PlotLayout.SideBySide ? "side-by-side" : "")">
-        @foreach (var plot in View.Plots)
+        @for (var index = 0; index < View.Plots.Count; index++)
         {
-            <IntradayPlotChart Model="plot" View="View" Hour="_hour" Band="_band" />
+            <IntradayPlotChart Model="View.Plots[index]" View="View" Hour="_hour" Band="_band"
+                               Recipe="Recipe" Overlay="Recipe?.Groups[index]" />
         }
     </div>
     <div class="inspection" data-intraday-inspection aria-label="Chart inspection">
-        @if (_hour is { } hour && View.Bands is { } bands)
+        @if (_hour is { } hour)
         {
-            var lower = bands.Brackets.Boundary(_band);
-            var upper = bands.Brackets.Boundary(_band + 1);
+            var bands = View.Bands;
             <strong>Local hour @($"{hour:00}:00")</strong>
-            <div class="inspected-band">
-                <span>Price band</span>
-                <WowMoney Copper="IntradayBands.DisplayCopper(lower)" />
-                @if (upper != lower)
-                {
-                    <span>–</span>
-                    <WowMoney Copper="IntradayBands.DisplayCopper(upper)" />
-                }
-            </div>
+            @if (bands is not null)
+            {
+                var lower = bands.Brackets.Boundary(_band);
+                var upper = bands.Brackets.Boundary(_band + 1);
+                <div class="inspected-band">
+                    <span>Price band</span>
+                    <WowMoney Copper="IntradayBands.DisplayCopper(lower)" />
+                    @if (upper != lower)
+                    {
+                        <span>–</span>
+                        <WowMoney Copper="IntradayBands.DisplayCopper(upper)" />
+                    }
+                </div>
+            }
             <div class="inspection-groups">
-                @foreach (var plot in View.Plots)
+                @for (var index = 0; index < View.Plots.Count; index++)
                 {
+                    var plot = View.Plots[index];
                     var values = plot.Hours[hour];
+                    var overlay = Recipe?.Groups[index];
                     <div class="inspection-group">
                         <strong>@plot.Label</strong>
-                        @if (values.P5 is { } p5 && values.Median is { } median)
+                        @if (values.P5 is { } p5)
                         {
                             <dl>
                                 <dt>Calculated P5</dt><dd><WowMoney Copper="IntradayBands.DisplayCopper(p5)" /></dd>
                                 <dt>Smoothed P5</dt><dd><WowMoney Copper="IntradayBands.DisplayCopper(plot.P5.Smoothed[hour]!.Value)" /></dd>
-                                <dt>Calculated median</dt><dd><WowMoney Copper="IntradayBands.DisplayCopper(median)" /></dd>
-                                <dt>Smoothed median</dt><dd><WowMoney Copper="IntradayBands.DisplayCopper(plot.Median.Smoothed[hour]!.Value)" /></dd>
+                                @if (Recipe is null && values.Median is { } median)
+                                {
+                                    <dt>Calculated median</dt><dd><WowMoney Copper="IntradayBands.DisplayCopper(median)" /></dd>
+                                    <dt>Smoothed median</dt><dd><WowMoney Copper="IntradayBands.DisplayCopper(plot.Median.Smoothed[hour]!.Value)" /></dd>
+                                }
                                 <dt>Avg. units in band</dt><dd>@Units(values.BandAverages[_band])</dd>
                                 <dt>Avg. units across all prices</dt><dd>@Units(values.TotalAverage)</dd>
                                 @if (_band == 0 && values.BelowAverage > 0)
                                 {
                                     <dt>Avg. units below band (included in total)</dt><dd>@Units(values.BelowAverage)</dd>
                                 }
-                                @if (_band == bands.Brackets.Count - 1 && values.AboveAverage > 0)
+                                @if (_band == bands!.Brackets.Count - 1 && values.AboveAverage > 0)
                                 {
                                     <dt>Avg. units above band (included in total)</dt><dd>@Units(values.AboveAverage)</dd>
                                 }
@@ -75,7 +104,27 @@
                         }
                         else
                         {
-                            <p>No listings for this hour.</p>
+                            <p>@(Recipe is null ? "No listings for this hour." : "No output listings for this hour.")</p>
+                        }
+                        @if (overlay is not null)
+                        {
+                            <dl>
+                                @foreach (var series in overlay.Prices)
+                                {
+                                    <dt>@(series.Vendor.HasValue ? series.LegendLabel : series.Label)</dt>
+                                    <dd><OptionalMoney Copper="RecipePricing.WholeCopper(series.Vendor ?? series.Values[hour])" /></dd>
+                                    @if (series.Curve.Smoothed[hour] is { } smoothed && smoothed != series.Values[hour])
+                                    {
+                                        <dt>@series.Label (smoothed P5)</dt>
+                                        <dd><OptionalMoney Copper="RecipePricing.WholeCopper(smoothed)" /></dd>
+                                    }
+                                }
+                                @if (overlay.VendorSellPrice is { } vendorPrice)
+                                {
+                                    <dt>Vendor</dt><dd><WowMoney Copper="IntradayBands.DisplayCopper(vendorPrice)" /></dd>
+                                }
+                                <dt>Same-hour ROI</dt><dd>@(overlay.Roi[hour] is { } roi ? RecipeChart.Percent(roi) : "Unavailable")</dd>
+                            </dl>
                         }
                     </div>
                 }
@@ -86,7 +135,14 @@
             {
                 <ul class="reading">
                     <li><strong>P5</strong> is the price at the end of the cheapest 5% of listed units.</li>
-                    <li><strong>Median (P50)</strong> is the price at the end of the cheapest half of listed units.</li>
+                    @if (Recipe is null)
+                    {
+                        <li><strong>Median (P50)</strong> is the price at the end of the cheapest half of listed units.</li>
+                    }
+                    else
+                    {
+                        <li><strong>Same-hour ROI</strong> is profit as a percentage of the ingredient cost for that hour.</li>
+                    }
                     <li><strong>Smoothed prices</strong> use neighboring hours to make daily price trends easier to see.</li>
                     <li><strong>Listed supply</strong> is the average number of units sellers offered for sale in each scan. Brighter colors mean more units were listed.</li>
                     <li><strong>End bands</strong> include listings priced below or above the regular band range.</li>
@@ -99,6 +155,7 @@
 @code {
     [Parameter, EditorRequired] public IntradayView View { get; set; } = null!;
     [Parameter] public string? Session { get; set; }
+    [Parameter] public RecipeChart? Recipe { get; set; }
 
     private ElementReference _root;
     private DotNetObjectReference<IntradayChart>? _reference;
@@ -114,7 +171,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || View.Bands is null)
+        if (!firstRender || (View.Bands is null && Recipe?.PriceAxis is null && Recipe?.RoiAxis is null))
             return;
 
         try
@@ -134,7 +191,7 @@
     [JSInvokable]
     public Task Inspect(int? hour, int band)
     {
-        if (_disposed || hour is < 0 or >= 24 || band < 0 || band >= View.Bands!.Brackets.Count)
+        if (_disposed || hour is < 0 or >= 24 || band < 0 || band >= (View.Bands?.Brackets.Count ?? 1))
             return Task.CompletedTask;
         (_hour, _band) = (hour, band);
         return InvokeAsync(StateHasChanged);
@@ -149,6 +206,14 @@
     }
 
     private static string Units(decimal units) => units is > 0 and < 0.01m ? $"<{0.01m:0.00}" : units.ToString("#,0.##");
+
+    private static IEnumerable<(string Label, string Color, bool Vendor)> SeriesKeys(RecipeChartSeries series)
+    {
+        if (series.Values.Any(value => value.HasValue))
+            yield return ($"{series.Label} P5", series.Color, false);
+        if (series.Vendor.HasValue)
+            yield return (series.LegendLabel, series.Color, true);
+    }
 
     public async ValueTask DisposeAsync()
     {

@@ -50,6 +50,13 @@ public sealed partial class ImporterAuctionTests
         var regional = await client.GetStringAsync("/recipe/200?region=kr");
         Assert.Contains("Vendor price estimate", regional);
         Assert.Contains("Vendor sell-back estimate", regional);
+        Assert.Contains("price and ROI chart", regional);
+        Assert.Contains("data-series=\"Coarse Thread (vendor purchase)\"", regional);
+        Assert.Contains("Vendor (", regional);
+        Assert.DoesNotContain("data-series=\"Vendor\"", regional);
+        Assert.Contains("300%", regional);
+        Assert.DoesNotContain("class=\"supply-cell\"", regional);
+        Assert.DoesNotContain("Smoothed P50", regional);
         Assert.Contains("Hourly auction statistics and scan capacity are unavailable", regional);
         Assert.DoesNotContain("href=\"/item/", regional);
         Assert.Empty(await db.RecipeProfitCache.ToListAsync());
@@ -92,8 +99,12 @@ public sealed partial class ImporterAuctionTests
         AddScreenerSnapshot(db, 4, May(8, 3), [Listing(1, 40, 4), Listing(2, 25, 1), Listing(4, 100, 9), Listing(5, 20, 9)]);
         AddScreenerSnapshot(db, 5, May(8, 3), [Listing(1, 40, 13), Listing(2, 25, 7), Listing(3, 5, 9)]);
         AddScreenerSnapshot(db, 6, May(9, 1), [Listing(2, 20, 2)]);
+        AddScreenerSnapshot(db, 7, May(7, 4), [Listing(1, 40, 4), Listing(2, 20, 1), Listing(3, 10, 5), Listing(5, 100, 9)]);
+        AddScreenerSnapshot(db, 8, May(7, 5), [Listing(1, 40, 4), Listing(2, 20, 1), Listing(3, 10, 5), Listing(5, 20, 9)]);
         await db.SaveChangesAsync();
-        var service = new RecipeProfit(new FixedRecipeContexts(database), new ImportClock());
+        var contexts = new FixedRecipeContexts(database);
+        using var chartData = new IntradayChartData(contexts, Options.Create(new IntradayChartOptions()));
+        var service = new RecipeProfit(contexts, new ImportClock(), chartData);
         var house = new HouseOption("eu", 123, "Alliance");
         var window = LocalWindow.Resolve(May(9, 1), Lookback.SevenDays, TimeZoneInfo.Utc);
         Assert.Equal(new DateOnly(2026, 5, 3), window.First);
@@ -110,12 +121,49 @@ public sealed partial class ImporterAuctionTests
         Assert.Equal(new RecipeHour(null, 145, null), alliance.Hours[1]);
         Assert.Equal(new RecipeHour(null, 115, null), alliance.Hours[2]);
         Assert.Equal(new RecipeHour(113, 114, 2), alliance.Hours[3]);
+        Assert.Null(alliance.Roi[1]);
+        Assert.Equal(1.5m / 112.5m * 100, alliance.Roi[3]);
+        Assert.Equal(0m, alliance.Roi[4]);
+        Assert.Equal(-76m / 115m * 100, alliance.Roi[5]);
+        Assert.Equal(20m, alliance.VendorSales[4]);
         Assert.Null(weekday.Alternatives[1].Revenue);
         Assert.Equal(new RecipeBuy(1, null, 5, 5), groups[1].Buys[0]);
         Assert.Equal(new RecipeBuy(3, null, 3, 3), groups[1].Buys[2]);
         Assert.Equal(new RecipeHour(34, null, null), groups[1].Alternatives[0].Hours[1]);
+        Assert.Equal(2.2m, groups[1].VendorPurchases[3]);
+        Assert.Empty(weekday.VendorPurchases);
 
+        var itemChart = await chartData.LoadAsync(house, 4, window, TimeZoneInfo.Utc, DayMode.Compare, default);
+        var recipeView = (await service.GetViewAsync(house, 100, window, TimeZoneInfo.Utc, DayMode.Compare, default))!;
+        Assert.Equal(itemChart.Bands, recipeView.Auction[4].Bands);
+        Assert.Equal(itemChart.MaximumAverage, recipeView.Auction[4].MaximumAverage);
+        Assert.Equal(itemChart.Plots[0].Hours[3].P5, recipeView.Auction[4].Plots[0].Hours[3].P5);
+        Assert.Equal(itemChart.Plots[0].Hours[3].BandAverages, recipeView.Auction[4].Plots[0].Hours[3].BandAverages);
+        Assert.NotEqual(recipeView.Auction[4].Bands, recipeView.Auction[5].Bands);
+        Assert.Equal(alliance.Roi, recipeView.Groups[0].Alternatives[0].Roi);
         var recipe = await db.BattleNetRecipes.Include(row => row.Items).SingleAsync();
+        var market = new RecipeMarket("eu", house);
+        var items = await RecipeCatalog.ReadItemsAsync(db, market, db.BattleNetItems, default);
+        var page = new RecipePageData([market], market, recipe, items);
+        var charts = RecipeChart.Create(page, recipeView);
+        Assert.Equal(["Mixed output", "Second output", "Unpriced faction output"], charts.Select(chart => chart.OutputName));
+        Assert.Equal(3, charts.Select(chart => chart.OutputColor).Distinct().Count());
+        Assert.Equal(20m, charts[0].Groups[0].VendorSellPrice);
+
+        // A newly saved scan without recipe listings changes the supply denominator on a recipe cache hit.
+        AddScreenerSnapshot(db, 9, May(7, 3), []);
+        await db.SaveChangesAsync();
+        var diluted = (await service.GetViewAsync(house, 100, window, TimeZoneInfo.Utc, DayMode.Compare, default))!;
+        Assert.Equal(3m, diluted.Auction[4].Plots[0].Hours[3].TotalAverage);
+        Assert.Equal(alliance.Roi, diluted.Groups[0].Alternatives[0].Roi);
+
+        await db.BattleNetItems.Where(item => item.ItemId == 4)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.SellPriceCopper, 1000L));
+        var revised = (await service.GetViewAsync(house, 100, window, TimeZoneInfo.Utc, DayMode.Compare, default))!;
+        var revisedChart = RecipeChart.Create(page, revised)[0];
+        Assert.Equal(1000m, revisedChart.Groups[0].VendorSellPrice);
+        Assert.Equal(charts[0].PriceAxis, revisedChart.PriceAxis);
+
         Assert.Equal(new RecipeScanCapacity(May(9, 1), 0), await service.GetCapacityAsync(house, recipe, default));
         await db.CommoditySnapshots.Where(scan => scan.Id == 6).ExecuteDeleteAsync();
         Assert.Equal(new RecipeScanCapacity(May(8, 3), 6), await service.GetCapacityAsync(house, recipe, default));

@@ -76,7 +76,7 @@ builder.Services.AddOptions<IntradayChartOptions>()
     .BindConfiguration("IntradayChart")
     .Validate(options => options.MaxPriceBands > 0, "IntradayChart:MaxPriceBands must be a positive integer.")
     .ValidateOnStart();
-builder.Services.AddScoped<IntradayChartData>();
+builder.Services.AddSingleton<IntradayChartData>();
 builder.Services.AddScoped<IItemLookupService, ItemLookupService>();
 builder.Services.AddScoped<AuctionBrowser>();
 builder.Services.AddScoped<CraftingExplorer>();

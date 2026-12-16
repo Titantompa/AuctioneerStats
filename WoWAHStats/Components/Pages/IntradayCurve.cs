@@ -3,7 +3,7 @@ namespace WoWAHStats.Components.Pages;
 internal sealed record IntradayCurve(decimal?[] Smoothed, IReadOnlyList<CurveSegment> Segments,
     IReadOnlyList<int> Dots)
 {
-    public static IntradayCurve Create(decimal?[] prices)
+    public static IntradayCurve Create(decimal?[] prices, bool smooth = true)
     {
         var smoothed = new decimal?[24];
         var segments = new List<CurveSegment>();
@@ -32,7 +32,7 @@ internal sealed record IntradayCurve(decimal?[] Smoothed, IReadOnlyList<CurveSeg
             var count = values.Length;
             for (var i = 0; i < count; i++)
             {
-                if (count < 3)
+                if (!smooth || count < 3)
                     smoothed[hours[i]] = values[i];
                 else if (cyclic || (i > 0 && i < count - 1))
                     smoothed[hours[i]] = (values[(i + count - 1) % count] + 2 * values[i] + values[(i + 1) % count]) / 4;

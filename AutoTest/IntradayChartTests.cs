@@ -37,6 +37,9 @@ public sealed partial class ImporterAuctionTests
         var house = new HouseOption("eu", 123, "House");
         counter.Commands = 0;
         var initial = await data.LoadAsync(house, 1, window, zone, DayMode.Compare, default);
+        Assert.Equal(2, counter.Commands);
+        counter.Commands = 0;
+        await data.LoadAsync(house, 1, window, zone, DayMode.Compare, default);
         Assert.Equal(1, counter.Commands);
         Assert.Equal(25, initial.Bands!.Brackets.Count);
         var weekday = initial.Plots[0].Hours[8];
