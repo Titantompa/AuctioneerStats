@@ -1,0 +1,115 @@
+@using Core.Data.Entities
+@implements IDisposable
+@inject CraftingExplorer Explorer
+@inject ILogger<ItemRecipeRelationships> Logger
+
+<section class="card market recipe-relationships" aria-label="Related recipes">
+    @if (_links is { } links)
+    {
+        <div class="recipe-lists">
+            @RecipeList("Produced by", "No priced recipes produce this item.", links.ProducedBy)
+            @RecipeList("Used in", "No priced recipes use this item.", links.UsedIn)
+        </div>
+    }
+    else if (_failed)
+    {
+        <p role="status">Recipe links could not be loaded.</p>
+        <button class="primary-button" type="button" @onclick="LoadAsync">Retry recipe links</button>
+    }
+    else
+    {
+        <p role="status">Loading recipe links…</p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public int ItemId { get; set; }
+    [Parameter, EditorRequired] public HouseOption House { get; set; } = null!;
+
+    private ItemRecipeLinks? _links;
+    private CancellationTokenSource? _pending;
+    private bool _failed;
+    private bool _disposed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        await LoadAsync();
+        if (!_disposed)
+            StateHasChanged();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_disposed || _pending is not null)
+            return;
+
+        using var request = new CancellationTokenSource();
+        _pending = request;
+        _failed = false;
+        var token = request.Token;
+        var house = House;
+        var itemId = ItemId;
+        try
+        {
+            // SQLite performs synchronous work even through its async APIs.
+            var links = await Task.Run(() => Explorer.GetItemRecipeLinksAsync(house, itemId, token), token);
+            token.ThrowIfCancellationRequested();
+            _links = links;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            if (!token.IsCancellationRequested)
+            {
+                _failed = true;
+                Logger.LogWarning(exception, "Could not load recipe links for item {ItemId} in {Region} house {HouseId}.",
+                    itemId, house.Region, house.HouseId);
+            }
+        }
+        finally
+        {
+            _pending = null;
+        }
+    }
+
+    private RenderFragment RecipeList(string heading, string empty, IReadOnlyList<ItemRecipeLink> links) =>
+        @<div>
+            <h2>@heading</h2>
+            @if (links.Count == 0)
+            {
+                <p>@empty</p>
+            }
+            else
+            {
+                var market = new RecipeMarket(House.Region, House);
+                <ul>
+                    @foreach (var link in links)
+                    {
+                        <li @key="link.RecipeId">
+                            <a href="@market.RecipeUrl(link.RecipeId)">@link.Name</a>
+                            @foreach (var kind in link.OutputKinds)
+                            {
+                                @if (kind == BattleNetRecipeItemKind.AllianceOutput)
+                                {
+                                    <small> Alliance</small>
+                                }
+                                else if (kind == BattleNetRecipeItemKind.HordeOutput)
+                                {
+                                    <small> Horde</small>
+                                }
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </div>;
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _pending?.Cancel();
+    }
+}

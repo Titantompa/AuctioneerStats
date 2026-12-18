@@ -55,6 +55,7 @@
     </section>
     @if (details.Selected is { } selected)
     {
+        <ItemRecipeRelationships @key="(item.ItemId, selected)" ItemId="item.ItemId" House="selected" />
         <ItemIntervals @key="details" ItemId="item.ItemId" House="selected"
                        Zone="@(_zone ?? TimeZoneInfo.Utc)" Ready="_detected" />
         <section class="card market" aria-labelledby="depth-heading">
@@ -130,6 +131,7 @@
     protected override async Task OnParametersSetAsync()
     {
         _pending?.Cancel();
+        _details = null;
         using var request = new CancellationTokenSource();
         _pending = request;
         try
