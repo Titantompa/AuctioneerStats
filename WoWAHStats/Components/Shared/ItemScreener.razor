@@ -2,7 +2,7 @@
 @inject AuctionBrowser Browser
 
 <section class="card market" aria-labelledby="screener-title">
-    <h2 id="screener-title">Item screener</h2>
+    <h2 id="screener-title">Market screener</h2>
     <div class="market-controls">
         <label>Auction house
             <select @bind="_key" @bind:after="ChangeHouseAsync">
@@ -16,79 +16,88 @@
                 }
             </select>
         </label>
-        <label>Item name
+        <label>Name
             <input type="search" placeholder="Search by name" @bind="_name" @bind:event="oninput" @bind:after="TypeAsync" />
         </label>
-        <label>Sort by
-            <select @bind="_sort">
-                <option value="spread">Spread, highest first</option>
-                <option value="supply">Supply, highest first</option>
-            </select>
-        </label>
     </div>
-    <div role="status">
-        @if (Selected is null)
-        {
-            <p>No snapshots for this auction house. Choose another auction house.</p>
-        }
-        else if (string.IsNullOrWhiteSpace(_name))
-        {
-            <p>Enter an item name to search.</p>
-        }
-        else if (_loading)
-        {
-            <p>Searching…</p>
-        }
-        else if (_rows.Length == 0)
-        {
-            <p>No items matched “@_name” in this auction house.</p>
-        }
-        else
-        {
-            <p>@_rows.Length @(_rows.Length == 1 ? "match" : "matches") · 7-day hourly P5 range</p>
-        }
-    </div>
-    @if (Selected is { } current && _rows.Length > 0)
+    @if (Selected is null)
     {
-        <div class="market-scroll">
-            <table class="market-table" aria-label="Item search results">
-                <thead>
-                    <tr>
-                        <th>Item / subtype</th>
-                        <th>Min. unit price</th>
-                        <th>Units available</th>
-                        <th>P5 low</th>
-                        <th>P5 high</th>
-                        <th>Spread</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var row in SortedRows)
-                    {
-                        <tr @key="row.Item.ItemId">
-                            <th scope="row">
-                                <WowItemBadge ItemId="row.Item.ItemId" Name="@row.Item.Name" Quality="@row.Item.Quality"
-                                              IconUrl="@row.Item.IconUrl" Size="sm" Href="@current.ItemUrl(row.Item.ItemId)" />
-                                <small>@(row.Item.ClassName ?? $"Class {row.Item.ClassId}") · @(row.Item.SubclassName ?? $"Subclass {row.Item.SubclassId}")</small>
-                            </th>
-                            @if (row.Stats is { } stats)
-                            {
-                                <td><WowMoney Copper="@((long)decimal.Ceiling(stats.MinimumUnitPriceCopper))" /></td>
-                                <td>@stats.TotalUnitsAvailable.ToString("N0")</td>
-                                <td><WowMoney Copper="stats.Screener.LowestHourlyP5Copper" /></td>
-                                <td><WowMoney Copper="stats.Screener.HighestHourlyP5Copper" /></td>
-                                <td><SpreadBadge Value="stats.Screener.SpreadPercentage" /></td>
-                            }
-                            else
-                            {
-                                <td colspan="5">Unavailable</td>
-                            }
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+        <p role="status">No snapshots for this auction house. Choose another auction house.</p>
     }
+    else if (string.IsNullOrWhiteSpace(_name))
+    {
+        <p role="status">Enter an item or recipe name to search.</p>
+    }
+    else
+    {
+        <section class="item-results" aria-labelledby="screener-items">
+            <div class="item-results-heading">
+                <h3 id="screener-items">Items</h3>
+                <label>Sort by
+                    <select aria-label="Sort items by" @bind="_sort">
+                        <option value="spread">P5 spread, highest first</option>
+                        <option value="supply">Supply, highest first</option>
+                    </select>
+                </label>
+            </div>
+            <div role="status">
+                @if (_loading)
+                {
+                    <p>Searching items…</p>
+                }
+                else if (_rows.Length == 0)
+                {
+                    <p>No items matched “@_name” in this auction house.</p>
+                }
+                else
+                {
+                    <p>@_rows.Length @(_rows.Length == 1 ? "match" : "matches") · 7-day hourly P5 range</p>
+                }
+            </div>
+            @if (Selected is { } current && _rows.Length > 0)
+            {
+                <div class="market-scroll">
+                    <table class="market-table" aria-label="Item search results">
+                        <thead>
+                            <tr>
+                                <th scope="col">Item / subtype</th>
+                                <th scope="col">Min. unit price</th>
+                                <th scope="col">Units available</th>
+                                <th scope="col">P5 low</th>
+                                <th scope="col">P5 high</th>
+                                <th scope="col">P5 spread</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in SortedRows)
+                            {
+                                <tr @key="row.Item.ItemId">
+                                    <th scope="row">
+                                        <WowItemBadge ItemId="row.Item.ItemId" Name="@row.Item.Name" Quality="@row.Item.Quality"
+                                                      IconUrl="@row.Item.IconUrl" Size="sm" Href="@current.ItemUrl(row.Item.ItemId)" />
+                                        <small>@(row.Item.ClassName ?? $"Class {row.Item.ClassId}") · @(row.Item.SubclassName ?? $"Subclass {row.Item.SubclassId}")</small>
+                                    </th>
+                                    @if (row.Stats is { } stats)
+                                    {
+                                        <td><WowMoney Copper="@((long)decimal.Ceiling(stats.MinimumUnitPriceCopper))" /></td>
+                                        <td>@stats.TotalUnitsAvailable.ToString("N0")</td>
+                                        <td><WowMoney Copper="stats.Screener.LowestHourlyP5Copper" /></td>
+                                        <td><WowMoney Copper="stats.Screener.HighestHourlyP5Copper" /></td>
+                                        <td><SpreadBadge Value="stats.Screener.SpreadPercentage" /></td>
+                                    }
+                                    else
+                                    {
+                                        <td colspan="5">Unavailable</td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+    <RecipeScreener House="Selected" Name="@_query" HasSearch="@(!string.IsNullOrWhiteSpace(_name))" />
 </section>
 
 @code {
@@ -100,6 +109,7 @@
     private ScreenerRow[] _rows = [];
     private string? _key;
     private string? _name;
+    private string? _query;
     private string _sort = "spread";
     private bool _loading;
     private CancellationTokenSource? _pending;
@@ -124,6 +134,7 @@
         _pending = request;
         var token = request.Token;
         _rows = [];
+        _query = null;
         _loading = true;
         try
         {
@@ -138,7 +149,10 @@
                 _key = HouseOption.SelectKey(houses, InitialRegion, InitialHouseId);
             if (Selected is { } house && !string.IsNullOrEmpty(name))
             {
-                var rows = await Browser.SearchAsync(house, name, token);
+                _query = name;
+                StateHasChanged();
+                // Item and recipe statistics both use SQLite write transactions.
+                var rows = await Task.Run(() => Browser.SearchAsync(house, name, token), token);
                 token.ThrowIfCancellationRequested();
                 _rows = rows;
             }

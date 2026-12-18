@@ -1,0 +1,22 @@
+.item-results {
+    margin-top: 1.25rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--border);
+}
+
+.item-results-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+}
+
+.item-results-heading h3 {
+    margin: 0;
+    font-size: 1.05rem;
+}
+
+.item-results-heading label {
+    flex-grow: 0;
+}

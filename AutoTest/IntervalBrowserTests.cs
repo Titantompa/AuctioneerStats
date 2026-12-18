@@ -47,13 +47,17 @@ public sealed partial class ImporterAuctionTests
         await RunBrowserCheckAsync(client, "itemBadges.cjs");
     }
 
-    private static async Task RunBrowserCheckAsync(HttpClient client, string script)
+    private static Task RunBrowserCheckAsync(HttpClient client, string script) => RunBrowserCheckAsync(client, script, []);
+
+    private static async Task RunBrowserCheckAsync(HttpClient client, string script, string[] arguments)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("WOWAHSTATS_BROWSER_NODE")!)
         {
             RedirectStandardInput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
             ArgumentList = { Path.Combine(AppContext.BaseDirectory, script), client.BaseAddress!.AbsoluteUri }
         };
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
         using var browser = Process.Start(start)!;
         var errors = browser.StandardError.ReadToEndAsync();
         await browser.StandardInput.WriteLineAsync(client.DefaultRequestHeaders.GetValues("Cookie").Single());

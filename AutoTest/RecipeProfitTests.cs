@@ -127,6 +127,7 @@ public sealed partial class ImporterAuctionTests
         Assert.Equal(-76m / 115m * 100, alliance.Roi[5]);
         Assert.Equal(20m, alliance.VendorSales[4]);
         Assert.Null(weekday.Alternatives[1].Revenue);
+        Assert.Null(weekday.Alternatives[1].BestSameHour);
         Assert.Equal(new RecipeBuy(1, null, 5, 5), groups[1].Buys[0]);
         Assert.Equal(new RecipeBuy(3, null, 3, 3), groups[1].Buys[2]);
         Assert.Equal(new RecipeHour(34, null, null), groups[1].Alternatives[0].Hours[1]);

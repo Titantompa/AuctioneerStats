@@ -1,0 +1,216 @@
+@using System.Globalization
+@using Core.Data.Entities
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.JSInterop
+@using WoWAHStats.Authentication
+@using WoWAHStats.Components.Pages
+@implements IDisposable
+@inject AuthenticationStateProvider Auth
+@inject BattleNetSessions Sessions
+@inject RecipeProfit Pricing
+@inject IJSRuntime JS
+@inject ILogger<RecipeScreener> Logger
+
+@if (House is { } house && HasSearch)
+{
+    var market = new RecipeMarket(house.Region, house);
+    <section class="recipe-results" aria-labelledby="screener-recipes">
+        <div class="market-heading recipe-results-heading">
+            <h3 id="screener-recipes">Recipes</h3>
+            <span class="zone-badge">@(_zone?.Id ?? "UTC (fallback)")</span>
+        </div>
+        <LocalIntervalControls Ready="_ready" @bind-Lookback="_lookback" @bind-Lookback:after="ChangeAsync"
+                               @bind-Mode="_mode" @bind-Mode:after="ChangeAsync">
+            <label>Sort by
+                <select aria-label="Sort recipes by" @bind="_sort">
+                    <option value="profit">Profit, highest first</option>
+                    <option value="roi">ROI, highest first</option>
+                    <option value="name">Recipe name, A–Z</option>
+                </select>
+            </label>
+        </LocalIntervalControls>
+        @if (_result?.Window is { } window)
+        {
+            <output class="recipe-period">@window.First.ToString("yyyy-MM-dd") – @window.Last.ToString("yyyy-MM-dd")</output>
+        }
+        @if (_failed)
+        {
+            <p role="status">Recipe estimates could not be loaded.</p>
+            <button type="button" class="primary-button" @onclick="LoadAsync">Retry prices</button>
+        }
+        else if (_result is null)
+        {
+            <p role="status">Loading recipe estimates…</p>
+        }
+        else if (_result.Window is null)
+        {
+            <p role="status">No saved scans are available for this auction house.</p>
+        }
+        else if (!_result.HasMatches)
+        {
+            <p role="status">No recipes matched “@Name” in this auction house.</p>
+        }
+        else if (_result.Rows.Length == 0)
+        {
+            <p role="status">Matching recipes have no complete same-hour estimate for this period.</p>
+        }
+        else
+        {
+            <p role="status">@_result.Rows.Length @(_result.Rows.Length == 1 ? "estimate" : "estimates") · Same-hour prices</p>
+            <div class="market-scroll">
+                <table class="market-table" aria-label="Recipe search results">
+                    <thead>
+                        <tr>
+                            <th scope="col">Recipe</th>
+                            <th scope="col">Best hour</th>
+                            <th scope="col">Est. profit per craft</th>
+                            <th scope="col">ROI</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in SortedRows(_result.Rows))
+                        {
+                            var details = RowDetails(row);
+                            <tr @key="(row.RecipeId, row.Kind, row.Day)">
+                                <th scope="row">
+                                    <a href="@market.RecipeUrl(row.RecipeId)">@row.Name</a>
+                                    @if (details.Length > 0)
+                                    {
+                                        <small>@details</small>
+                                    }
+                                </th>
+                                <td>@(row.Best.VendorOnly ? "Vendor estimate" : $"{row.Best.Hour:D2}:00")</td>
+                                <td><WowMoney Copper="row.Best.Profit" /></td>
+                                <td>@(row.Best.Roi is decimal roi ? FormatRoi(roi) : "Unavailable")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public HouseOption? House { get; set; }
+    [Parameter] public string? Name { get; set; }
+    [Parameter] public bool HasSearch { get; set; }
+
+    private (HouseOption? House, string? Name) _query;
+    private string? _session;
+    private Lookback _lookback;
+    private DayMode _mode;
+    private TimeZoneInfo? _zone;
+    private bool _ready;
+    private bool _disposed;
+    private bool _failed;
+    private string _sort = "profit";
+    private RecipeScreenerResult? _result;
+    private CancellationTokenSource? _pending;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _session = BattleNetSessions.GetId((await Auth.GetAuthenticationStateAsync()).User);
+        (_lookback, _mode) = Sessions.GetIntervals(_session);
+    }
+
+    protected override Task OnParametersSetAsync()
+    {
+        var query = (House, Name);
+        if (_query == query)
+            return Task.CompletedTask;
+        _query = query;
+        return LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        _zone = await BrowserTimeZone.ResolveAsync(JS);
+        if (_disposed)
+            return;
+        _ready = true;
+        var loading = LoadAsync();
+        StateHasChanged();
+        await loading;
+        if (!_disposed)
+            StateHasChanged();
+    }
+
+    private Task ChangeAsync()
+    {
+        Sessions.SetIntervals(_session, new(_lookback, _mode));
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _pending?.Cancel();
+        _result = null;
+        _failed = false;
+        if (!_ready || _disposed || House is not { } house || string.IsNullOrWhiteSpace(Name))
+            return;
+
+        using var request = new CancellationTokenSource();
+        _pending = request;
+        var token = request.Token;
+        var name = Name;
+        var zone = _zone ?? TimeZoneInfo.Utc;
+        var lookback = _lookback;
+        var mode = _mode;
+        try
+        {
+            // SQLite performs synchronous work even through its async APIs.
+            var result = await Task.Run(() => Pricing.SearchAsync(house, name, lookback, zone, mode, token), token);
+            token.ThrowIfCancellationRequested();
+            _result = result;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            if (!token.IsCancellationRequested)
+            {
+                _failed = true;
+                Logger.LogWarning(exception, "Could not search recipes for {Region} house {HouseId}.", house.Region, house.HouseId);
+            }
+        }
+        finally
+        {
+            if (_pending == request)
+                _pending = null;
+        }
+    }
+
+    private IEnumerable<RecipeScreenerRow> SortedRows(RecipeScreenerRow[] rows) => (_sort switch
+    {
+        "roi" => rows.OrderByDescending(row => row.Best.Roi).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase),
+        "name" => rows.OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase),
+        _ => rows.OrderByDescending(row => row.Best.Profit).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase)
+    }).ThenBy(row => row.RecipeId).ThenBy(row => row.Kind).ThenBy(row => row.Day);
+
+    private string RowDetails(RecipeScreenerRow row)
+    {
+        var labels = new List<string>(3);
+        if (row.Kind != BattleNetRecipeItemKind.Output)
+            labels.Add(RecipePricing.ItemRole(row.Kind));
+        if (_mode == DayMode.Compare)
+            labels.Add(row.Day == DayGroup.Weekday ? "Weekdays" : "Weekends");
+        if (row.UsesMidpoint)
+            labels.Add("Quantity midpoint");
+        return string.Join(" · ", labels);
+    }
+
+    private static string FormatRoi(decimal roi)
+    {
+        var sign = roi > 0 ? "+" : roi < 0 ? "−" : "";
+        return sign + decimal.Round(decimal.Abs(roi), 1, MidpointRounding.AwayFromZero)
+            .ToString("0.0", CultureInfo.InvariantCulture) + "%";
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _pending?.Cancel();
+    }
+}

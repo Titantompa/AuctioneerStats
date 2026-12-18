@@ -22,17 +22,20 @@ public sealed partial class ImporterAuctionTests
         await using var app = new ImportTestApp(_storage.FullName, db.Database.GetConnectionString()!, provider);
         using var client = app.CreateHttpsClient();
         await app.SeedSessionAsync(client);
-        Assert.DoesNotContain("Item screener", await client.GetStringAsync("/?q=dust"));
+        Assert.DoesNotContain("Market screener", await client.GetStringAsync("/?q=dust"));
 
         await SeedDashboardAsync(db);
         var blank = await client.GetStringAsync("/?q=%20%20&region=eu&houseId=123");
-        Assert.Contains("Enter an item name", blank);
+        Assert.Contains("Enter an item or recipe name", blank);
         Assert.Empty(await db.ScreenerSlotStatCache.ToListAsync());
+        Assert.Empty(await db.RecipeProfitCache.ToListAsync());
         var alliance = await client.GetStringAsync("/?q=dUsT");
         Assert.Contains("Alliance Dust", alliance);
         Assert.Contains("Trade Goods", alliance);
         Assert.Contains("Herb", alliance);
         Assert.Contains("1 match", alliance);
+        Assert.Contains("P5 spread", alliance);
+        Assert.Contains("Sort recipes by", alliance);
         Assert.Matches(@"<dt>Tracked Items</dt>\s*<dd>8</dd>", alliance);
         Assert.Contains("wow-item-badge sm quality-artifact", alliance);
         Assert.Contains($"src=\"{EuropeanDustIcon}\" alt=\"\"", alliance);

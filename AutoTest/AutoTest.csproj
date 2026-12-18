@@ -19,6 +19,7 @@
         <None Update="intervals.cjs" CopyToOutputDirectory="PreserveNewest" />
         <None Update="itemBadges.cjs" CopyToOutputDirectory="PreserveNewest" />
         <None Update="crafting.cjs" CopyToOutputDirectory="PreserveNewest" />
+        <None Update="recipeScreener.cjs" CopyToOutputDirectory="PreserveNewest" />
         <Using Include="Xunit"/>
     </ItemGroup>
 

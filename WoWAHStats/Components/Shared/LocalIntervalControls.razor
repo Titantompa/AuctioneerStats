@@ -13,6 +13,7 @@
             <option value="Weekends">Weekends Only</option>
         </select>
     </label>
+    @ChildContent
 </div>
 
 @code {
@@ -21,4 +22,5 @@
     [Parameter] public DayMode Mode { get; set; }
     [Parameter] public EventCallback<Lookback> LookbackChanged { get; set; }
     [Parameter] public EventCallback<DayMode> ModeChanged { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
 }
