@@ -6,6 +6,10 @@ This file provides guidance to AI models when working with code in this reposito
 
 `WoWAHStats` is a self-hosted ASP.NET Core Blazor Web App that extracts and displays statistics from Auctioneer save files (`Auc-ScanData.lua`). It runs as a systemd service on bare-metal Linux servers.
 
+### Product focus
+
+Prioritize historical market statistics and analysis. Omit current prices, stock status, and current available quantities from new views unless explicitly requested. Use listing quantities as inputs when the statistical method calls for them.
+
 ## Tech Stack
 
 Refer to the `.ai/CONTEXT.md` file for technical details.
