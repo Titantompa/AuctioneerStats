@@ -1,0 +1,282 @@
+@page "/browse"
+@rendermode InteractiveServer
+@implements IDisposable
+@inject AuctionBrowser Browser
+@inject IItemLookupService Lookup
+@inject IArbitrageAnalyticsService Analytics
+@inject ILogger<BrowseCategories> Logger
+
+<PageTitle>Browse | WoW AH Stats</PageTitle>
+
+<h1>Browse items</h1>
+<div class="market">
+    <div class="market-controls">
+        <label>Auction house
+            <select @bind="_houseKey" @bind:after="LoadHouseAsync" disabled="@(!RendererInfo.IsInteractive || _houses is not { Length: > 0 })">
+                @foreach (var house in _houses ?? [])
+                {
+                    <option value="@house.Key">@house.Label</option>
+                }
+            </select>
+        </label>
+    </div>
+
+    @if (_tree is null)
+    {
+        <div class="card browse-panel">
+            @if (_failed)
+            {
+                <p role="status">Categories could not be loaded.</p>
+                <button type="button" @onclick="LoadHouseAsync">Retry categories</button>
+            }
+            else
+            {
+                <p role="status">Loading categories…</p>
+            }
+        </div>
+    }
+    else if (_tree.Count == 0)
+    {
+        <div class="card browse-panel">
+            <p role="status">@(SelectedHouse is null ? "No auction house has saved scans." : "No observed items have catalog data for this house.")</p>
+        </div>
+    }
+    else
+    {
+        <div class="browse-grid">
+            <aside class="card browse-panel browse-tree" aria-labelledby="browse-tree-heading">
+                <h2 id="browse-tree-heading">Categories</h2>
+                @foreach (var category in _tree)
+                {
+                    <details @key="(SelectedHouse?.Key, category.ClassId)">
+                        <summary>
+                            <span class="category-label">@category.Label</span>
+                            <span class="category-count">@category.ItemCount</span>
+                        </summary>
+                        <ul>
+                            @foreach (var subclass in category.Subclasses)
+                            {
+                                <li @key="subclass.SubclassId">
+                                    <button type="button" aria-pressed="@Pressed(_subclass == subclass)"
+                                            disabled="@(!RendererInfo.IsInteractive)" @onclick="() => SelectSubclassAsync(category, subclass)">
+                                        <span class="category-label">@subclass.Label</span>
+                                        <span class="category-count">@subclass.ItemCount</span>
+                                    </button>
+                                    @if (_subclass == subclass && subclass.RequiresRangeSelection)
+                                    {
+                                        <ul aria-label="Alphabetical ranges">
+                                            @foreach (var range in subclass.Ranges)
+                                            {
+                                                <li @key="range">
+                                                    <button type="button" aria-pressed="@Pressed(_range == range)" @onclick="() => SelectRangeAsync(range)">
+                                                        <span class="category-label">@range.Label</span>
+                                                        <span class="category-count">@range.Items.Count</span>
+                                                    </button>
+                                                </li>
+                                            }
+                                        </ul>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    </details>
+                }
+            </aside>
+
+            <section class="card browse-panel browse-results" aria-labelledby="browse-results-heading">
+                <h2 id="browse-results-heading">@Breadcrumb</h2>
+                @if (_range is null)
+                {
+                    <p role="status">@(_subclass is null ? "Select a subclass to see its items." : "Select an alphabetical range to see its items.")</p>
+                }
+                else if (_pending is not null)
+                {
+                    <p role="status">Loading item statistics…</p>
+                }
+                else if (_failed)
+                {
+                    <p role="status">Item statistics could not be loaded.</p>
+                    <button type="button" @onclick="LoadRangeAsync">Retry item statistics</button>
+                }
+                else if (SelectedHouse is { } current)
+                {
+                    var rows = VisibleItems();
+                    <div class="market-controls">
+                        <label>Filter items
+                            <input type="search" @bind="_filter" @bind:event="oninput" />
+                        </label>
+                        <label>Sort by
+                            <select @bind="_sort">
+                                <option value="name">Name, A–Z</option>
+                                <option value="level">Item level, highest first</option>
+                                <option value="p5">P5 price, highest first</option>
+                                <option value="spread">P5 spread, highest first</option>
+                            </select>
+                        </label>
+                    </div>
+                    <p role="status">@rows.Length @(rows.Length == 1 ? "matching item" : "matching items")</p>
+                    @if (rows.Length > 0)
+                    {
+                        <div class="market-scroll">
+                            <table class="market-table tabular-nums" aria-label="Category items">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Item</th>
+                                        <th scope="col">iLvl</th>
+                                        <th scope="col">7-day quantity-weighted P5</th>
+                                        <th scope="col">7-day P5 spread</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in rows)
+                                    {
+                                        var stats = _stats.GetValueOrDefault(item.ItemId);
+                                        <tr @key="item.ItemId">
+                                            <th scope="row">
+                                                <WowItemBadge ItemId="item.ItemId" Name="@item.Name" Quality="@item.Quality" IconUrl="@item.IconUrl"
+                                                              Size="sm" Href="@current.ItemUrl(item.ItemId)" />
+                                            </th>
+                                            <td>@item.BaseItemLevel</td>
+                                            <td><OptionalMoney Copper="stats?.QuantityWeightedP5Copper" /></td>
+                                            <td><SpreadBadge Value="stats?.SpreadPercentage" /></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                }
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private HouseOption[]? _houses;
+    private string? _houseKey;
+    private IReadOnlyList<CategoryNodeDto>? _tree;
+    private CategoryNodeDto? _category;
+    private SubCategoryNodeDto? _subclass;
+    private CategoryItemRange? _range;
+    private IReadOnlyDictionary<int, CategoryItemStats> _stats = new Dictionary<int, CategoryItemStats>();
+    private string _filter = "";
+    private string _sort = "name";
+    private CancellationTokenSource? _pending;
+    private bool _failed;
+
+    private HouseOption? SelectedHouse => _houses?.FirstOrDefault(house => house.Key == _houseKey);
+    private string Breadcrumb => _subclass is null ? "All categories" : _subclass.RequiresRangeSelection && _range is not null
+        ? $"{_category?.Label} › {_subclass.Label} › {_range.Label}" : $"{_category?.Label} › {_subclass.Label}";
+
+    protected override Task OnInitializedAsync() => LoadHouseAsync();
+
+    private Task LoadHouseAsync()
+    {
+        _tree = null;
+        _category = null;
+        _subclass = null;
+        _range = null;
+        _filter = "";
+        return LoadAsync(async token =>
+        {
+            if (_houses is null)
+            {
+                var houses = await Browser.GetHousesAsync(token);
+                token.ThrowIfCancellationRequested();
+                _houses = houses;
+                _houseKey = houses.FirstOrDefault()?.Key;
+            }
+
+            var tree = SelectedHouse is { } house
+                ? await Task.Run(() => Lookup.GetCategoryTreeAsync(house.Region, house.HouseId, token), token)
+                : [];
+            token.ThrowIfCancellationRequested();
+            _tree = tree;
+        });
+    }
+
+    private Task SelectSubclassAsync(CategoryNodeDto category, SubCategoryNodeDto subclass)
+    {
+        if (_subclass == subclass)
+            return Task.CompletedTask;
+
+        _category = category;
+        _subclass = subclass;
+        return SelectRangeAsync(subclass.RequiresRangeSelection ? null : subclass.Ranges[0]);
+    }
+
+    private Task SelectRangeAsync(CategoryItemRange? range)
+    {
+        if (range is not null && _range == range)
+            return Task.CompletedTask;
+
+        _range = range;
+        _filter = "";
+        if (range is not null)
+            return LoadRangeAsync();
+
+        _pending?.Cancel();
+        _pending = null;
+        _failed = false;
+        return Task.CompletedTask;
+    }
+
+    private Task LoadRangeAsync()
+    {
+        if (SelectedHouse is not { } house || _range is not { } range)
+            return Task.CompletedTask;
+
+        var ids = range.Items.Select(item => item.ItemId).ToArray();
+        return LoadAsync(async token =>
+        {
+            var stats = await Task.Run(() => Analytics.GetCategoryItemStatsAsync(house.Region, house.HouseId, ids, token), token);
+            token.ThrowIfCancellationRequested();
+            _stats = stats;
+        });
+    }
+
+    private async Task LoadAsync(Func<CancellationToken, Task> load)
+    {
+        _pending?.Cancel();
+        using var request = new CancellationTokenSource();
+        _pending = request;
+        _failed = false;
+        try
+        {
+            await load(request.Token);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            if (!request.IsCancellationRequested)
+            {
+                Logger.LogError(exception, "Unable to load browse data for {HouseKey}", _houseKey);
+                _failed = true;
+            }
+        }
+        finally
+        {
+            if (_pending == request)
+                _pending = null;
+        }
+    }
+
+    private ItemLookupMatch[] VisibleItems()
+    {
+        var filter = _filter.Trim();
+        var items = _range!.Items.Where(item => item.Name.Contains(filter, StringComparison.OrdinalIgnoreCase));
+        // The range is already in alphabetical order, which also breaks ties for numeric sorts.
+        var sorted = _sort switch
+        {
+            "level" => items.OrderByDescending(item => item.BaseItemLevel),
+            "p5" => items.OrderByDescending(item => _stats.GetValueOrDefault(item.ItemId)?.QuantityWeightedP5Copper),
+            "spread" => items.OrderByDescending(item => _stats.GetValueOrDefault(item.ItemId)?.SpreadPercentage),
+            _ => items
+        };
+        return sorted.ToArray();
+    }
+
+    private static string Pressed(bool value) => value ? "true" : "false";
+
+    public void Dispose() => _pending?.Cancel();
+}

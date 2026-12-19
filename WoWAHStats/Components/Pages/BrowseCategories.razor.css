@@ -1,0 +1,117 @@
+.browse-grid {
+    display: grid;
+    grid-template-columns: clamp(16rem, 28%, 22rem) minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+}
+
+.browse-panel {
+    min-width: 0;
+    padding: clamp(1rem, 2vw, 1.375rem);
+}
+
+.browse-tree details + details {
+    margin-block-start: 0.375rem;
+    padding-block-start: 0.375rem;
+    border-top: 1px solid var(--border);
+}
+
+.browse-tree ul {
+    margin: 0.25rem 0 0.375rem 0.875rem;
+    padding-inline-start: 0.625rem;
+    border-inline-start: 1px solid var(--border);
+    list-style: none;
+}
+
+.browse-tree li + li {
+    margin-block-start: 0.125rem;
+}
+
+.browse-tree :is(summary, button) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.625rem;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.4rem;
+    line-height: 1.45;
+}
+
+.browse-tree summary {
+    grid-template-columns: 0.5rem minmax(0, 1fr) auto;
+    list-style: none;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.browse-tree summary::-webkit-details-marker {
+    display: none;
+}
+
+.browse-tree summary::before {
+    content: "";
+    width: 0.375rem;
+    height: 0.375rem;
+    border: solid var(--muted);
+    border-width: 0 2px 2px 0;
+    transform: rotate(-45deg);
+}
+
+.browse-tree details[open] > summary::before {
+    transform: rotate(45deg);
+}
+
+.browse-tree button {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    font-family: inherit;
+    font-size: 0.9375rem;
+}
+
+.browse-tree button:enabled {
+    cursor: pointer;
+}
+
+.browse-tree ul ul button {
+    font-size: 0.875rem;
+}
+
+.browse-tree :is(summary, button:enabled):hover,
+.browse-tree button[aria-pressed="true"] {
+    background: var(--bg-canvas);
+}
+
+.browse-tree button[aria-pressed="true"] {
+    color: var(--accent-hover);
+}
+
+.category-label,
+.browse-results h2 {
+    overflow-wrap: anywhere;
+}
+
+.category-count {
+    display: inline-block;
+    min-inline-size: 1.75rem;
+    padding: 0.125rem 0.4rem;
+    border-radius: 1rem;
+    background: var(--border);
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 48rem) {
+    .browse-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

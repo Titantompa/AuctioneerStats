@@ -13,6 +13,8 @@ public sealed record ItemStats(int ItemId, decimal MinimumUnitPriceCopper, decim
 public sealed record CraftingItemStats(long UnitPriceCopper, long LowestHourlyP5Copper, long HighestHourlyP5Copper,
     decimal? AverageListedUnits);
 
+public sealed record CategoryItemStats(long? QuantityWeightedP5Copper, decimal? SpreadPercentage);
+
 public sealed class LiquidityDepthOptions
 {
     public int MaxLevels { get; set; } = 25;
@@ -47,13 +49,16 @@ public interface IArbitrageAnalyticsService
     Task<IReadOnlyList<ItemStats>> GetItemStatsAsync(string region, int houseId, IReadOnlyList<int> itemIds,
         CancellationToken cancellationToken);
 
+    Task<IReadOnlyDictionary<int, CategoryItemStats>> GetCategoryItemStatsAsync(string region, int houseId,
+        IReadOnlyCollection<int> itemIds, CancellationToken cancellationToken);
+
     Task<IReadOnlyDictionary<int, CraftingItemStats>> GetCraftingItemStatsAsync(string region, int houseId,
         IReadOnlyCollection<int> itemIds, CancellationToken cancellationToken,
         IReadOnlySet<int>? volumeItemIds = null);
 }
 
 public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> contexts,
-    IOptions<LiquidityDepthOptions> liquidity) : IArbitrageAnalyticsService
+    IOptions<LiquidityDepthOptions> liquidity, TimeProvider clock) : IArbitrageAnalyticsService
 {
     public async Task<IReadOnlyList<LiquidityLevel>> GetLiquidityDepthAsync(string region, int houseId, int itemId,
         CancellationToken cancellationToken)
@@ -249,6 +254,46 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         return results;
     }
 
+    public async Task<IReadOnlyDictionary<int, CategoryItemStats>> GetCategoryItemStatsAsync(string region, int houseId,
+        IReadOnlyCollection<int> itemIds, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var stats = new Dictionary<int, CategoryItemStats>();
+        if (itemIds.Count == 0)
+            return stats;
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        var endUtc = now.Date.AddHours(now.Hour + 1);
+        var startUtc = endUtc.AddDays(-7);
+        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var houseScans = db.CommoditySnapshots.Where(scan => scan.Region == region && scan.HouseId == houseId);
+        var prices = await houseScans
+            .Where(scan => (scan.UpstreamSnapshotUtc ?? scan.DownloadedUtc) >= startUtc
+                && (scan.UpstreamSnapshotUtc ?? scan.DownloadedUtc) < endUtc)
+            .SelectMany(scan => scan.Observations.Where(row =>
+                row.Quantity > 0 && row.UnitPriceCopper > 0 && itemIds.Contains(row.ItemId)))
+            .GroupBy(row => new { row.ItemId, row.UnitPriceCopper })
+            .Select(group => new { group.Key.ItemId, group.Key.UnitPriceCopper, Units = group.Sum(row => (decimal)row.Quantity) })
+            .OrderBy(row => row.UnitPriceCopper)
+            .ToListAsync(cancellationToken);
+        var pooledP5 = prices.GroupBy(row => row.ItemId).ToDictionary(group => group.Key, group =>
+            (long)ListedPrice.Percentile(group.Select(row => new ListedPrice(row.UnitPriceCopper, row.Units)).ToArray(),
+                group.Sum(row => row.Units) * 0.05m));
+
+        var latestByItem = await GetLatestEligibleTimesAsync(houseScans, itemIds, cancellationToken);
+        foreach (var (itemId, latestUtc) in latestByItem)
+        {
+            var summary = await ReadOrAddScreenerAsync(db, region, houseId, itemId, SevenDayWindow(latestUtc), cancellationToken);
+            stats.Add(itemId, new CategoryItemStats(pooledP5.TryGetValue(itemId, out var p5) ? p5 : null,
+                summary?.SpreadPercentage));
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return stats;
+    }
+
     public async Task<IReadOnlyDictionary<int, CraftingItemStats>> GetCraftingItemStatsAsync(string region, int houseId,
         IReadOnlyCollection<int> itemIds, CancellationToken cancellationToken,
         IReadOnlySet<int>? volumeItemIds = null)
@@ -261,27 +306,21 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         await using var db = await contexts.CreateDbContextAsync(cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var houseScans = db.CommoditySnapshots.Where(scan => scan.Region == region && scan.HouseId == houseId);
-        var latestByItem = await houseScans
-            .SelectMany(scan => scan.Observations.Where(row =>
-                    row.Quantity > 0 && row.UnitPriceCopper > 0 && itemIds.Contains(row.ItemId)),
-                (scan, row) => new { row.ItemId, Timestamp = scan.UpstreamSnapshotUtc ?? scan.DownloadedUtc })
-            .GroupBy(row => row.ItemId)
-            .Select(group => new { ItemId = group.Key, Latest = group.Max(row => row.Timestamp) })
-            .ToListAsync(cancellationToken);
+        var latestByItem = await GetLatestEligibleTimesAsync(houseScans, itemIds, cancellationToken);
         var volumeWindows = new List<(int ItemId, UtcSlot Bounds)>();
-        foreach (var item in latestByItem)
+        foreach (var (itemId, latestUtc) in latestByItem)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var bounds = SevenDayWindow(DateTime.SpecifyKind(item.Latest, DateTimeKind.Utc));
-            var summary = await ReadOrAddScreenerAsync(db, region, houseId, item.ItemId, bounds, cancellationToken,
+            var bounds = SevenDayWindow(latestUtc);
+            var summary = await ReadOrAddScreenerAsync(db, region, houseId, itemId, bounds, cancellationToken,
                 requireMedian: true);
             if (summary?.MedianHourlyP5Copper is not long price)
                 continue;
 
-            stats.Add(item.ItemId, new CraftingItemStats(price, summary.LowestHourlyP5Copper,
+            stats.Add(itemId, new CraftingItemStats(price, summary.LowestHourlyP5Copper,
                 summary.HighestHourlyP5Copper, null));
-            if (volumeItemIds is null || volumeItemIds.Contains(item.ItemId))
-                volumeWindows.Add((item.ItemId, bounds));
+            if (volumeItemIds is null || volumeItemIds.Contains(itemId))
+                volumeWindows.Add((itemId, bounds));
         }
 
         foreach (var window in volumeWindows.GroupBy(item => item.Bounds))
@@ -302,6 +341,15 @@ public sealed class ArbitrageAnalyticsService(IDbContextFactory<AppDbContext> co
         await transaction.CommitAsync(cancellationToken);
         return stats;
     }
+
+    private static Task<Dictionary<int, DateTime>> GetLatestEligibleTimesAsync(IQueryable<CommoditySnapshot> houseScans,
+        IReadOnlyCollection<int> itemIds, CancellationToken cancellationToken) => houseScans
+        .SelectMany(scan => scan.Observations.Where(row =>
+                row.Quantity > 0 && row.UnitPriceCopper > 0 && itemIds.Contains(row.ItemId)),
+            (scan, row) => new { row.ItemId, Timestamp = scan.UpstreamSnapshotUtc ?? scan.DownloadedUtc })
+        .GroupBy(row => row.ItemId)
+        .Select(group => new { ItemId = group.Key, Latest = group.Max(row => row.Timestamp) })
+        .ToDictionaryAsync(row => row.ItemId, row => DateTime.SpecifyKind(row.Latest, DateTimeKind.Utc), cancellationToken);
 
     private static UtcSlot SevenDayWindow(DateTime anchorUtc) => ResolveLookback(anchorUtc, TimeSpan.FromDays(7));
 
